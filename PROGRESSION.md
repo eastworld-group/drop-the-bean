@@ -70,7 +70,7 @@ and how tight the time is. The rules:
 | **Rooms** | The bedroom first. A new room at the end of seasons 1, 3, 5, 7 and 9, each with its own furniture to buy. |
 | **Outfits** | Hats and neck items now; a new set of 3 each season. |
 | **Chapter looks** | Every chapter has its own colors; each season has its own family of looks. |
-| **Powerups** | Hint, Snooze and Treat now. Season 4 adds a **Hammer** (fixes one broken creaky board). Season 6 adds **Brake** (stops a bed on ice where you want). |
+| **Powerups** | Hint, Snooze and Treat now. Season 6 adds **Brake** (stops a bed on ice where you want). |
 | **Daily nap** | One level a day from levels already passed, with a streak. |
 | **Album** (to build) | A photo of her cat for every chapter finished; a full page for every season. |
 

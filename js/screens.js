@@ -151,13 +151,13 @@ function drawHome() {
     blink: bt >= 0 && bt < 0.18 ? Math.sin(bt / 0.18 * Math.PI) : 0, scale: squish,
     wag: S.calm || st < 0 || st > 1.2 ? 0 : Math.sin(st * 7) * 0.14 * Math.sin(st / 1.2 * Math.PI) });
   h.box = { cx, top: catY - cs * 0.5 };
-  // today's gift: after she wins the Daily nap, her cat holds a present at her paws (day 7: a golden one)
+  // Her cat keeps the present at her paws until it is opened (day 7: a golden one).
   const gift = giftReady(), gs = Math.max(26, cs * 0.3), gpx = cx + cs * 0.24, gpy = cushY + cs * 0.02;
   if (gift) {
     const gl = ctx.createRadialGradient(gpx, gpy - gs * 0.5, gs * 0.2, gpx, gpy - gs * 0.5, gs * 1.1);
     gl.addColorStop(0, "rgba(255, 220, 130, 0.5)"); gl.addColorStop(1, "rgba(255, 220, 130, 0)");
     ctx.fillStyle = gl; oval(gpx, gpy - gs * 0.5, gs * 1.1, gs * 1.1); ctx.fill();
-    drawPresent(gpx, gpy, gs, S.gift.day === 7);
+    drawPresent(gpx, gpy, gs, giftDay() === 7);
   }
   for (const f of h.fx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 16); ctx.globalAlpha = 1; }
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
@@ -508,7 +508,7 @@ function useSave(got) {
   nameInput.value = S.names[S.hero] || ""; nameInput.placeholder = CATS[S.hero].name;
   page = -1; restoreArmed = 0; overlay = null;
   go("home");
-  toast(t("restored")); sfx.magic();
+  toast(refundMessage() || t("restored")); sfx.magic();
 }
 function drawLoadCard() {
   const o = overlay;
@@ -577,7 +577,7 @@ function drawBackup() {
 /* ==================================================================
    SHOP: powerups for coins
 =================================================================== */
-const PU_ICON = { hint: ["bulb", "#F2A900"], snooze: ["clock", "#3B8BEF"], treat: ["fish", "#FF5C8A"], hammer: ["hammer", "#B5652A"] };
+const PU_ICON = { hint: ["bulb", "#F2A900"], snooze: ["clock", "#3B8BEF"], treat: ["fish", "#FF5C8A"] };
 function buyPowerup(id) {
   const name = t("pu_" + id), price = POWERUPS.find(q => q.id === id).price;
   askBuy({ name, price, pic: ["pu", id] }, () => { S.pu[id]++; });
@@ -592,8 +592,8 @@ function drawShop() {
   label(t("powerups"), W / 2, y, 16, INK, 800);
   y += 20;
   const rw = Math.max(200, Math.min(360, W - 32)), rx = (W - rw) / 2;
-  const list = POWERUPS.filter(p => puOpen(p.id));          // the Hammer only once she has met it
-  // four rows still fit a short screen: each row gets a little shorter (a very short one drops the description)
+  const list = POWERUPS.filter(p => puOpen(p.id));
+  // the rows fit a short screen: each row gets a little shorter (a very short one drops the description)
   const step = Math.max(64, Math.min(82, (H - safeArea().b - y - 64) / list.length)), rh = step - 12, roomy = rh >= 62;
   list.forEach(p => {
     const mid = y + rh / 2;
@@ -756,18 +756,18 @@ function drawAimBar() {
 
 // One pill in the middle of the top row: the clock and the stars she would win right now
 // (in relaxed mode, just the stars). The pill turns warmer as stars slip away, the stars
-// give one small hop when one is lost (not with calm motion), and it turns red near the end.
+// give one small hop when one is lost (not with calm motion), and it turns amber near the end.
 function drawClockPill(py) {
   const now = starsNow();
   if (now < meterStars) meterJump = time;
   meterStars = now;
   const low = S.timer && timeLeft <= 10 && timerOn;
   const ph = 38, pw = S.timer ? Math.max(120, Math.min(196, W - 36 - 80 - 24)) : 120, px = W / 2 - pw / 2;
-  rr(px, py + 3, pw, ph, ph / 2); ctx.fillStyle = low ? "#C22B3F" : now === 3 ? "#8FB4E3" : now === 2 ? "#D9A441" : "#D9788A"; ctx.fill();
-  rr(px, py, pw, ph, ph / 2); ctx.fillStyle = low ? "#FF5C72" : now === 3 ? "#FFFFFF" : now === 2 ? "#FFEDB8" : "#FFD9DE"; ctx.fill();
+  rr(px, py + 3, pw, ph, ph / 2); ctx.fillStyle = low ? "#C28430" : now === 3 ? "#8FB4E3" : now === 2 ? "#D9A441" : "#D9788A"; ctx.fill();
+  rr(px, py, pw, ph, ph / 2); ctx.fillStyle = low ? "#FFD17A" : now === 3 ? "#FFFFFF" : now === 2 ? "#FFEDB8" : "#FFD9DE"; ctx.fill();
   let sx = W / 2;                                     // where the three stars sit
   if (S.timer) {
-    const tc = low ? "#FFFFFF" : INK, cx = px + 20, cy = py + ph / 2;
+    const tc = low ? "#734100" : INK, cx = px + 20, cy = py + ph / 2;
     ctx.strokeStyle = tc; ctx.lineWidth = 2.4; ctx.lineCap = "round";
     oval(cx, cy, 8.5, 8.5); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx, cy); ctx.lineTo(cx + 3.5, cy + 2); ctx.stroke();
@@ -854,14 +854,8 @@ function drawGame() {
       const k = r * cols + c, ft = arrowT[k] === undefined ? 9 : time - arrowT[k];
       drawArrowTile(x, y, cell, oneway[r][c], TH, S.calm ? (ft < 0.6 ? 0.5 : 0) : clamp01(1 - ft / 0.6), r, c);
     } else if (creaky[r] && creaky[r][c] === 1) {
-      const ft = fixT[r * cols + c] === undefined ? 9 : time - fixT[r * cols + c];
-      if (ft < 0.35 && !S.calm) {                                      // just fixed with a Hammer: it pops into place
-        const k = Math.max(0.05, easeOutBack(clamp01(ft / 0.35)));
-        ctx.save(); ctx.translate(x + cell / 2, y + cell / 2); ctx.scale(k, k); ctx.translate(-x - cell / 2, -y - cell / 2);
-        drawPlank(x, y, cell); ctx.restore();
-      } else drawPlank(x, y, cell);
-    }
-    else if (creaky[r] && creaky[r][c] === 2) {
+      drawPlank(x, y, cell);
+    } else if (creaky[r] && creaky[r][c] === 2) {
       rr(x + 1.5, y + 1.5, cell - 3, cell - 3, cell * 0.16); ctx.fillStyle = TH.tiles[(r + c) % 2]; ctx.fill();
       drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[r * cols + c] === undefined ? -9 : holeT[r * cols + c])) / 0.25));
     } else {
@@ -929,18 +923,6 @@ function drawGame() {
     }
   }
 
-  if (aim === "hammer") {                                              // every hole gets a bright tile and a ring
-    dimBoard();
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      if (!creaky[r] || creaky[r][c] !== 2) continue;
-      const x = gx + c * cell, y = gy + r * cell;
-      rr(x + 2, y + 2, cell - 4, cell - 4, cell * 0.18); ctx.fillStyle = "#FFFFFF"; ctx.fill();
-      ctx.strokeStyle = PU_ICON.hammer[1]; ctx.lineWidth = 3; ctx.globalAlpha = 0.55 + 0.45 * beat; ctx.stroke(); ctx.globalAlpha = 1;
-      drawHole(x, y, cell, 1);
-      buttons.push({ x, y, w: cell, h: cell, onTap: () => fixHole(r, c) });
-    }
-  }
-
   for (const f of effects) {
     const a = Math.max(0, f.life / f.max);
     ctx.globalAlpha = a;
@@ -964,13 +946,11 @@ function drawGame() {
   drawPopups();
   drawGuide();
 
-  // powerups: Hint and Treat, and the Hammer only where there are creaky boards to fix.
-  // (Snooze waits on the Time's up card, where it is needed.)
+  // Hint and Treat sit under the board. Snooze waits on the Time's up card.
   const by = H - s.b - 92;
-  const creakyHere = L.map.some(row => row.includes("c"));
-  const pus = POWERUPS.filter(p => p.id === "hint" || p.id === "treat" || (p.id === "hammer" && puOpen("hammer") && creakyHere));
-  const use = { hint: useHint, treat: useTreat, hammer: useHammer };
-  const step = Math.min(92, (W - 32 - 54) / Math.max(1, pus.length - 1));      // three still fit a narrow phone
+  const pus = POWERUPS.filter(p => p.id === "hint" || p.id === "treat");
+  const use = { hint: useHint, treat: useTreat };
+  const step = Math.min(92, W - 32 - 54);
   pus.forEach((p, i) => {
     const x = W / 2 + (i - (pus.length - 1) / 2) * step - 27, count = S.pu[p.id];
     const think = p.id === "hint" && !!thinking;
@@ -1099,10 +1079,13 @@ function drawOverlay() {
   const x = (W - cw) / 2, y = Math.max(topY + 50, (H - ch) / 2 + 20) + (1 - a) * 40;
   ctx.globalAlpha = a;
 
-  // the level's cats sit on top of the card: awake after a win
-  const kinds = [...new Set(L.beds.map(b => skin(b.color)))].slice(0, 5);
-  const step = Math.min(62, (cw - 40) / kinds.length);
-  kinds.forEach((k, i) => drawCat(W / 2 + (i - (kinds.length - 1) / 2) * step, y - 22, 64, k,
+  // Save the middle seat for her own cat on every win, even with an odd number of friends.
+  const cats = [...new Set(L.beds.map(b => skin(b.color)))];
+  const kinds = win ? cats.filter(k => k !== S.hero).slice(0, 4) : cats.slice(0, 5);
+  const middle = win ? Math.ceil(kinds.length / 2) : (kinds.length - 1) / 2;
+  if (win) kinds.splice(middle, 0, S.hero);
+  const step = Math.min(62, (cw - 40) / (middle * 2 + 1));
+  kinds.forEach((k, i) => drawCat(W / 2 + (i - middle) * step, y - 22, 64, k,
     { seed: i * 0.7, wake: win ? clamp01(o.t * 3 - i * 0.2) : 0, noShadow: true, hat: hatFor(k), neck: neckFor(k) }));
   card(x, y, cw, ch);
   label(win ? t("win") : t("lose"), W / 2, y + 44, 29, INK, 900);

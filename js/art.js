@@ -102,12 +102,6 @@ function drawIcon(icon, cx, cy, k, col) {
     oval(cx - 2 * k, cy, 9 * k, 5.5 * k); ctx.fill();
     ctx.beginPath(); ctx.moveTo(cx + 5 * k, cy); ctx.lineTo(cx + 12 * k, cy - 6 * k); ctx.lineTo(cx + 12 * k, cy + 6 * k); ctx.closePath(); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; oval(cx - 6 * k, cy - 1.5 * k, 1.6 * k, 1.6 * k); ctx.fill();
-  } else if (icon === "hammer") {
-    ctx.save(); ctx.translate(cx, cy); ctx.rotate(-Math.PI / 4);
-    rr(-2.2 * k, -3 * k, 4.4 * k, 15 * k, 2 * k); ctx.fill();                  // handle
-    rr(-9 * k, -11 * k, 18 * k, 8 * k, 2.5 * k); ctx.fill();                   // head
-    ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha *= 0.45; rr(-7 * k, -9.6 * k, 6 * k, 2.2 * k, 1 * k); ctx.fill();
-    ctx.restore();
   }
 }
 

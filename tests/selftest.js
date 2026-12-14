@@ -264,7 +264,6 @@
       for (let i = 0; i < LEVELS.length; i++) { f.stars[i] = 3; f.perfect[i] = 1; }
       f.coins = 54321;
       for (const p of POWERUPS) f.pu[p.id] = 12;
-      f.hammerGot = true;
       f.hero = HEROES.includes("a") ? "a" : HEROES[HEROES.length - 1];
       f.cats = HEROES.filter(k => CAT_STARS[k] > 0);
       f.names = { k: "Bean Bean" }; f.names[f.hero] = "Mochi";
@@ -348,7 +347,10 @@
       chapVel = -4000; this.frames(4, 0.05);
     },
     album(tab) { openAlbum(); albumTab = tab; albumPage = 0; this.frames(2); albumPage = 99; this.frames(1); },
-    shop() { go("shop"); this.frames(3); },
+    shop() {
+      go("shop"); this.frames(3);
+      if (POWERUPS.some(p => p.id === "hammer") || puOpen("hammer")) throw new Error("the Shop or a gift can still offer a Hammer");
+    },
     anyScreen(name) { go(name); this.frames(3); },
 
     /* ----- pop-up cards ----- */
@@ -457,13 +459,17 @@
       });
       this.step("aiming a Hint", () => { aim = "hint"; this.frames(2); aim = null; });
       this.step("aiming a Treat", () => { aim = "treat"; this.frames(2); aim = null; });
-      this.step("aiming a Hammer at a hole", () => {
-        outer: for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (creaky[r][c] === 1 && !bedAtCell(r, c, null)) { creaky[r][c] = 2; holeT[r * cols + c] = time; break outer; }
-        aim = "hammer"; this.frames(2); aim = null;
+      this.step("a broken board with no Hammer offered", () => {
+        outer: for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (creaky[r][c] === 1 && breakUncovered([[r, c]])) break outer;
+        this.frames(2);
+        if (S.pu.hammer || PU_ICON.hammer) throw new Error("a Hammer came back in play");
       });
       this.step("a hint thinking", () => { if (beds.length) { startHint(beds[0]); this.frames(3); thinking = null; } });
       this.step("stuck", () => { stuck = true; this.frames(2); stuck = false; });
-      this.step("undo", () => { undo(); this.frames(2); });
+      this.step("undo", () => {
+        undo(); this.frames(2);
+        if (creaky.some(row => row.includes(2))) throw new Error("a broken board did not come back");
+      });
       this.step("pause card", () => { paused = true; overlay = { kind: "pause", t: 0, delay: 0 }; this.frames(2); overlay = null; paused = false; });
       this.step("time's up card", () => { timerOn = true; timeLeft = 0.01; this.frames(1); if (!overlay) finish("lose", 0); this.frames(2); this.frames(1, 1); this.frames(1, 0.5); });
       this.step("win card", () => {
@@ -495,8 +501,9 @@
       const got = readCode(code);
       if (!got) return null;
       useSave(got); S.sound = false; S.music = false;
+      const message = toastMsg && toastMsg.text;
       this.frames(2); this.frames(1, 2.5);
-      return JSON.stringify({ screen, S });
+      return JSON.stringify({ screen, S, message });
     },
   };
 
@@ -581,7 +588,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 14 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 6 + soundFiles.length + 4;
+    planned = N + 14 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 7 + soundFiles.length + 4;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -869,6 +876,22 @@
       if (wrong.length) why = "restored, but these came back wrong: " + wrong.join(", ");
     }
     record("codes", "An old-format code (v, p, s, c, u, h, n, t, o, th, d, x only) restores", why);
+
+    // A later code kept Hammers in the fourth slot. Her other powerups stay as they were.
+    why = attempt(g, () => {
+      const c = Object.assign({}, old, { u: [4, 3, 2, 2], hg: 1 });
+      const bd = b64(new TextEncoder().encode(JSON.stringify(c)));
+      const restored = JSON.parse(g.lib.restore("BEAN-" + bd + "-" + sum(bd)));
+      if (!restored) return "the game turned the code away";
+      const s = restored.S;
+      if (s.coins !== old.c + 80 || s.pu.hammer !== 0 || !s.hammerGot) return "two Hammers did not become 80 coins";
+      if (s.pu.hint !== 4 || s.pu.snooze !== 3 || s.pu.treat !== 2) return "another powerup changed";
+      if (!restored.message.includes("80 coins")) return "the refund message was missing";
+      if (g.ev("puOpen('hammer')")) return "the old code brought back the Hammer";
+      const again = g.ev("loadSave()");
+      if (again.coins !== s.coins || again.pu.hammer !== 0) return "the refund did not stick";
+    });
+    record("codes", "Two Hammers in an old code become 80 coins just once", why);
 
     // Each cat keeps her own outfit: Bean in the beanie, Meowsy in a bow, through a backup code.
     let own = null;

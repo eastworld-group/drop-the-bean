@@ -67,12 +67,10 @@ const NECKS = [
   { id: "collar", price: 80 }, { id: "bowtie", price: 150 }, { id: "scarf", price: 240 },
 ];
 const POWERUPS = [
-  { id: "hint", price: 30 }, { id: "snooze", price: 25 }, { id: "treat", price: 45 }, { id: "hammer", price: 40 },
+  { id: "hint", price: 30 }, { id: "snooze", price: 25 }, { id: "treat", price: 45 },
 ];
-// The Hammer fixes a hole that a bed broke. It shows up once she reaches level 501, where
-// creaky boards begin, and she gets 2 to start with. Before that it is hidden everywhere.
-const HAMMER_AT = 500;                                   // level 501, counted from 0
-const puOpen = id => id !== "hammer" || !!S.hammerGot;
+// With the clock off, keep her Snoozes but leave them out of gifts and the Shop.
+const puOpen = id => id === "hint" || id === "treat" || (id === "snooze" && !!S.timer);
 /* ---------- the cat room ----------
    One room with 16 spots. Each spot takes one thing from its own list. The spot id is also
    the name of its list. Wallpaper, floor and window view start with a free choice; every
@@ -287,9 +285,9 @@ function freshSave() {
     neck: "", necks: [], sound: true, music: true, track: 0, meow: 0, timer: true, shapes: false, calm: false,
     daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
-    // gift: the daily cat gift (the day it was last opened, how many Daily naps won this week, whole weeks done).
+    // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
-    notes: [], chests: [], gift: { last: "", day: 0, weeks: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
+    notes: [], chests: [], gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
     // roll: perfect levels in a row now (3 stars, no powerups). rollBest: the most ever in a row.
@@ -316,6 +314,21 @@ function cleanWear(w, s) {
   }
   return out;
 }
+// Give back what each Hammer cost. Keep the message with the save she is looking at,
+// so opening a backup and then tapping Cancel never shows a refund.
+const hammerRefunds = new WeakMap();
+function refundHammers(sv) {
+  const n = Math.floor(Number(sv.pu.hammer));
+  sv.pu.hammer = 0;
+  if (!Number.isSafeInteger(n) || n <= 0) return;
+  sv.coins = (Number(sv.coins) || 0) + n * 40;
+  hammerRefunds.set(sv, n * 40);
+}
+function refundMessage() {
+  const coins = hammerRefunds.get(S);
+  hammerRefunds.delete(S);
+  return coins ? t(coins === 40 ? "refund_one" : "refund_many", coins) : "";
+}
 function loadSave() {
   const base = freshSave();
   try {
@@ -334,7 +347,8 @@ function loadSave() {
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
   base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
-  base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)) };
+  base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
+    waiting: Math.max(0, Math.min(99999, Math.floor(Number(base.gift.waiting) || 0))) };
   base.roomView = [0, 1, 2].includes(base.roomView) ? base.roomView : 0;
   base.roll = Math.max(0, Math.floor(Number(base.roll) || 0));          // saves from before the perfect streak: 0
   base.rollBest = Math.max(base.roll, Math.floor(Number(base.rollBest) || 0));
@@ -348,6 +362,7 @@ function loadSave() {
   base.wear = cleanWear(base.wear, base);             // saves from before each cat had her own outfit: the others wear nothing
   for (const p of POWERUPS) base.pu[p.id] = Math.max(0, Math.floor(Number(base.pu[p.id]) || 0));
   base.hammerGot = !!base.hammerGot;
+  refundHammers(base);
   if (!HEROES.includes(base.hero)) base.hero = "k";
   if (!HATS.some(h => h.id === base.hat)) base.hat = "";
   if (!NECKS.some(q => q.id === base.neck)) base.neck = "";
@@ -357,6 +372,7 @@ function loadSave() {
 }
 let S = loadSave();
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* play on without saving */ } }
+if (hammerRefunds.has(S)) save();                      // next time she opens the game the coins are already hers
 
 /* ---------- backup code ----------
    Everything a player has earned, packed into one line of text that starts with
@@ -387,7 +403,7 @@ function makeCode() {
   for (let i = 0; i < n; i++) stars[i >> 2] |= (S.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
   for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, S.pu.hammer || 0], hg: S.hammerGot ? 1 : 0,
+  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0], hg: S.hammerGot ? 1 : 0,
     h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
     x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0] };
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
@@ -401,6 +417,7 @@ function makeCode() {
   data.nr = packBits(S.notes);                                       // love notes read, one bit per chapter
   data.cs = packBits(S.chests);                                      // chapter chests opened
   data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
+  if (S.gift.waiting) data.gf.push(S.gift.waiting);
   data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts];
   data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(S.twists);                                      // twist cards seen
@@ -446,9 +463,10 @@ function readCode(text) {
   } catch (e) { out.perfect = {}; }
   out.coins = count(d.c, 999999);
   const u = Array.isArray(d.u) ? d.u : [];
-  // Older codes have no Hammer: it comes back as 0, and the 2 free ones still come at level 501.
+  // The fourth slot and hg keep codes readable both ways, even on an older phone.
   out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999) };
   out.hammerGot = d.hg === 1;
+  refundHammers(out);
   // Lists keep only the ids this game knows, each one once. Older codes have no "ck", "nk" or "ns": those start empty.
   const known = (list, ok) => (Array.isArray(list) ? list : []).filter((id, i, all) => ok(id) && all.indexOf(id) === i);
   out.hero = HEROES.includes(d.h) ? d.h : "k";
@@ -481,6 +499,7 @@ function readCode(text) {
   out.chests = unpackBits(d.cs, MAX_CHAPTERS);
   const gf = Array.isArray(d.gf) ? d.gf : [];
   out.gift = { last: /^\d{4}-\d\d-\d\d$/.test(String(gf[0] || "")) ? String(gf[0]) : "", day: count(gf[1], 7), weeks: count(gf[2], 99999) };
+  out.gift.waiting = count(gf[3], 99999);
   const st = Array.isArray(d.st) ? d.st : [];
   out.stats = { cats: count(st[0], 1e9), time: count(st[1], 1e9), best: Math.max(count(st[2], 99999), out.daily.streak), gifts: count(st[3], 1e9) };
   const ro = Array.isArray(d.ro) ? d.ro : [];                         // older codes have no "ro": no streak yet
@@ -515,7 +534,14 @@ function dailyIndex() {
   if (S.daily.day === day && S.daily.pick >= 0 && S.daily.pick < LEVELS.length) return S.daily.pick;
   let pool = [];
   for (let i = 0; i < LEVELS.length; i++) if (S.stars[i]) pool.push(i);
-  if (pool.length < 5) pool = LEVELS.slice(0, 5).map((_, i) => i);
+  // A short, familiar nap, with no lesson, creaky boards, arrows or yarn.
+  const cozy = pool.filter(i => {
+    const l = LEVELS[i];
+    return l.best <= 40 && !l.guide && !l.hint && !/[c^v<>y]/.test(l.map.join(""));
+  });
+  // If the only cozy one was yesterday's, give the others a turn too.
+  if (cozy.length > 1 || (cozy.length === 1 && cozy[0] !== S.daily.pick)) pool = cozy;
+  else if (pool.length < 5) pool = LEVELS.slice(0, 5).map((_, i) => i);
   let h = 2166136261;
   for (const ch of day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   h ^= h >>> 16; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16;
@@ -538,7 +564,7 @@ function markDaily() {
   S.daily = Object.assign({}, S.daily, { last: todayKey(), streak: dailyStreak() + 1 });
   S.stats.best = Math.max(S.stats.best, S.daily.streak);
   const day = S.gift.day >= 7 ? 1 : S.gift.day + 1;
-  S.gift = Object.assign({}, S.gift, { day, weeks: S.gift.weeks + (day === 7 ? 1 : 0) });
+  S.gift = Object.assign({}, S.gift, { day, weeks: S.gift.weeks + (day === 7 ? 1 : 0), waiting: (S.gift.waiting || 0) + 1 });
   return true;
 }
 
@@ -563,14 +589,12 @@ const WORDS = {
     s_shapes: "Color shapes: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
     next_cat: "Next cat: {0} at {1} stars", all_cats: "All cats are yours!", cat_locked: "{0} joins you at {1} stars",
     stars_of: "{0} of {1} stars",
-    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Treat", pu_hammer: "Hammer",
+    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Treat",
     pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Tucks in the cat you pick.",
-    pu_hammer_d: "Fixes one broken board",
+    refund_one: "Your Hammer became {0} coins", refund_many: "Your Hammers became {0} coins",
     bought: "Bought 1 {0}", bought_item: "It's yours: {0}!", need_coins: "You need {0} more coins",
     buy_q: "Buy {0}?", buy_yes: "Buy", buy_no: "Not now", buy_have: "You have {0} coins",
     aim_treat: "Tap a cat to tuck it in", aim_hint: "Tap a bed to see its next move", aim_cancel: "Tap anywhere else to cancel",
-    aim_hammer: "Tap a hole to fix it", no_holes: "No holes to fix", hammer_back: "Your Hammer is back",
-    hammer_new: "New: 2 Hammers! Each one fixes a hole.",
     bed_wait: "This bed has to wait. Try this first.", no_hint: "No hint right now", treat_back: "Your Treat is back",
     thinking: "Thinking", hint_lost: "Try undo or restart",
     pick_cat: "Pick your cat", name_cat: "Tap the name to change it", no_hat: "None",
@@ -770,11 +794,13 @@ let lastBump = 0;
 const sfx = {
   slide:  () => tone(320, 0.035, { type: "triangle", vol: 0.018 }),
   // a cat hops into bed. n = how many came right before it (1, 2, 3 ...): each one a step higher
-  tuck:   n => {
-    if (n > 0) { if (!playRec("tuck2", { rate: Math.pow(2, Math.min(n, 8) / 12) })) { sfx.tuckTone(); sfx.combo(n); } return; }
-    playRec("tuck") || sfx.tuckTone();
+  tuck:   (n, delay = 0) => {
+    const rate = Math.pow(2, Math.min(n, 8) / 12);
+    if (playRec(n ? "tuck2" : "tuck", { rate, delay, vol: delay ? 0.75 : 1 })) return;
+    sfx.tuckTone(delay);
+    if (n) sfx.combo(n, delay);
   },
-  tuckTone: () => { tone(520, 0.13, { to: 900, vol: 0.15 }); tone(780, 0.1, { to: 1350, vol: 0.05, delay: 0.03 }); },
+  tuckTone: delay => { tone(520, 0.13, { to: 900, vol: 0.15, delay }); tone(780, 0.1, { to: 1350, vol: 0.05, delay: delay + 0.03 }); },
   // a bed is full: a soft chime, then that cat's own meow
   done:   pitch => { [659, 831, 988].forEach((f, i) => tone(f, 0.22, { vol: 0.05, delay: i * 0.05, type: "triangle" })); meow(0.1, pitch); },
   purr:   () => playRec("purr") || sfx.purrTone(),
@@ -784,7 +810,6 @@ const sfx = {
   winTone: () => { [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.26, { vol: 0.14, delay: 0.1 + i * 0.11, type: "triangle" }); tone(f * 1.5, 0.2, { vol: 0.04, delay: 0.1 + i * 0.11 }); }); },
   lose:   () => [392, 330, 262].forEach((f, i) => tone(f, 0.3, { vol: 0.13, delay: i * 0.16, type: "triangle" })),
   bump:   () => { if (time - lastBump > 0.25) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
-  tick:   () => tone(880, 0.05, { vol: 0.07 }),
   tap:    () => playRec("tap", { vol: 0.7 }) || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
   undo:   () => tone(500, 0.1, { to: 300, vol: 0.1, type: "triangle" }),
   unlock: () => { tone(700, 0.08, { vol: 0.12, type: "square", delay: 0.2 }); tone(1100, 0.16, { vol: 0.12, type: "triangle", delay: 0.28 }); },
@@ -798,7 +823,7 @@ const sfx = {
   drop:   () => playRec("drop") || sfx.dropTone(),
   dropTone: () => { tone(170, 0.09, { to: 110, vol: 0.04 }); tone(340, 0.04, { vol: 0.012, type: "triangle", delay: 0.01 }); },
   // cats tucked in one after another: each one a step higher (n = 1, 2, 3 ...)
-  combo:  n => { const f = 660 * Math.pow(2, Math.min(n, 9) * 2 / 12); tone(f, 0.12, { vol: 0.06, type: "triangle", delay: 0.06 }); tone(f * 2, 0.08, { vol: 0.02, delay: 0.08 }); },
+  combo:  (n, delay) => { const f = 660 * Math.pow(2, Math.min(n, 9) * 2 / 12); tone(f, 0.12, { vol: 0.06, type: "triangle", delay: delay + 0.06 }); tone(f * 2, 0.08, { vol: 0.02, delay: delay + 0.08 }); },
   // a star lands on the win card (i = 0, 1, 2)
   star:   i => playRec("star", { rate: [1, 1.12, 1.26][i] || 1.26 }) || sfx.starTone(i),
   starTone: i => { tone([784, 988, 1175][i] || 1175, 0.14, { vol: 0.09, type: "triangle" }); tone(([784, 988, 1175][i] || 1175) * 1.5, 0.1, { vol: 0.03, delay: 0.02 }); },

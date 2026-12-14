@@ -40,7 +40,7 @@ cv.addEventListener("pointerdown", e => {
     const b = bedAtPoint(e.clientX, e.clientY);
     if (b) {
       drag = { bed: b, offX: e.clientX - (gx + b.c * cell), offY: e.clientY - (gy + b.r * cell), snap: snapshot(), saved: false };
-      timerOn = true; touched = true;
+      touched = true;
       b.popT = time; sfx.pick();                      // the bed lifts with a little pop
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* fine without it */ }
     }
@@ -74,7 +74,7 @@ function release() {
     }
     press = null;
     if (hit) { sfx.tap(); hit.onTap(); }
-    // Aiming a Treat, a Hint or a Hammer: a tap anywhere but on a target backs out, and nothing is used up.
+    // Aiming a Treat or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
     if (wasAim && aim === wasAim) cancelAim();
     return;
   }
@@ -111,9 +111,9 @@ function update(dt) {
   if (hinting && guideIdx >= guideRuns.length) hinting = false;
 
   if (!overlay && !paused && !document.hidden) S.stats.time += dt;     // time played (saved with the next save)
-  if (timerOn && !overlay && !paused && !aim && !thinking && S.timer) {  // the clock waits while she picks a target, or while a hint thinks
+  // She can still slide other beds while the cats wake up. The clock waits for them all.
+  if (timerOn && !leaving.length && !overlay && !paused && !aim && !thinking && S.timer) {
     timeLeft -= dt;
-    if (timeLeft <= 10 && Math.ceil(timeLeft) !== lastTick) { lastTick = Math.ceil(timeLeft); if (timeLeft > 0) sfx.tick(); }
     if (timeLeft <= 0) { timeLeft = 0; finish("lose", 0.2); }
   }
   const ease = Math.min(1, dt * 26);
@@ -134,7 +134,10 @@ function update(dt) {
     else {
       if (!overlay.rang && (overlay.kind === "win" || overlay.kind === "lose")) {
         overlay.rang = true;
-        if (overlay.kind === "win") { sfx.win(); if (overlay.party) throwConfetti(); else softSparkle(); if (overlay.coins) sfx.coin(); } else sfx.lose();
+        if (overlay.kind === "win") {
+          if (overlay.party || overlay.golden) { sfx.win(); if (overlay.coins) sfx.coin(); }
+          if (overlay.party) throwConfetti(); else softSparkle();
+        } else sfx.lose();
       }
       overlay.t += dt;
       if (overlay.kind === "win") {                   // each star makes a small sound as it lands
@@ -204,6 +207,8 @@ nameInput.placeholder = CATS[S.hero].name;
 resize();
 screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
 layout();
+const refund = refundMessage();
+if (refund) toast(refund);
 requestAnimationFrame(frame);
 document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });   // keeps the time played
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
@@ -219,7 +224,7 @@ function maybeRemindSave() {
   const week = !S.saved.at || Date.now() - S.saved.at > 7 * 86400000;
   if (since >= 25 || (week && since >= 5)) { S.saved.reminded = todayKey(); save(); toast(t("save_remind")); }
 }
-setTimeout(maybeRemindSave, 1500);
+setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 
 // On a real https address, keep a copy on the phone so it opens with no internet.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
