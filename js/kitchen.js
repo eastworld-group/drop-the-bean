@@ -92,8 +92,7 @@ Object.assign(PATTERNS, {
   kv_rain: (x, y, w, h) => PATTERNS.v_rain(x, y, w, h),
   kv_sunset: (x, y, w, h) => PATTERNS.v_sunset(x, y, w, h),
   kv_snow: (x, y, w, h) => {
-    const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, "#AFC4E6"); g.addColorStop(1, "#E6EEFA");
-    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = roomShade(y, h, "#AFC4E6", "#E6EEFA"); ctx.fillRect(x, y, w, h);
     oval(x + w * 0.5, y + h * 1.08, w * 0.8, h * 0.3); fs("#FFFFFF");
     ctx.fillStyle = "#FFFFFF";
     for (let i = 0; i < 16; i++) {                       // snowflakes drift down slowly (calm motion: they stay still)
@@ -107,9 +106,8 @@ Object.assign(PATTERNS, {
 function drawKitchenBase() {
   PATTERNS[roomShow("kwall")](0, 0, RW, KWALL_Y);
   PATTERNS[roomShow("kfloor")](0, KWALL_Y, RW, RH - KWALL_Y);
-  const g = ctx.createLinearGradient(0, KWALL_Y, 0, KWALL_Y + 26);
-  g.addColorStop(0, "rgba(60, 40, 30, 0.22)"); g.addColorStop(1, "rgba(60, 40, 30, 0)");
-  ctx.fillStyle = g; ctx.fillRect(0, KWALL_Y, RW, 26);
+  ctx.fillStyle = roomShade(KWALL_Y, 26, "rgba(60, 40, 30, 0.22)", "rgba(60, 40, 30, 0)");
+  ctx.fillRect(0, KWALL_Y, RW, 26);
   rr(-4, KWALL_Y - 10, RW + 8, 12, 3); fs("#FFFFFF", "#C9B8A6", 2.4);
   const v = SPOT_AT.kview;
   drawWindow(roomShow("kview"), v.x - 46, v.y - 40, 92, 80);

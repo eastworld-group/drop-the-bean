@@ -109,7 +109,14 @@ playerInput.addEventListener("input", () => { S.player = playerInput.value.trim(
 playerInput.addEventListener("keydown", e => { if (e.key === "Enter") playerInput.blur(); });
 
 /* ---------- one step of time ---------- */
+let calendarMinute = -1;
 function update(dt) {
+  // An installed game may stay open across midnight or resume weeks later.
+  const minute = Math.floor(Date.now() / 60000);
+  if (minute !== calendarMinute) {
+    calendarMinute = minute;
+    xmasYear = christmasYear();
+  }
   if (fade > 0) fade = Math.max(0, fade - dt * 4);
   if (toastMsg && toastMsg.homeOnly && (screen !== "home" || overlay)) toastMsg = null;
   if (toastMsg) { toastMsg.t += dt; if (toastMsg.t > 2) toastMsg = null; }

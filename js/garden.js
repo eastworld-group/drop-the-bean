@@ -43,7 +43,7 @@ Object.assign(SPOT_AT, {
 Object.assign(SWATCH, { gsky: 1, gground: 1 });
 
 /* ---------- skies and grounds: drawn into a rectangle ---------- */
-const skyFill = (x, y, w, h, a, b) => { const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, a); g.addColorStop(1, b); ctx.fillStyle = g; ctx.fillRect(x, y, w, h); };
+const skyFill = (x, y, w, h, a, b) => { ctx.fillStyle = roomShade(y, h, a, b); ctx.fillRect(x, y, w, h); };
 const puffCloud = (cx, cy, k) => { ctx.fillStyle = "#FFFFFF"; for (const [dx, dy, r] of [[-12, 2, 9], [0, -4, 12], [13, 2, 9]]) { oval(cx + dx * k, cy + dy * k, r * k, r * k * 0.8); ctx.fill(); } };
 Object.assign(PATTERNS, {
   gs_day: (x, y, w, h) => {
@@ -100,9 +100,14 @@ Object.assign(PATTERNS, {
 /* ---------- the fixed parts: sky, far hills, ground ---------- */
 function drawGardenBase() {
   PATTERNS[roomShow("gsky")](0, 0, RW, GROUND_Y + 10);
-  oval(70, GROUND_Y + 10, 140, 40); fs("#B7E3A0");                 // soft hills far away
-  oval(300, GROUND_Y + 14, 160, 46); fs("#A8DB90");
+  oval(70, GROUND_Y + 10, 140, 40); fs(xmasYear ? "#F6FBFF" : "#B7E3A0");
+  oval(300, GROUND_Y + 14, 160, 46); fs(xmasYear ? "#DAEBFF" : "#A8DB90");
   PATTERNS[roomShow("gground")](0, GROUND_Y, RW, RH - GROUND_Y);
+  if (xmasYear) {
+    ctx.fillStyle = roomShade(GROUND_Y, RH - GROUND_Y, "rgba(242,250,255,0.87)", "rgba(224,242,255,0.46)");
+    ctx.fillRect(0, GROUND_Y, RW, RH - GROUND_Y);
+    drawSnow(0, 0, RW, RH, 46, 1.25);
+  }
 }
 
 // Its Style is the sky and the ground together (see ROOMS in js/room.js).

@@ -147,6 +147,7 @@ ROOM_ITEMS.push(
   { n: 135, id: "gm_rope", spot: "ghammock", price: 1500 }, { n: 136, id: "gm_stripe", spot: "ghammock", price: 2800 }, { n: 137, id: "gm_rainbow", spot: "ghammock", price: 5000 },
   { n: 138, id: "gpt_fern", spot: "gpot", price: 200 }, { n: 139, id: "gpt_cactus", spot: "gpot", price: 450 }, { n: 140, id: "gpt_bamboo", spot: "gpot", price: 1100 },
   { n: 141, id: "gy_ball", spot: "gtoy", price: 150 }, { n: 142, id: "gy_tunnel", spot: "gtoy", price: 650 }, { n: 143, id: "gy_butterfly", spot: "gtoy", price: 1400 },
+  { n: 144, id: "p_photo", spot: "pic", price: 0 },
 );
 const ALL_SPOTS = ROOM_SPOTS.concat(KITCHEN_SPOTS, GARDEN_SPOTS);
 // A room opens once she has passed this level (counted from 1): the Bedroom at once,
@@ -290,6 +291,19 @@ function lookFor(n) {
   return (lookCache[n] = lk);
 }
 
+/* ---------- Christmas, by the local calendar ---------- */
+const forceXmas = /[?&]xmas=1(?:&|$)/.test(window.location && window.location.search);
+function isXmas(date = new Date()) {
+  const month = date.getMonth(), day = date.getDate();
+  return forceXmas || (month === 11 && day >= 15) || (month === 0 && day <= 6);
+}
+// January belongs to the December just gone. Zero means the season is over.
+function christmasYear(date = new Date()) {
+  return isXmas(date) ? date.getFullYear() - (date.getMonth() === 0 ? 1 : 0) : 0;
+}
+const cleanXmasYear = v => Number.isInteger(v) && v > 0 && v <= 9999 ? v : 0;
+let xmasYear = christmasYear();
+
 /* ---------- saved on this device ---------- */
 const SAVE_KEY = "dropthebean.save.v2";
 function freshSave() {
@@ -299,6 +313,7 @@ function freshSave() {
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
+    xmasGift: 0,
     notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
@@ -438,6 +453,7 @@ function loadSave() {
     return { ...freshSave(), setup: true };
   }
   base.meow = fixMeow(base.meow);
+  base.xmasGift = cleanXmasYear(base.xmasGift);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   base.mem = cleanMem(base.mem);
   base.spot = cleanSpot(base.spot);
@@ -537,6 +553,7 @@ function makeCode() {
   if (S.mem && Object.keys(S.mem).length) data.mem = cleanMem(S.mem);
   data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
   if (S.gift.waiting) data.gf.push(S.gift.waiting);
+  if (S.xmasGift) data.xg = S.xmasGift;
   data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts];
   data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(S.twists);                                      // twist cards seen
@@ -624,6 +641,7 @@ function readCode(text) {
   const gf = Array.isArray(d.gf) ? d.gf : [];
   out.gift = { last: /^\d{4}-\d\d-\d\d$/.test(String(gf[0] || "")) ? String(gf[0]) : "", day: count(gf[1], 7), weeks: count(gf[2], 99999) };
   out.gift.waiting = count(gf[3], 99999);
+  out.xmasGift = cleanXmasYear(d.xg);
   const st = Array.isArray(d.st) ? d.st : [];
   out.stats = { cats: count(st[0], 1e9), time: count(st[1], 1e9), best: Math.max(count(st[2], 99999), out.daily.streak), gifts: count(st[3], 1e9) };
   const ro = Array.isArray(d.ro) ? d.ro : [];                         // older codes have no "ro": no streak yet
