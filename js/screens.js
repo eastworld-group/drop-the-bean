@@ -104,6 +104,7 @@ function topBar() {
 // Her cat on the home stage. Keep the short gestures smooth even during idle frames.
 const homeCat = { blinkAt: 2, tiltAt: 9, side: 1, squishT: -9, fx: [], box: null };
 function homeUpdate(dt) {
+  if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
   const h = homeCat;
   if (time - h.blinkAt > 0.27) h.blinkAt = time + 4 + Math.random() * 4;
   if (time - h.tiltAt > 1.8) { h.tiltAt = time + 6.2 + Math.random() * 7; h.side *= -1; }
@@ -148,6 +149,11 @@ function stageBackdrop(x, y, w, h) {
   (PATTERNS[roomPut("floor")] || PATTERNS.f_wood)(0, floorAt / k, w / k, (h - floorAt) / k + 2);
   ctx.restore();
   ctx.fillStyle = "rgba(255, 249, 238, 0.62)"; ctx.fillRect(x, y, w, h);
+  if (xmasYear && !S.calm) {
+    ctx.fillStyle = roomShade(y, floorAt, "rgba(159,210,241,0.66)", "rgba(206,228,255,0)");
+    ctx.fillRect(x, y, w, floorAt);
+    drawSnow(x, y, w, h * 0.84, 22, 1.45);
+  }
   ctx.restore();
 }
 function drawHome() {
@@ -161,9 +167,7 @@ function drawHome() {
   // her cat, big, on a soft cushion, with a warm glow behind
   const cs = Math.max(80, Math.min(W * 0.66, stageH * 0.66, 260)), cx = W / 2;
   const cushY = stageTop + stageH - cs * 0.22 - (small ? 24 : 34), catY = cushY - cs * 0.4;
-  const g = ctx.createRadialGradient(cx, catY, cs * 0.1, cx, catY, cs * 0.75);
-  g.addColorStop(0, "rgba(255, 214, 140, 0.55)"); g.addColorStop(1, "rgba(255, 214, 140, 0)");
-  ctx.fillStyle = g; oval(cx, catY, cs * 0.75, cs * 0.75); ctx.fill();
+  glow(cx, catY, cs * 0.75, "rgba(255, 214, 140, 0.62)");
   cushion(cx, cushY, cs * 0.8, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
   const h = homeCat;
   drawHomeCat(cx, catY, cs);
@@ -171,9 +175,7 @@ function drawHome() {
   // Her cat keeps the present at her paws until it is opened (day 7: a golden one).
   const gift = giftReady(), gs = Math.max(26, cs * 0.3), gpx = cx + cs * 0.24, gpy = cushY + cs * 0.02;
   if (gift) {
-    const gl = ctx.createRadialGradient(gpx, gpy - gs * 0.5, gs * 0.2, gpx, gpy - gs * 0.5, gs * 1.1);
-    gl.addColorStop(0, "rgba(255, 220, 130, 0.5)"); gl.addColorStop(1, "rgba(255, 220, 130, 0)");
-    ctx.fillStyle = gl; oval(gpx, gpy - gs * 0.5, gs * 1.1, gs * 1.1); ctx.fill();
+    glow(gpx, gpy - gs * 0.5, gs * 1.1, "rgba(255, 220, 130, 0.61)");
     drawPresent(gpx, gpy, gs, giftDay() === 7);
   }
   if (!S.calm) for (const f of h.fx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 16); ctx.globalAlpha = 1; }
@@ -183,9 +185,9 @@ function drawHome() {
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
   if (ready) {
-    const gl = ctx.createRadialGradient(px, py, ps * 0.2, px, py, ps * 0.9), ga = S.calm ? 0.5 : 0.4 + 0.15 * Math.sin(time * 2);
-    gl.addColorStop(0, `rgba(255, 220, 130, ${ga})`); gl.addColorStop(1, "rgba(255, 220, 130, 0)");
-    ctx.fillStyle = gl; oval(px, py, ps * 0.9, ps * 0.9); ctx.fill();
+    ctx.globalAlpha = S.calm ? 0.5 : 0.4 + 0.15 * Math.sin(time * 2);
+    glow(px, py, ps * 0.9, "#FFDC82");
+    ctx.globalAlpha = 1;
   }
   rr(px - ps / 2, py - ps * 0.3 + 3, ps, ps * 0.6, ps * 0.24); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
   rr(px - ps / 2, py - ps * 0.3, ps, ps * 0.6, ps * 0.24); ctx.fillStyle = ready ? "#FFF3D6" : "#F3F0EA"; ctx.fill();

@@ -17,6 +17,11 @@
 =================================================================== */
 
 Object.assign(WORDS.en, {
+  xmas_title: "A Christmas gift!", xmas_set: "A Santa hat and a cozy sweater",
+  xmas_saved: "Yours to keep in My cat", xmas_wear: "Wear it",
+  ri_p_photo: "My photo", photo_add: "Tap to add a photo", photo_local: "Photos stay on this phone",
+  photo_error: "Could not open this photo. Try another.",
+  photo_full: "No space to save this photo.",
   feather_tip: "Drag your finger to play",
   rs_wall: "Wallpaper", rs_floor: "Floor", rs_view: "Window view", rs_pic: "Picture", rs_shelf: "Shelf",
   rs_hang: "Hanging", rs_sill: "Window sill", rs_lamp: "Lamp", rs_plant: "Plant", rs_tree: "Cat tree",
@@ -235,6 +240,7 @@ const PATTERNS = {
     ctx.fillStyle = roomShade(y, h, "#8FA3BF", "#C3CFDF"); ctx.fillRect(x, y, w, h);
     ctx.fillStyle = "#E3E8F0"; for (const [dx, dy, r] of [[-14, 2, 10], [0, -4, 13], [15, 2, 10]]) { oval(x + w * 0.5 + dx + wob(0.24) * 18, y + h * 0.2 + dy, r, r * 0.8); ctx.fill(); }
     oval(x + w * 0.5, y + h * 1.05, w * 0.7, h * 0.24); fs("#7FAF7A");
+    if (xmasYear) return; // the snowy window supplies flakes in place of raindrops
     ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = 2;
     for (let i = 0; i < 14; i++) {
       const fall = S.calm ? 0 : time * 70;
@@ -274,12 +280,103 @@ const PATTERNS = {
   },
 };
 
+/* ---------- My photo ----------
+   Only the item number travels with a backup. The frame reads a small local
+   JPEG, never a URL from a save. The original file is only used for decoding. */
+const PHOTO_KEY = "dropthebean.photo", PHOTO_LIMIT = 40000;
+let roomPhoto = null, photoInput = null, photoRequest = 0;
+function photoImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+async function loadRoomPhoto() {
+  const request = photoRequest;
+  try {
+    const data = localStorage.getItem(PHOTO_KEY);
+    if (!data || data.length > PHOTO_LIMIT || !data.startsWith("data:image/jpeg;base64,")) return;
+    const img = await photoImage(data);
+    if (request === photoRequest) roomPhoto = img;
+  } catch (e) { /* A missing or unreadable picture leaves the frame empty. */ }
+}
+loadRoomPhoto();
+
+function cropRoomPhoto(img) {
+  const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h);
+  if (!side) throw new Error("Empty photo");
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 200;
+  const pen = tile.getContext("2d");
+  pen.fillStyle = "#FFF8EE"; pen.fillRect(0, 0, 200, 200);
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, 200, 200);
+  for (const quality of [0.8, 0.68, 0.5, 0.32]) {
+    const data = tile.toDataURL("image/jpeg", quality);
+    if (data.length <= PHOTO_LIMIT && data.startsWith("data:image/jpeg;base64,")) return data;
+  }
+  throw new Error("Photo too large");
+}
+async function setRoomPhoto(file) {
+  if (!file) return; // picker cancelled
+  const request = ++photoRequest, target = S;
+  let src, data, thumbnail;
+  try {
+    src = URL.createObjectURL(file);
+    data = cropRoomPhoto(await photoImage(src));
+    thumbnail = await photoImage(data);
+  } catch (e) {
+    if (request === photoRequest) toast(t("photo_error"));
+    return;
+  } finally {
+    if (src) URL.revokeObjectURL(src);
+  }
+  if (request !== photoRequest || S !== target) return;
+  try { localStorage.setItem(PHOTO_KEY, data); }
+  catch (e) { toast(t("photo_full")); return; }
+  roomPhoto = thumbnail;
+  placeThing("pic", "p_photo");
+}
+function pickRoomPhoto() {
+  // Stay on the original pointer-up call stack for iPhone Safari.
+  if (!photoInput) {
+    photoInput = document.createElement("input");
+    photoInput.type = "file"; photoInput.accept = "image/*"; photoInput.hidden = true;
+    photoInput.onchange = () => {
+      const file = photoInput.files && photoInput.files[0];
+      photoInput.value = ""; // release the original and allow picking the same file again
+      return setRoomPhoto(file);
+    };
+    document.body.appendChild(photoInput);
+  }
+  try { photoInput.click(); } catch (e) { toast(t("photo_error")); }
+}
+
 /* ---------- the things: each drawn around its anchor at 0,0 ---------- */
 function picFrame(fill, dark, inner) {
   rr(-38, -30, 76, 60, 7); fs(fill, dark);
   rr(-30, -22, 60, 44, 4); fs(inner, dark, 2);
 }
 const THINGS = {
+  p_photo: () => {
+    rr(-33, -32, 66, 65, 8); fs("#DA995E", "#8A512F");
+    line([[-26, -28], [25, -28]], "#FFCD8D", 2);
+    rr(-27, -26, 54, 54, 5); fs("#FFF6DA", "#A6673B", 1.8);
+    ctx.save(); rr(-24, -23, 48, 48, 3); ctx.clip();
+    if (roomPhoto) ctx.drawImage(roomPhoto, -24, -23, 48, 48);
+    else {
+      fs("#DCEAF9");
+      oval(0, 28, 22, 18); fs("#819BCB");
+      oval(0, -4, 11, 11); fs("#819BCB");
+      oval(15, 15, 9, 9); fs("#F4879B", "#FFFFFF", 2);
+      line([[11, 15], [19, 15]], "#FFFFFF", 2.4);
+      line([[15, 11], [15, 19]], "#FFFFFF", 2.4);
+    }
+    ctx.restore();
+    heartPath(27, -26, 20); fs("#FF8797", "#A84B58", 1.8);
+  },
   p_fish: () => { picFrame("#D9A86C", "#8A5A2E", "#CDEBFA"); fishShape(-3, 0, 12, 1); fs("#FF9E4A", "#C25E12", 2.4); ctx.fillStyle = "#2E2E44"; oval(-9, -2, 1.8, 1.8); ctx.fill(); oval(18, -10, 3, 3); fs(null, "#8CC3E0", 1.6); oval(14, -16, 2, 2); fs(null, "#8CC3E0", 1.6); },
   p_heart: () => { picFrame("#F7B8C8", "#C26A86", "#FFF1F4"); heartPath(0, 3, 34); fs("#F08AA6", "#C26A86", 2.4); },
   p_hills: () => {
@@ -720,11 +817,102 @@ function drawSunbeam() {
   ctx.restore();
 }
 
+// A few drifting flakes, with no particle list or random changes between frames.
+function drawSnow(x, y, w, h, count, scale) {
+  const t = S.calm ? 0 : time;
+  ctx.save();
+  ctx.lineCap = "round"; ctx.strokeStyle = ctx.fillStyle = "#FFFFFF";
+  for (let i = 0; i < count; i++) {
+    const f = (i * 0.41421 + 0.12 + t * (6 + i % 5) * scale / h) % 1;
+    const px = x + w * (0.05 + 0.9 * ((i * 0.61803 + 0.13) % 1)) + Math.sin(t * 0.64 + i * 3) * 5 * scale;
+    const py = y + h * f;
+    ctx.globalAlpha = (0.78 + (i % 3) * 0.1) * Math.min(1, f * 12, (1 - f) * 9);
+    if (i % 4 === 0) {
+      const r = 4.1 * scale;
+      ctx.lineWidth = 1.55 * scale;
+      ctx.beginPath();
+      ctx.moveTo(px, py - r); ctx.lineTo(px, py + r);
+      ctx.moveTo(px - r * 0.87, py - r / 2); ctx.lineTo(px + r * 0.87, py + r / 2);
+      ctx.moveTo(px - r * 0.87, py + r / 2); ctx.lineTo(px + r * 0.87, py - r / 2);
+      ctx.stroke();
+    } else {
+      const r = (1.2 + (i % 3) * 0.52) * scale;
+      oval(px, py, r, r); ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+function snowyView(x, y, w, h) {
+  oval(x + w * 0.27, y + h, w * 0.83, h * 0.29); fs("#D1E5F9");
+  oval(x + w * 0.87, y + h * 1.07, w * 0.8, h * 0.29); fs("#FBFDFF");
+  oval(x + w * 0.15, y + h * 1.08, w * 0.6, h * 0.2); fs("#E9F5FF");
+  drawSnow(x, y, w, h * 0.92, 19, 0.92);
+}
+function christmasLights() {
+  ctx.beginPath(); ctx.moveTo(0, 2);
+  for (let x = 0; x < RW; x += 120) ctx.quadraticCurveTo(x + 60, 26, x + 120, 2);
+  fs(null, "#617C68", 2);
+  for (let i = 0; i < 15; i++) {
+    const u = (i % 5 + 0.5) / 5, x = 12 + 24 * i, y = 9 + 48 * u * (1 - u);
+    const shine = wob(1.65, i * 2.35);
+    glow(x, y, 14 + shine * 4, "rgba(255,201,74,0.78)");
+    rr(x - 2, y - 8, 4, 6, 1.5); fs("#617C68");
+    oval(x, y, 3.7, 4.8); fs("#FFDB68", "#CE862B", 1.25);
+    oval(x, y, 2 + shine * 0.75, 2.6 + shine * 0.75); fs("#FFFDE0");
+  }
+}
+
+// Use an empty back corner first, then the clear patch at the front.
+// These are scenery and a temporary visit, never entries in room.put.
+const FIR_SITES = {
+  bedroom: [{ spot: "tree", x: 314, y: 321 }, { spot: "plant", x: 36, y: 320, k: 0.81 }, { x: 310, y: 420 }],
+  kitchen: [{ spot: "kfridge", x: 55, y: 308 }, { spot: "kstove", x: 312, y: 312 }, { x: 52, y: 424, k: 0.87 }],
+  garden: [{ spot: "gtree", x: 56, y: 325 }, { spot: "gbird", x: 320, y: 318, k: 0.85 }, { x: 322, y: 420, k: 0.82 }],
+};
+function firSite(room) {
+  for (const site of FIR_SITES[room.id]) if (!site.spot || !roomShow(site.spot)) return site;
+}
+function firRect(site) {
+  const k = site.k || 1;
+  return [site.x - 40 * k, site.y - 135 * k, 80 * k, 135 * k];
+}
+const FIR_BRANCHES = [[-70, 40, "#309276"], [-93, 33, "#44AA84"], [-119, 25, "#69C89C"]];
+const FIR_BAUBLES = [[-8, -93, "#F96273"], [13, -75, "#FFCF55"], [-16, -65, "#FF97BB"],
+  [2, -52, "#F96273"], [-23, -38, "#FFCF55"], [22, -35, "#FFA3BC"]];
+function drawFir(site) {
+  ctx.save(); ctx.translate(site.x, site.y);
+  if (site.k) ctx.scale(site.k, site.k);
+  oval(0, -1, 34, 6); fs("rgba(65,40,55,0.16)");
+  pot(34, 20, "#ED795F", "#A45043");
+  heartPath(0, -6, 12); fs("#FFF1D2");
+  for (const [top, r, green] of FIR_BRANCHES) {
+    const y = top + 44;
+    ctx.beginPath(); ctx.moveTo(0, top);
+    ctx.quadraticCurveTo(6, top - 2, r, y - 4);
+    ctx.quadraticCurveTo(r + 5, y + 6, r * 0.36, y + 4);
+    ctx.quadraticCurveTo(0, y + 14, -r * 0.36, y + 4);
+    ctx.quadraticCurveTo(-r - 5, y + 6, -r, y - 4);
+    ctx.quadraticCurveTo(-6, top - 2, 0, top);
+    fs(green, "#206452", 2.7);
+    ctx.beginPath(); ctx.moveTo(-r * 0.73, y - 16);
+    ctx.quadraticCurveTo(0, y - 2, r * 0.8, y - 11); fs(null, "#FFE28B", 2.1);
+  }
+  for (const [x, y, color] of FIR_BAUBLES) {
+    oval(x, y, 5.3, 5.6); fs(color, "#86454A", 1.5);
+    oval(x - 1.5, y - 1.8, 1.6, 1.6); fs("#FFF8E4");
+  }
+  glow(0, -119, 24 + 3 * wob(1.8), "rgba(255,208,73,0.8)");
+  starPath(0, -119, 15, 0.54); fs("#FFDC56", "#D58628", 2.4);
+  starPath(0, -120, 7, 0.54); fs("#FFF5AF");
+  ctx.restore();
+}
+
 // The fixed parts of the room: wall, floor, window frame and curtains, the shelf board, the sill.
 function drawWindow(view, x, y, w, h, visitor) {
   rr(x - 6, y - 6, w + 12, h + 12, 9); fs("#FFFFFF", "#B9A48E", 3);
   ctx.save(); rr(x, y, w, h, 4); ctx.clip();
   (PATTERNS[view] || PATTERNS.v_day)(x, y, w, h);
+  if (xmasYear && view !== "kv_snow") snowyView(x, y, w, h);
   if (visitor) drawVisitor(visitor);
   ctx.restore();
   ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x + w / 2 - 3, y, 6, h); ctx.fillRect(x, y + h / 2 - 3, w, 6);
@@ -871,7 +1059,7 @@ function drawStyleSwatch(st, cx, cy, size) {
    there, then back to her person. All coordinates are in room units at paw level.
    No part of a visit belongs in the save. */
 const PET_S = 236, PET_FEET = RH - 14, PET_SPOTS = [180, 132, 228], ASIDE_K = 0.45;
-const PET_USES = { bed: "nap", cush: "nap", ghammock: "nap", bowl: "eat", kbowl: "eat",
+const PET_USES = { fir: "admire", bed: "nap", cush: "nap", ghammock: "nap", bowl: "eat", kbowl: "eat",
   toy: "bat", gtoy: "bat", post: "scratch", sill: "watch", shelf: "perch", sun: "roll", rug: "roll", krug: "roll" };
 // Height of the sleeping surface above the floor and size of a curled cat.
 const PET_BEDS = { b_box: [28, 76], b_basket: [22, 84], b_round: [10, 78], b_cave: [0, 55], b_cloud: [13, 78],
@@ -880,6 +1068,7 @@ function petSpots() {
   const room = curRoom();
   const spots = room.spots.filter(sp => PET_USES[sp] && (sp === "sill" || sp === "shelf" || roomShow(sp)));
   if (room.id === "bedroom" && roomShow("view") !== "v_rain") spots.push("sun");
+  if (xmasYear) spots.push("fir");
   return spots;
 }
 const petDelay = (first = false) => time + (first ? 3 + Math.random() * 3 : 10 + Math.random() * 8);
@@ -898,6 +1087,10 @@ function petHome(spot = 0) {
     obstacles.push({ box: [at.x + x, at.y + y, w, h], weight: importance / (w * h) });
   }
   if (!obstacles.length) return to;
+  if (xmasYear) {
+    const box = firRect(firSite(curRoom()));
+    obstacles.push({ box, weight: 2 / (box[2] * box[3]) });
+  }
   let best = Infinity, home;
   for (const [feet, k] of [[394, 0.86], [422, 0.74]]) {
     const s = PET_S * k;
@@ -919,6 +1112,10 @@ function petHome(spot = 0) {
   return home;
 }
 function petSeat(sp) {
+  if (sp === "fir") {
+    const site = firSite(curRoom()), face = site.x < RW / 2 ? -1 : 1;
+    return { sp, pose: PET_USES.fir, x: site.x - face * 86, feet: Math.min(site.y + 43, 394), k: 0.54, face };
+  }
   if (sp === "sun") return { sp, pose: "roll", x: BEAM_X, feet: BEAM_Y + 19, k: 0.55, face: 1 };
   const at = SPOT_AT[sp], id = roomShow(sp), pose = PET_USES[sp];
   const seat = (dx, dy, size, face = 1) => ({ sp, id, pose, x: at.x + dx, feet: at.y + dy, k: size / PET_S, face });
@@ -1274,7 +1471,8 @@ function petMotion(p) {
   head += 2.4 * interest;
   tilt += p.face * (0.065 * interest + 0.05 * rake);
   const focus = p.feather || visitor;
-  if (watch && !focus) { look += p.face * watch; head -= 3 * watch; tilt -= p.face * watch * 0.14; }
+  const gazeUp = use === "admire" ? amt : watch;
+  if (gazeUp && !focus) { look += p.face * gazeUp; head -= 3 * gazeUp; tilt -= p.face * gazeUp * 0.14; }
   if (focus) {
     const track = p.feather ? petEase(focus.weight) : watch * petEase((5.78 - t) / 0.7);
     const dx = Math.tanh((focus.x - p.x) / (0.32 * s));
@@ -1719,6 +1917,7 @@ function petButtons(p, box) {
   const { k, ox, oy } = roomAt, spots = decorating ? [] : petSpots();
   function item(sp) {
     const [x, y, w, h] = sp === "sun" ? [BEAM_X - 60, BEAM_Y - 26, 120, 52] :
+      sp === "fir" ? firRect(firSite(p.room)) :
       sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
     const height = Math.max(42, h * k);
     buttons.push({ x: ox + x * k, y: oy + (y + h) * k - height, w: w * k, h: height, onTap: () => petVisit(sp) });
@@ -1742,6 +1941,33 @@ function petBusy(p) {
   return active(p.blinkAt, 0.52) || active(p.swishAt, 1.8) ||
     (p.rest > 0 && (active(p.earAt, 0.58) || active(p.lookAt, 2.5) || active(p.yawnAt, PET_YAWN) ||
       active(p.loafAt, 0.4) || active(p.loafAt + 4.6, 0.4)));
+}
+
+// The seasonal present never uses up a Daily nap reward.
+function giveChristmasGift() {
+  if (!HATS.some(q => q.id === "santa") || !NECKS.some(q => q.id === "sweater")) return;
+  if (!S.hats.includes("santa")) S.hats.push("santa");
+  if (!S.necks.includes("sweater")) S.necks.push("sweater");
+  S.xmasGift = xmasYear;
+  save();
+  overlay = { kind: "gift", christmas: true, key: S.hero, at: time, t: 0, delay: 0 };
+}
+function drawChristmasGift(x, y, w) {
+  const cx = W / 2;
+  fitLabel(t("xmas_title"), cx, y + 34, 23, w - 28, INK, 900);
+  oval(cx, y + 127, 78, 62); fs("#E5F6F4");
+  drawCat(cx, y + 135, 124, overlay.key, { wake: 1, still: true, wag: 0, seed: 4, hat: "santa", neck: "sweater" });
+  drawPresent(cx + 57, y + 179, 34, true);
+  ctx.fillStyle = "#FFBE36";
+  twinkle(cx - 68, y + 92, 8); twinkle(cx - 80, y + 119, 4); twinkle(cx + 73, y + 106, 6);
+  fitLabel(t("xmas_set"), cx, y + 211, 16, w - 26, INK, 800);
+  fitLabel(t("xmas_saved"), cx, y + 232, 13, w - 26, SOFT, 700);
+  const bw = (w - 48) / 2;
+  pillButton(x + 18, y + 252, bw, 46, t("done"), () => { overlay = null; }, false);
+  pillButton(cx + 6, y + 252, bw, 46, t("xmas_wear"), () => {
+    S.hat = "santa"; S.neck = "sweater"; tryOn = null;
+    save(); overlay = null; sfx.magic();
+  }, true);
 }
 
 /* ---------- the daily cat gift ----------
@@ -1856,6 +2082,7 @@ function drawRoomScreen() {
   ctx.save(); clipRoom();
   const m = petMotion(p);
   R.base(m);
+  if (xmasYear && (R.id !== "garden" || !roomShow("glamp"))) christmasLights();
   // Its things: the wall things, then the floor things from back to front. Decorating, an empty spot
   // shows the faint shape of what goes there, in the same place and at the same size.
   const order = R.spots.filter(sp => SPOT_AT[sp].layer > 0)
@@ -1867,6 +2094,8 @@ function drawRoomScreen() {
     else if (show && GHOSTS[sp]) { ctx.save(); ctx.translate(at.x, at.y); GHOSTS[sp](); ctx.restore(); }
     if (sp === "rug") drawSunbeam();
   }
+  // Leave all the dashed targets clear when decorating.
+  if (xmasYear && !show) drawFir(firSite(R));
   // Decorating: a soft outline around each filled spot, and a gentle glow on the one being picked.
   if (show) for (const sp of order) {
     const id = roomShow(sp);
@@ -1893,9 +2122,17 @@ function drawRoomScreen() {
 
   // Put smaller tap targets on top so overlapping spots stay reachable.
   if (show) {
+    const photo = R.id === "bedroom" && roomShow("pic") === "p_photo";
     const taps = R.spots.filter(sp => SPOT_AT[sp].layer > 0 || WINDOW_SPOTS[sp]).map(sp => [sp, spotRect(sp)])
       .sort((a, b) => b[1][2] * b[1][3] - a[1][2] * a[1][3]);
-    for (const [sp, r] of taps) buttons.push({ x: ox + r[0] * k, y: oy + r[1] * k, w: r[2] * k, h: r[3] * k, onTap: () => openPicker(sp), spotTap: true });
+    for (const [sp, r] of taps) buttons.push({ x: ox + r[0] * k, y: oy + r[1] * k, w: r[2] * k, h: r[3] * k,
+      onTap: sp === "pic" && photo ? changeRoomPhoto : () => openPicker(sp), spotTap: true });
+    if (photo && !roomPhoto) {
+      const cx = ox + SPOT_AT.pic.x * k, cy = oy + 103 * k, width = Math.min(130, 150 * k);
+      rr(cx - width / 2, cy - 10, width, 20, 10); fs("#FFFDF5", "#C98E58", 1.5);
+      fitLabel(t("photo_add"), cx, cy + 1, 12, width - 8, INK, 800);
+      buttons.push({ x: cx - width / 2, y: cy - 10, w: width, h: 20, onTap: changeRoomPhoto, spotTap: true });
+    }
   }
   petButtons(p, petBounds);
 
@@ -1948,7 +2185,12 @@ function openPicker(spot) {
   overlay = { kind: "roompick", spot, t: 1, delay: 0, at: time };
 }
 function closePicker() { overlay = null; roomTry = null; roomFocus = null; }
+function changeRoomPhoto() {
+  openPicker("pic");
+  pickRoomPhoto();
+}
 function placeThing(spot, id) {
+  if (spot === "pic") photoRequest++; // a later choice wins over a slow decode
   if (id) S.room.put[spot] = id; else delete S.room.put[spot];
   roomTry = null;
   save();
@@ -1958,6 +2200,12 @@ function placeThing(spot, id) {
 // A tile. Hers, or None: it goes in at once. Not hers yet: the first tap shows it in the room, the
 // second asks "Buy?" (the picker stays open behind that card).
 function pickThing(spot, id) {
+  if (id === "p_photo") {
+    roomTry = null;
+    if (!roomPut("pic") || roomPhoto) placeThing("pic", id);
+    pickRoomPhoto();
+    return;
+  }
   if (!id || roomOwns(id)) { placeThing(spot, id); return; }
   if (!roomTry || roomTry.spot !== spot || roomTry.id !== id) { roomTry = { spot, id }; roomPop = { spot, t: time }; sfx.peek(); return; }
   const it = roomItem(id), name = t("ri_" + id);
@@ -2005,11 +2253,12 @@ function drawRoomPick() {
   const trying = !!roomTry && (d.style ? !!roomTry.style : roomTry.spot === spot);
   const textW = W - 20 - doneW - 26;
   leftLabel(d.style ? t("style") : t("rs_" + spot), 20, y + 25, 20, textW, INK);
-  const tip = trying ? t("try_buy") : d.style && !now ? t("style_mix") : t("try_tip");
+  const tip = trying ? t("try_buy") : spot === "pic" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
   label(tip, 20, y + 49, 12, trying ? "#9C3A00" : SOFT, 800, "left");
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
   // the tiles, in a row that slides when there are more than fit
-  const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot).map(it => it.id));
+  const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot)
+    .sort((a, b) => (b.price === 0) - (a.price === 0)).map(it => it.id));
   const gap = 8, x0 = 12, w = Math.max(60, W - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
   const cur = d.style ? (now ? now.id : null) : S.room.put[spot] || "";
   if (rowScroll.pick < 0) rowScroll.pick = Math.max(0, ids.indexOf(cur)) * (tw + gap) + tw / 2 - w / 2;   // the one in use shows
@@ -2059,6 +2308,12 @@ function drawGiftCard() {
   const pop = S.calm ? 1 : easeOutBack(clamp01((time - o.at) / 0.35));
   ctx.save(); ctx.translate(W / 2, y + ch / 2); ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop); ctx.translate(-W / 2, -y - ch / 2);
   card(x, y, cw, ch);
+  if (o.christmas) drawChristmasGift(x, y, cw);
+  else drawDailyGift(o, g, x, y, cw, ch);
+  ctx.restore();
+  if (time - o.at < 0.3) buttons = [];                                  // the tap that opened it can't also close it
+}
+function drawDailyGift(o, g, x, y, cw, ch) {
   fitLabel(t("gift_from", catName(o.key)), W / 2, y + 34, 21, cw - 30, INK, 900);
   fitLabel(o.day === 7 ? t("gift_big") : t("gift_day", o.day), W / 2, y + 58, 13, cw - 30, SOFT, 800);
   drawCat(W / 2 - 46, y + 118, 62, o.key, { wake: 1, still: true, noShadow: true, seed: 4, hat: hatFor(o.key), neck: neckFor(o.key) });
@@ -2074,8 +2329,6 @@ function drawGiftCard() {
   lines.forEach(([text, col], i) => fitLabel(text, W / 2, y + 176 + i * 22, 16, cw - 30, col, 800));
   if (g.item) fitLabel(t("gift_item_tip", t("room_" + roomOfSpot(roomItem(g.item).spot))), W / 2, y + 176 + lines.length * 22, 12, cw - 30, SOFT, 700);
   pillButton(x + 28, y + ch - 66, cw - 56, 48, t("done"), () => { overlay = null; }, true);
-  ctx.restore();
-  if (time - o.at < 0.3) buttons = [];                                  // the tap that opened it can't also close it
 }
 
 /* ---------- the gift week: 7 days, one for each Daily nap won; day 7 a big present ---------- */
