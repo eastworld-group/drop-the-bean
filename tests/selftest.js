@@ -267,6 +267,7 @@
       f.hero = HEROES.includes("a") ? "a" : HEROES[HEROES.length - 1];
       f.cats = HEROES.filter(k => CAT_STARS[k] > 0);
       f.names = { k: "Bean Bean" }; f.names[f.hero] = "Mochi";
+      f.mem = { 0: ["g", "Little Socks", "bow", "scarf"] };
       f.hats = HATS.map(h => h.id); f.hat = f.hats[f.hats.length - 1] || "";
       f.necks = NECKS.map(q => q.id); f.neck = f.necks[f.necks.length - 1] || "";
       f.room = { own: ROOM_ITEMS.filter(it => it.price > 0).map(it => it.id), put: {} };
@@ -588,6 +589,79 @@
       return i;
     },
 
+    /* ----- saved puzzles and chapter pictures ----- */
+    spotCheck() {
+      this.reset('{"setup":true,"coins":91,"stars":{"0":2}}');
+      if (S.spot || Object.keys(S.mem).length || S.coins !== 91 || S.stars[0] !== 2) return "old save changed";
+      startLevel(2, true);
+      const before = JSON.stringify(snapshot()), bed = beds[1];
+      drag = { bed, offX: 0, offY: 0, snap: snapshot(), saved: false };
+      dragTo(gx + (bed.c + 1) * cell, gy + bed.r * cell);
+      if (slides !== 1 || !timerOn) return "the drag did not start the clock";
+      update(1.25);
+      const left = timeLeft, after = JSON.stringify(snapshot());
+      window.dispatchEvent(new Event("pagehide"));
+      update(2);
+      if (timerOn || drag || timeLeft !== left || !loadSave().spot) return "pagehide lost the spot or kept the clock running";
+      this.reset(localStorage.getItem(SAVE_KEY));
+      render();
+      const play = buttons.find(b => b.onTap === resumeSpot);
+      if (!play) return "no Continue button on Home";
+      play.onTap(); update(2);
+      if (levelIndex !== 2 || !isDaily || timeLeft !== left || timerOn || JSON.stringify(snapshot()) !== after) return "the resumed puzzle changed";
+      undo();
+      if (JSON.stringify(snapshot()) !== before || timeLeft !== left || timerOn) return "undo changed the clock or missed the starting board";
+      doStep(beds[1], 0, 1);
+      if (!timerOn) return "a slide did not restart the clock";
+      doStep(beds[1], 1, 0);
+      paused = true; overlay = { kind: "pause" }; goHome();
+      this.reset(localStorage.getItem(SAVE_KEY));
+      if (!S.spot || readCode(makeCode()).spot) return "Home lost the spot or the backup kept it";
+      resumeSpot();
+      if (beds.length !== 1 || catsLeft !== 2 || slides !== 2) return "a full bed came back";
+      doStep(beds[0], -1, 0); doStep(beds[0], 0, 1); doStep(beds[0], -1, 0);
+      if (!overlay || overlay.kind !== "win" || !overlay.daily || S.coins !== 91 + 25 + 40 || S.gift.waiting !== 1) return "wrong reward";
+      const earned = JSON.stringify(S);
+      finish("win", 0); saveOnHide(); goHome(); resumeSpot();
+      if (screen !== "home" || S.spot || loadSave().spot || JSON.stringify(S) !== earned) return "a win could be continued or rewarded twice";
+    },
+    spotPowerups() {
+      this.reset(this.emptySave());
+      startLevel(0);
+      timeLeft = 0; finish("lose", 0); useSnooze();
+      treatCat(3, 1);
+      hintDone([[0, 1, 0]], false);
+      goHome();
+      this.reset(localStorage.getItem(SAVE_KEY));
+      resumeSpot();
+      if (!hinting || !usedPowerup || !snoozed || timeLeft !== 30 || timerOn || slides !== 4 || beds[0].fills.length !== 1) return "lost a powerup effect";
+      undo();
+      if (S.pu.treat !== 0 || S.pu.snooze !== 1 || S.pu.hint !== 2 || !usedPowerup || !snoozed || slides || catsLeft !== 2) return "undo refunded a powerup or lost the attempt flags";
+      for (let i = 0; i < 65; i++) { undoStack.push(snapshot()); doStep(beds[0], i % 2 ? -1 : 1, 0); }
+      saveOnHide();
+      if (loadSave().spot.undo.length !== 60) return "undo history was not capped";
+      startLevel(0);
+      if (loadSave().spot || usedPowerup || snoozed || slides) return "restart kept an old attempt";
+      doStep(beds[0], 1, 0); goHome(); startLevel(1);
+      if (loadSave().spot) return "a different level kept the spot";
+    },
+    memoryCheck(steps) {
+      this.reset(this.emptySave());
+      S.hero = "g"; S.names.g = "Pip"; S.hats = ["bow"]; S.hat = "bow"; S.necks = ["scarf"]; S.neck = "scarf";
+      const i = CHAPTER_SIZE - 1, first = this.replay(i, steps, false);
+      if (first) return first;
+      const expected = JSON.stringify(["g", "Pip", "bow", "scarf"]);
+      if (JSON.stringify(loadSave().mem[0]) !== expected) return "first finish did not save the picture";
+      S.names.g = "Nori"; S.hero = "k"; S.hat = ""; S.neck = "";
+      const again = this.replay(i, steps, false);
+      if (again || JSON.stringify(S.mem[0]) !== expected) return "a replay changed the picture";
+      startLevel(0); doStep(beds[0], 1, 0); goHome();
+      const code = makeCode();
+      if (!S.spot || JSON.parse(new TextDecoder().decode(unb64(findCode(code)))).spot) return "the spot must stay on this phone";
+      useSave(readCode(code));
+      if (S.spot || loadSave().spot || JSON.stringify(S.mem[0]) !== expected) return "restoring kept a spot or lost a picture";
+      this.album("chapters");
+    },
     /* ----- backup codes ----- */
     roundTrip() {
       const code = makeCode(), got = readCode(code);
@@ -689,7 +763,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 13 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 7 + soundFiles.length + 2 + 5;
+    planned = N + 13 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -729,6 +803,9 @@
     say("Checking backup codes");
     g = await openGame(390, 844, "codes");
     setSize(g, 390, 844, SIZES[1][3], "Backup codes");
+    record("codes", "An old save, Continue, undo, and one daily reward", attempt(g, () => g.lib.spotCheck()));
+    record("codes", "A spot keeps spent powerups and 60 undos, and clears on a fresh start", attempt(g, () => g.lib.spotPowerups()));
+    record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
     await codeChecks(g);
 
     /* ----- every screen and card ----- */
@@ -974,6 +1051,7 @@
       if (s.hero !== "o" || (s.names || {}).o !== "Kahel") wrong.push("cat and name");
       if (s.hat !== "bow" || String(s.hats) !== "bow,cap") wrong.push("hats");
       if (JSON.stringify(s.wear) !== "{}") wrong.push("other cats should wear nothing");
+      if (s.spot || Object.keys(s.mem).length) wrong.push("unexpected spot or chapter memory");
       if (s.player !== "Liza") wrong.push("player name");
       if (s.daily.last !== "2026-01-02" || s.daily.streak !== 5) wrong.push("daily streak");
       if (s.track !== 3 || s.meow !== 1 || !s.timer || s.shapes || !s.calm) wrong.push("settings");
@@ -981,6 +1059,18 @@
       if (wrong.length) why = "restored, but these came back wrong: " + wrong.join(", ");
     }
     record("codes", "An old-format code (v, p, s, c, u, h, n, t, o, th, d, x only) restores", why);
+
+    why = attempt(g, () => {
+      const mixed = { 0: ["k", "abcdefghijklmnop", "unknown", "scarf"], 1: ["?", "Cat", "", ""],
+        2: null, 3: ["g", {}, "", ""], 4: "bad", 999: ["k", "Bean", "", ""] };
+      for (const mem of [null, 7, "bad", [], mixed]) {
+        const bd = b64(new TextEncoder().encode(JSON.stringify({ ...old, mem })));
+        const got = JSON.parse(g.lib.read("BEAN-" + bd + "-" + sum(bd)));
+        const want = mem === mixed ? { 0: ["k", "abcdefghijkl", "", "scarf"] } : {};
+        if (!got || got.coins !== old.c || JSON.stringify(got.mem) !== JSON.stringify(want)) return "bad picture data spoiled the backup";
+      }
+    });
+    record("codes", "Junk chapter pictures are ignored and names are capped", why);
 
     // A later code kept Hammers in the fourth slot. Her other powerups stay as they were.
     why = attempt(g, () => {
