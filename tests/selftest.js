@@ -1089,7 +1089,8 @@
       if (s.coins !== 777) wrong.push("coins");
       if (s.pu.hint !== 4 || s.pu.snooze !== 3 || s.pu.treat !== 2) wrong.push("powerups");
       if (s.hero !== "o" || (s.names || {}).o !== "Kahel") wrong.push("cat and name");
-      if (s.hat !== "bow" || String(s.hats) !== "bow,cap") wrong.push("hats");
+      // In the Christmas season the restored player may already have been given the Santa hat.
+      if (s.hat !== "bow" || String(s.hats.filter(h => h !== "santa")) !== "bow,cap") wrong.push("hats");
       if (JSON.stringify(s.wear) !== "{}") wrong.push("other cats should wear nothing");
       if (s.spot || Object.keys(s.mem).length) wrong.push("unexpected spot or chapter memory");
       if (s.player !== "Liza") wrong.push("player name");
