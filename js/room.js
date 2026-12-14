@@ -764,25 +764,53 @@ function drawStyleSwatch(st, cx, cy, size) {
   ctx.restore();
 }
 
-/* ---------- her cat: big, the star of the room ----------
-   Only her own cat lives in the room. She is drawn big, in front of the furniture, like the
-   home screen of a pet game. Mostly she sits and looks cute: slow breaths, blinks, and now and
-   then a swish of her tail. Sometimes she curls up for a nap and wakes again, or strolls over to
-   another of her three floor spots. Tapping her wakes her: she meows in her own voice and purrs,
-   with a few hearts. Stroking her with a finger makes her purr and squint happily.
-   Calm motion: she sits still in her spot and only blinks. The same in all three rooms.
-   While she decorates, her cat walks to a free front corner of the floor and sits there at about
-   half her size, so no spot is hidden behind her (calm motion: she is just there). On Done she
-   walks back to the middle. */
-const PET_S = 236;                         // her size in room units: sitting, about half the room wide
-const PET_FEET = RH - 14;                  // where her paws rest, at the front of the floor
-const PET_SPOTS = [180, 132, 228];         // her three floor spots: the middle, the left, the right
-const ASIDE_K = 0.45;                      // her size while she decorates, part of PET_S
-let pet = null, roomFx = [], strokeAt = null;
+/* ---------- her cat ----------
+   A visit is a short trip from the foreground to one placed thing, a few moments
+   there, then back to her person. All coordinates are in room units at paw level.
+   No part of a visit belongs in the save. */
+const PET_S = 236, PET_FEET = RH - 14, PET_SPOTS = [180, 132, 228], ASIDE_K = 0.45;
+const PET_USES = { bed: "nap", cush: "nap", ghammock: "nap", bowl: "eat", kbowl: "eat",
+  toy: "bat", gtoy: "bat", post: "scratch", sill: "watch", rug: "roll", krug: "roll" };
+// Height of the sleeping surface above the floor and size of a curled cat.
+const PET_BEDS = { b_box: [28, 76], b_basket: [22, 84], b_round: [10, 78], b_cave: [0, 55], b_cloud: [13, 78],
+  c_round: [9, 73], c_heart: [8, 64], c_star: [9, 68], c_bean: [12, 78] };
+const petSpots = () => curRoom().spots.filter(sp => PET_USES[sp] && roomShow(sp));
+const petDelay = () => time + 12 + Math.random() * 13;
+const petEase = t => { const f = clamp01(t); return f * f * (3 - 2 * f); };
+let pet = null, roomFx = [], strokeAt = null, petFrame = null;
+function petHome(spot = 0) {
+  const to = { x: PET_SPOTS[spot], feet: PET_FEET, k: 1, face: 1, spot };
+  if (!petSpots().length) return to;
+  // Leave her playthings within a finger's reach, even when she sits up front.
+  if (curRoom().id === "bedroom") return { x: 166, feet: 394, k: 0.81, face: 1 };
+  if (curRoom().id === "garden") return { x: 230, feet: 390, k: 0.83, face: 1 };
+  return to;
+}
+function petSeat(sp) {
+  const at = SPOT_AT[sp], id = roomShow(sp), pose = PET_USES[sp];
+  const seat = (dx, dy, size, face = 1) => ({ sp, id, pose, x: at.x + dx, feet: at.y + dy, k: size / PET_S, face });
+  switch (pose) {
+    case "nap": {
+      const [height, size] = PET_BEDS[id] || [31, 112];   // the hammock
+      return seat(2, -height, size);
+    }
+    case "eat": {
+      const twin = id === "d_double" || id === "kb_twin" || id === "kb_stand";
+      const food = twin ? -15 : id === "kb_fountain" ? -12 : 0;
+      return seat(food - 20, id === "kb_stand" ? -14 : -6, 108);
+    }
+    case "bat": return sp === "toy" ? seat(44, -10, 102, -1) : seat(-44, -12, 100);
+    case "scratch": return seat(41, 9, 91, -1);
+    case "watch": return seat(-42, -2, 68);  // clear half of the board, left of her plant or fishbowl
+    case "roll": return sp === "krug" ? seat(36, 2, 94) : seat(0, 8, 124);
+  }
+}
 function newPet() {
-  return { spot: 0, x: PET_SPOTS[0], fy: PET_FEET, k: 1, face: 1, pose: "sit", wake: 1, move: null, aside: false, asideRoom: -1,
-    until: time + 18 + Math.random() * 14, blinkAt: time + 2 + Math.random() * 2, swishAt: time + 3 + Math.random() * 4,
-    perk: -9, happy: -9, purrAt: -9, meowAt: -9, tapT: -9, rub: 0 };
+  const home = petHome();
+  return { room: curRoom(), spot: 0, x: home.x, fy: home.feet, k: home.k, face: home.face, pose: "sit", wake: 1,
+    at: null, move: null, aside: false, fade: null, homeAt: Infinity, since: time, stop: -9, stretch: -9,
+    until: petDelay(), last: "", blinkAt: time + 2 + Math.random() * 2, swishAt: time + 3 + Math.random() * 4,
+    yawnAt: time + 6 + Math.random() * 5, perk: -9, happy: -9, purrAt: -9, meowAt: -9, tapT: -9, rub: 0 };
 }
 // The part of the room she covers, in room units, standing on x, feet at size k (her tail is left out:
 // it curls toward the room's edge).
@@ -806,60 +834,207 @@ function petAside(R) {
   }
   return Object.assign({ k: ASIDE_K }, best);
 }
-// Decorate on: she goes aside. Done: back to the middle. Called each step; it only starts a move
-// when decorate mode or the room changes.
+// A pose eases away before she leaves an activity. In calm mode dissolve
+// between stationary poses instead, including when a finger chooses a spot.
+function petFade(p) {
+  // Capture the last composed picture once. Fading each individual stroke
+  // would show the wall and the back of her head through her face.
+  const { ox, oy, k } = roomAt, dpr = cv.width / W;
+  if (!petFrame) {
+    petFrame = document.createElement("canvas");
+    petFrame.width = RW * 2; petFrame.height = RH * 2;
+  }
+  const g = petFrame.getContext && petFrame.getContext("2d");
+  if (g) g.drawImage(cv, ox * dpr, oy * dpr, RW * k * dpr, RH * k * dpr, 0, 0, petFrame.width, petFrame.height);
+  p.fade = { frame: g && petFrame, old: !g && { ...p, fade: null, move: null }, t: time };
+}
+function petSit(p) {
+  if (p.pose === "sit") return;
+  if (S.calm) petFade(p);
+  else if (p.pose === "nap") p.stretch = time;
+  p.pose = "sit"; p.stop = time;
+}
+function petArrive(p, to) {
+  if (S.calm) petFade(p);
+  p.x = to.x; p.fy = to.feet; p.k = to.k; p.face = to.face;
+  p.spot = to.spot || 0; p.at = to.sp ? to : null;
+  p.pose = to.pose || "sit"; p.since = time; p.stop = p.pose === "sit" ? -9 : Infinity;
+  p.homeAt = p.at ? time + (p.pose === "nap" ? 7.5 : 5.8) : Infinity;
+  p.move = null;
+  if (S.calm) p.wake = p.pose === "nap" ? 0 : 1;
+}
+// Walk to the foot of the window first. The landing is well left of the cat tree.
+// A tap in midair can change the destination, but she still lands on her paws.
+function petGo(p, to) {
+  if (S.calm) { petArrive(p, to); return; }
+  if (p.move && p.move.jump) { p.move.next = to; return; }
+  if (p.at && p.at.sp === to.sp) {
+    if (p.pose !== to.pose) petArrive(p, to);
+    return;
+  }
+  petSit(p);
+  p.homeAt = Infinity;
+  const high = p.at && p.at.sp === "sill", up = to.sp === "sill";
+  const jump = high || (up && p.fy <= 340 && Math.abs(p.x - to.x) < 46);
+  let next = null;
+  if ((up && !jump) || (high && !up)) {
+    next = to;
+    to = { x: SPOT_AT.sill.x - 65, feet: 336, k: 0.4, face: up ? 1 : -1 };
+  }
+  const dist = Math.hypot(to.x - p.x, to.feet - p.fy);
+  const face = Math.abs(to.x - p.x) < 5 ? to.face : Math.sign(to.x - p.x);
+  const wait = Math.max(0, p.stretch + 1.35 - time, p.stop + 0.32 - time);
+  p.move = { to, next, jump, face, from: p.face, outOfBed: p.at && p.at.pose === "nap", x: p.x, feet: p.fy, k: p.k, t: -wait,
+    dur: jump ? 0.95 : 0.84 + Math.min(1.25, dist / 140) };
+}
+function petStep(p, dt) {
+  const m = p.move, to = m.to;
+  if (S.calm) { petArrive(p, m.next || to); return; }
+  m.t += dt;
+  if (m.t < 0) return;
+  const f = clamp01(m.t / m.dur), t = clamp01((f - 0.16) / 0.68), e = petEase(t);
+  if (f > 0.08) p.face = f > 0.92 ? to.face : m.face;
+  if (t > (m.outOfBed ? 0.12 : 0)) p.at = null;
+  p.x = lerp(m.x, to.x, e); p.k = lerp(m.k, to.k, e);
+  p.fy = lerp(m.feet, to.feet, e);
+  if (m.jump) p.fy = lerp(m.feet, to.feet, t) - 4 * t * (1 - t) * 78;
+  else if (to.pose === "nap" || m.outOfBed) {
+    const spring = m.outOfBed ? t : 1 - t;
+    p.fy -= 18 * Math.sin(Math.PI * petEase(spring / 0.42));
+  }
+  if (f >= 1) {
+    petArrive(p, to);
+    if (m.next) petGo(p, m.next);
+    else if (m.interrupted) p.homeAt = time + 3;
+  }
+}
+// Decorate on: she goes aside. Done: back to the foreground.
 function petPlace(p) {
   const aside = decorating && screen === "room";
-  if (aside === p.aside && (!aside || p.asideRoom === S.roomView)) return;
-  p.aside = aside; p.asideRoom = aside ? S.roomView : -1;
-  const to = aside ? petAside(curRoom()) : { x: PET_SPOTS[0], feet: PET_FEET, k: 1, face: 1 };
-  p.pose = "sit"; p.spot = 0; p.until = time + 15 + Math.random() * 15;
-  if (S.calm) { Object.assign(p, { x: to.x, fy: to.feet, k: to.k, face: to.face, move: null }); return; }
-  p.face = Math.abs(to.x - p.x) < 2 ? to.face : to.x > p.x ? 1 : -1;
-  p.move = { x0: p.x, x1: to.x, f0: p.fy, f1: to.feet, k0: p.k, k1: to.k, face: to.face, t: 0, dur: 0.75 };
+  if (aside === p.aside) return;
+  p.aside = aside; p.until = petDelay();
+  petGo(p, aside ? petAside(curRoom()) : petHome());
 }
+function petVisit(sp) {
+  if (decorating || overlay || !petSpots().includes(sp)) return;
+  pet.last = sp; pet.until = petDelay();
+  petGo(pet, petSeat(sp));
+}
+function petIdle(p) {
+  const spots = petSpots();
+  if (spots.length && !S.calm) {
+    // Change activities too when possible. A single toy still gets a full
+    // break with her person in the foreground between play sessions.
+    const others = spots.filter(sp => sp !== p.last);
+    const fresh = others.filter(sp => PET_USES[sp] !== PET_USES[p.last]);
+    const list = fresh.length ? fresh : others.length ? others : spots;
+    petVisit(list[Math.floor(Math.random() * list.length)]);
+    return;
+  }
+  // In calm motion she stays put until invited. With no usable things,
+  // keep her old naps and strolls between the three big floor spots.
+  p.until = spots.length ? petDelay() : time + 15 + Math.random() * 15;
+  if (p.pose === "nap") petSit(p);
+  else if (S.calm ? spots.length > 0 : Math.random() < 0.4) {
+    if (S.calm) petFade(p);
+    p.pose = "nap"; p.until = time + 12 + Math.random() * 10;
+  } else if (!S.calm && Math.random() < 0.6) {
+    const to = petHome((p.spot + 1 + Math.floor(Math.random() * 2)) % 3);
+    to.face = Math.sign(to.x - p.x) || 1;
+    petGo(p, to);
+  }
+}
+const PET_FADE = 0.58, PET_YAWN = 2.1;
 function roomUpdate(dt) {
-  if (!pet) pet = newPet();
+  if (!pet || pet.room !== curRoom()) {
+    pet = newPet(); roomFx = []; strokeAt = null;
+  }
   const p = pet;
-  if (time - p.blinkAt > 0.18) p.blinkAt = time + 2.5 + Math.random() * 3.5;      // blinks, even with calm motion
+  if (time - p.blinkAt > 0.18) p.blinkAt = time + 2.5 + Math.random() * 3.5;
   if (time - p.swishAt > 1.5) p.swishAt = time + 5 + Math.random() * 6;
-  if (S.calm) { p.move = null; p.pose = "sit"; }
   const fit = decorating ? 1 : 0;
   roomFit = S.calm || Math.abs(fit - roomFit) < 0.01 ? fit : roomFit + (fit - roomFit) * Math.min(1, dt * 8);
   petPlace(p);
-  if (p.move) {                                                // a stroll to another spot, or aside and back
-    const m = p.move;
-    m.t += dt;
-    const f = clamp01(m.t / m.dur), e = f * f * (3 - 2 * f);
-    p.x = lerp(m.x0, m.x1, e);
-    if (m.k1 !== undefined) { p.k = lerp(m.k0, m.k1, e); p.fy = lerp(m.f0, m.f1, e); }
-    if (f >= 1) { p.move = null; p.x = m.x1; if (m.face) p.face = m.face; p.until = time + 15 + Math.random() * 15; }
-  } else if (time > p.until && !S.calm && !p.aside) {
-    p.until = time + 15 + Math.random() * 15;
-    if (p.pose === "nap") p.pose = "sit";                       // she wakes up again
-    else if (Math.random() < 0.4) { p.pose = "nap"; p.until = time + 10 + Math.random() * 12; }
-    else if (Math.random() < 0.6) {
-      const to = PET_SPOTS.map((x, i) => i).filter(i => i !== p.spot)[Math.floor(Math.random() * 2)];
-      p.spot = to; p.face = PET_SPOTS[to] > p.x ? 1 : -1;
-      p.move = { x0: p.x, x1: PET_SPOTS[to], t: 0, dur: 1.6 };
-    }
+  if (p.move) petStep(p, dt);
+  else if (!p.aside && time >= p.perk && !overlay) {
+    if (time >= p.homeAt) petGo(p, petHome());
+    else if (time >= p.until) petIdle(p);
   }
-  const want = p.move || time < p.perk || p.pose === "sit" ? 1 : 0;
-  p.wake = S.calm ? want : p.wake + (want - p.wake) * Math.min(1, dt * 2.5);
+  if (time > p.yawnAt && (time - p.yawnAt > PET_YAWN || p.move || p.aside || p.pose !== "sit" || time < p.perk))
+    p.yawnAt = time + 14 + Math.random() * 13;
+  const want = p.pose === "nap" ? 0 : 1;
+  p.wake = S.calm || Math.abs(p.wake - want) < 0.002 ? want : lerp(p.wake, want, Math.min(1, dt * (want ? 6 : 3.7)));
+  if (p.fade && time - p.fade.t >= PET_FADE) p.fade = null;
+  if (!S.calm && p.pose === "eat" && p.at.id !== "kb_fountain") {
+    const bite = (time - p.since) % 1.6;
+    if (bite >= 0.84 && bite - dt < 0.84 && time - p.since < 5) sfx.slide();
+  }
   for (const f of roomFx) { f.life -= dt; f.x += f.vx * dt; f.y += f.vy * dt; }
   roomFx = roomFx.filter(f => f.life > 0);
 }
-// Leaving My room: it opens clean next time, with her cat back in the middle (main.js calls this).
+// main.js calls this on every frame outside My room.
 function roomLeave() {
   decorating = false; roomTry = null; roomFocus = null; roomFit = 0;
-  if (pet && (pet.aside || pet.k !== 1)) Object.assign(pet, { aside: false, asideRoom: -1, x: PET_SPOTS[0], fy: PET_FEET, k: 1, face: 1, spot: 0, move: null });
+  if (pet) { pet = null; roomFx = []; strokeAt = null; petFrame = null; }
 }
-const petTarget = () => (pet.move || time < pet.perk || pet.pose === "sit" ? 1 : 0);
-// Where she is on the screen, for taps and strokes (a little wider when curled up).
-function petBox() {
-  const { k, ox, oy } = roomAt, nap = pet.wake < 0.5, s = PET_S * pet.k, w = s * (nap ? 0.8 : 0.62) * k;
-  const top = oy + (pet.fy - s * (nap ? 0.6 : 0.92)) * k, bottom = oy + pet.fy * k;
-  return { x: ox + pet.x * k - w / 2, y: top, w, h: bottom - top };
+// A held gesture, with separate times to reach and relax.
+const petBeat = (t, start, peak, hold, end) => petEase((t - start) / (peak - start)) * petEase((end - t) / (end - hold));
+function petMotion(p) {
+  const s = PET_S * p.k, calm = S.calm, age = time - p.since;
+  const t = Math.max(0, Math.min(time, p.stop) - p.since);
+  const use = p.at && p.at.pose;
+  const amt = calm ? +(p.pose !== "sit") : petEase(age / 0.48) * petEase(1 - (time - p.stop) / 0.32);
+  const bt = time - p.blinkAt, st = time - p.swishAt;
+  const blink = bt >= 0 && bt < 0.18 ? Math.sin(bt / 0.18 * Math.PI) : 0;
+  let wag = calm || st < 0 || st > 1.5 ? 0 : Math.sin(st * 6) * 0.13 * Math.sin(st / 1.5 * Math.PI);
+  const purring = time - Math.max(p.tapT, p.purred || -9);
+  const rumble = calm ? 0 : Math.sin(time * 70) * 0.7 * clamp01(1 - purring / PURR_SHOW);
+  const [qx, qy, lift] = tapShape(time - p.tapT);
+  let sx = qx, sy = qy, rise = lift, lean = 0, angle = 0, wake = p.wake;
+  if (p.move && !calm && p.move.t > 0) {
+    const m = p.move, f = m.t / m.dur, step = m.t * 10;
+    const stride = petBeat(f, 0.05, 0.32, 0.68, 0.95);
+    const land = petBeat(f, 0, 0.15, 0.16, 0.28) + petBeat(f, 0.78, 0.86, 0.87, 1);
+    sy += (m.jump ? 0.06 : -0.11) * stride - (m.jump ? 0.14 : 0.055) * land;
+    sx += 0.05 * land;
+    angle += (m.jump ? (m.feet > m.to.feet ? -0.19 : 0.24) : 0.16 + 0.05 * Math.cos(step)) * stride;
+    lean += stride * 0.045;
+    if (!m.jump) rise += stride * 0.036 * Math.sin(step) ** 2;
+    wag += stride * (0.06 + 0.10 * Math.sin(step * 0.65));
+    // Tuck her tail out of sight as she turns.
+    const turn = (m.from !== m.face ? petBeat(f, 0, 0.07, 0.09, 0.2) : 0) +
+      (m.face !== m.to.face ? petBeat(f, 0.80, 0.91, 0.93, 1) : 0);
+    wag -= 0.31 * turn; sx -= 0.09 * turn;
+  }
+  const stretch = calm ? 0 : petBeat(time - p.stretch, 0.12, 0.6, 0.9, 1.35);
+  const yawn = calm ? 0 : petBeat(time - p.yawnAt, 0.1, 0.85, 1.18, PET_YAWN);
+  const roll = use === "roll" ? amt * (calm ? 1 : petBeat(t, 0.1, 1.15, 4.35, 5.55)) : 0;
+  const dip = use === "eat" ? amt * (calm ? 0.76 : petBeat(t % 1.6, 0.1, 0.70, 0.88, 1.40)) : 0;
+  const bat = use === "bat" ? amt * (calm ? 0.85 : petBeat(t % 1.8, 0.26, 0.70, 0.79, 1.19)) : 0;
+  const scratch = use === "scratch" ? amt * (calm ? 0.8 : petBeat(t % 2.6, 0.16, 0.65, 1.96, 2.42)) : 0;
+  const watch = use === "watch" ? amt : 0;
+  const wiggle = calm ? 0 : Math.sin((t - 1.1) * 4.5) * roll;
+  const rake = calm ? 0 : Math.sin((t % 2.6 - 0.6) * 13) * scratch;
+  const sniff = calm ? 0 : Math.sin(t * 26) * dip * 0.015;
+  wake *= 1 - 0.52 * roll - 0.35 * stretch - 0.44 * dip;
+  angle += stretch * 0.48 + roll * 1.46 + 0.39 * wiggle + dip * 0.51 + bat * 0.23 + scratch * 0.09;
+  angle += watch * (0.08 + (calm ? 0 : 0.065 * Math.sin(t * 2))) - yawn * 0.065;
+  sy += 0.055 * yawn - 0.23 * stretch - 0.11 * bat + 0.12 * scratch + rake * 0.05 - 0.28 * dip;
+  sx += 0.09 * stretch - 0.06 * scratch - 0.10 * watch - 0.20 * Math.sin(Math.PI * watch);
+  lean += 0.078 * stretch + 0.12 * wiggle + 0.07 * bat + 0.025 * scratch + 0.15 * dip;
+  rise += 0.04 * stretch - 0.035 * roll - 0.064 * dip + sniff;
+  wag += 0.1 * stretch + 0.1 * bat + 0.06 * rake;
+  const x = p.x + rumble + p.face * s * lean, y = p.fy - s * (0.37 * sy + rise);
+  return { s, x, y, sx, sy, angle, wake, wag, blink: Math.max(blink, yawn, clamp01(1.65 * (stretch + dip))), purring,
+    t, amt, stretch, yawn, bat, scratch, rake, dip, watch, roll };
+}
+// Follow the visible body, including the jump, wiggle and tap hop. Small
+// curled cats still have a fingertip-sized target.
+function petBox(m = petMotion(pet)) {
+  const { k, ox, oy } = roomAt, { x, y, s, wake, roll } = m;
+  const w = Math.max(44, k * s * (0.83 - 0.21 * wake + 0.18 * roll));
+  const h = Math.max(44, k * s * (0.83 + 0.13 * wake));
+  return { x: ox + x * k - w / 2, y: oy + y * k - h * 0.54, w, h };
 }
 function hearts(n) {
   if (S.calm) n = 1;
@@ -873,7 +1048,13 @@ const TAP_HOP = 0.6, PURR_SHOW = 1.6;
 function petCat() {
   if (!pet) return;
   const p = pet;
-  p.perk = time + 3; p.pose = "sit"; p.until = Math.max(p.until, time + 12);
+  petSit(p);
+  if (p.move && !p.aside) {
+    if (p.move.jump) { p.move.next = null; p.move.interrupted = true; p.move.to = { ...p.move.to, pose: "sit" }; }
+    else p.move = null;
+  }
+  if (!p.aside && (p.at || p.k !== petHome().k)) p.homeAt = time + 3.5;
+  p.perk = time + 3; p.until = petDelay();
   p.tapT = time; p.happy = time + 1.8; p.swishAt = time;
   if (time > p.meowAt) { p.meowAt = time + 1.4; meow(0.05, VOICE[S.hero]); }
   if (time > p.purrAt) { p.purrAt = time + 1.3; sfx.purr(); }
@@ -895,8 +1076,184 @@ function roomStroke(x, y) {
   if (strokeAt) pet.rub += Math.hypot(x - strokeAt[0], y - strokeAt[1]);
   strokeAt = [x, y];
   if (pet.rub < 50) return;
+  petSit(pet);
   pet.rub = 0; pet.happy = time + 1.6; pet.perk = Math.max(pet.perk, time + 2);
   if (time > pet.purrAt) { pet.purrAt = time + 2.6; pet.purred = time; sfx.purr(); hearts(1); }
+}
+
+// A reaching paw in her own colours. Coordinates run from her belly to
+// the contact point, so her paw stays on the rope while her body stretches.
+function petPaw(x, y, tx, ty, size) {
+  const C = CATS[S.hero], white = C.mark === "tux" || C.mark === "tabbytux";
+  ctx.beginPath(); ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(lerp(x, tx, 0.63), (y + ty) / 2 + size * 0.42, tx, ty);
+  fs(null, C.dark, size); fs(null, C.fur, size * 0.64);
+  oval(tx, ty, size * 0.51, size * 0.45, Math.atan2(ty - y, tx - x));
+  fs(white ? C.light : C.fur, C.dark, size * 0.17);
+}
+function drawPetBody(p, m) {
+  const { x, y, s, sx, sy, angle, wake, blink, wag, watch, yawn, roll, stretch } = m;
+  const C = CATS[S.hero];
+  ctx.save();
+  const flying = p.move && p.move.jump && p.move.t > 0;
+  if (!flying && !(p.at && p.at.pose === "nap")) {
+    oval(p.x, p.fy, s * (0.34 + 0.10 * roll), s * 0.057);
+    fs("rgba(30,40,100,0.14)");
+  }
+  ctx.translate(x, y); ctx.scale(p.face, 1); ctx.rotate(angle); ctx.scale(sx, sy);
+  drawCat(0, 0, s, S.hero, { seed: S.calm ? -time : 1.3, wake, hat: S.hat, neck: S.neck,
+    still: true, noShadow: true, sx: -1, breath: S.calm ? 0 : 1, blink, wag, happy: time < p.happy || roll > 0.5 });
+  if (watch > 0) {
+    // Turn away to watch the window. Keep her ears, markings, hat and collar.
+    ctx.save(); ctx.globalAlpha *= petEase((watch - 0.3) / 0.4);
+    oval(0, -0.102 * s, 0.266 * s, 0.206 * s); fs(C.fur);
+    if (C.mark === "tabby" || C.mark === "tabbytux") for (const d of [-1, 0, 1]) {
+      oval(d * 0.082 * s, -0.286 * s, 0.021 * s, 0.077 * s, -d * 0.18); fs(C.stripe || C.dark);
+    }
+    // Her haunches cover her paws. Join the tail on the left to her back.
+    oval(0, s * 0.285, s * 0.237, s * 0.14); fs(C.fur, C.dark, s * 0.037);
+    ctx.beginPath(); ctx.moveTo(0, s * 0.24);
+    ctx.bezierCurveTo(-s * 0.09, s * 0.36, -s * 0.32, s * 0.32, -s * 0.37, s * 0.23);
+    fs(null, C.dark, s * 0.15); fs(null, C.tail || C.fur, s * 0.069);
+    ctx.restore();
+  }
+  if (yawn > 0) {
+    oval(0, s * (0.032 + yawn * 0.008), s * 0.055, s * (0.023 + 0.039 * yawn)); fs("#882B4A", C.face, s * 0.018);
+    oval(0, s * (0.039 + 0.039 * yawn), s * 0.032, s * 0.014 * yawn); fs("#FF94AC");
+  }
+  ctx.restore();
+  if (stretch > 0) {
+    ctx.save(); ctx.globalAlpha *= petEase(stretch * 2);
+    for (const d of [-1, 1]) {
+      const px = x + d * s * 0.073;
+      petPaw(px, p.fy - s * 0.11, px + stretch * p.face * s * 0.21, p.fy - s * 0.025, s * 0.14);
+    }
+    ctx.restore();
+  }
+}
+// Reuse the actual front edge of her bed, above her paws and curled tail.
+function drawPetRim(at) {
+  const { sp, id } = at, a = SPOT_AT[sp];
+  if (sp === "cush" && id !== "c_bean") return;
+  ctx.save(); ctx.translate(a.x, a.y); ctx.beginPath();
+  if (sp === "ghammock") {
+    ctx.moveTo(-58, -54); ctx.quadraticCurveTo(wob(0.5) * 2, -24, 58, -54);
+    ctx.lineTo(58, 0); ctx.lineTo(-58, 0);
+  } else if (id === "b_box") ctx.rect(-35, -37, 70, 38);
+  else {
+    const w = id === "b_basket" ? 37 : id === "b_cave" ? 22 : 29;
+    const h = id === "b_cave" ? 1 : PET_BEDS[id][0];
+    ctx.moveTo(-w, -h - 7); ctx.quadraticCurveTo(0, -h + 5, w, -h - 7);
+    ctx.lineTo(w, 5); ctx.lineTo(-w, 5);
+  }
+  ctx.clip(); THINGS[id](); ctx.restore();
+}
+function drawPetPlay(p, m) {
+  const { t, x, scratch, rake, bat, dip, amt } = m;
+  const { sp, id } = p.at, a = SPOT_AT[sp];
+  ctx.save();
+  if (scratch > 0) {
+    const py = a.y - 42 - 10 * rake;
+    if (!S.calm) {
+      const f = ((t % 2.6 + 0.25) * 2.07) % 1;
+      ctx.save(); ctx.globalAlpha *= scratch * Math.sin(Math.PI * f);
+      for (const d of [-5, 0, 5]) {
+        const px = a.x + d;
+        line([[px + 2, a.y - 60], [px - 2, a.y - 55 + f * 21]], "#FFFAE5", 2.6);
+      }
+      ctx.restore();
+    }
+    ctx.globalAlpha *= petEase(scratch * 2);
+    petPaw(x - 15, p.fy - 19, lerp(x - 15, a.x + 2, scratch), lerp(p.fy - 16, py, scratch), 14);
+  }
+  if (bat > 0) {
+    const high = id === "gy_butterfly" || id === "y_track";
+    const reach = id === "gy_tunnel" ? 25 : id === "y_track" ? 14 : id === "gy_butterfly" ? 0 : 8;
+    const bx = x + 9 * p.face;
+    ctx.globalAlpha *= petEase(bat * 2);
+    petPaw(bx, p.fy - 13, lerp(bx, a.x - p.face * reach, bat), lerp(p.fy - 5, a.y - (high ? 24 : 13), bat), 16);
+  }
+  if (dip > 0 && !S.calm) {
+    const f = clamp01((t % 1.6 - 0.79) / 0.54), water = id === "kb_fountain";
+    ctx.globalAlpha *= amt * Math.sin(f * Math.PI);
+    for (const d of [-1, 1]) {
+      oval(p.x + 20 + d * (9 + f * 19), p.fy - 11 - Math.sin(f * Math.PI) * (d > 0 ? 14 : 9), 2.5, 1.9, f * 5);
+      fs(water ? "#AEEFFF" : "#FFC169", water ? "#4088B1" : "#A55F33", 1);
+    }
+  }
+  ctx.restore();
+}
+const petFront = sp => PET_USES[sp] === "bat" || PET_USES[sp] === "eat";
+function drawPetFront(sp, p, m) {
+  const id = roomShow(sp);
+  if (!id) return;
+  ctx.save();
+  if (!S.calm && p.at && p.at.sp === sp && p.at.pose === "bat") {
+    const a = SPOT_AT[sp], f = clamp01((m.t % 1.8 - 0.65) / 1.01);
+    const push = p.face * m.amt * Math.sin(f * Math.PI) * (1 - f) * 1.6;
+    const ball = id === "y_yarn" || id === "gy_ball";
+    const dist = ball ? 15 : id === "y_mouse" ? 9 : 4;
+    ctx.translate(a.x + dist * push, a.y - 10 - Math.abs(push) * 2);
+    ctx.rotate(push * (ball ? 0.85 : 0.18)); ctx.translate(-a.x, -a.y + 10);
+  }
+  drawThing(sp, id);
+  ctx.restore();
+}
+function drawPetPose(p, m, alpha) {
+  if (!alpha) return;
+  ctx.save(); ctx.globalAlpha *= alpha;
+  drawPetBody(p, m);
+  const at = p.move && p.move.t > p.move.dur * 0.76 ? p.move.to : p.at;
+  if (!decorating && at && at.pose === "nap" && roomShow(at.sp) === at.id) drawPetRim(at);
+  if (p.at && !decorating) drawPetPlay(p, m);
+  ctx.restore();
+}
+function drawRoomPet(p, order) {
+  const m = petMotion(p), { x, y, s, purring } = m;
+  const fade = p.fade ? petEase((time - p.fade.t) / PET_FADE) : 1;
+  const frame = p.fade && p.fade.frame;
+  if (p.fade && !frame) drawPetPose(p.fade.old, petMotion(p.fade.old), 1 - fade);
+  drawPetPose(p, m, frame ? 1 : fade);
+  if (!decorating) for (const sp of order) if (petFront(sp)) drawPetFront(sp, p, m);
+  if (frame) {
+    ctx.save(); ctx.globalAlpha = 1 - fade;
+    ctx.drawImage(frame, 0, 0, RW, RH);
+    ctx.restore();
+  }
+  if (purring >= 0 && purring < PURR_SHOW && p.wake > 0.5) {
+    const a = Math.sin(purring / PURR_SHOW * Math.PI) * 0.55;
+    ctx.strokeStyle = "rgba(255,92,138," + a + ")"; ctx.lineWidth = Math.max(1.5, 3 * p.k); ctx.lineCap = "round";
+    for (const d of [-1, 1]) for (let i = 0; i < 2; i++) {
+      const r = s * (0.34 + i * 0.07) + (S.calm ? 0 : (purring * 18) % 8);
+      ctx.beginPath(); ctx.arc(x, y, r, d > 0 ? -0.35 : Math.PI - 0.35, d > 0 ? 0.35 : Math.PI + 0.35); ctx.stroke();
+    }
+  }
+  if (p.pose === "nap" && p.wake < 0.5 && !S.calm) {
+    const zt = (time * 0.45) % 1;
+    ctx.globalAlpha = Math.sin(zt * Math.PI) * 0.8;
+    label("z", x + s * 0.40 + zt * 8, y - s * 0.45 - zt * 22, Math.round(12 + p.k * 7 + zt * 6), INK, 900);
+    ctx.globalAlpha = 1;
+  }
+  for (const f of roomFx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 22); ctx.globalAlpha = 1; }
+  return petBox(m);
+}
+function petButtons(p, box) {
+  const { k, ox, oy } = roomAt, spots = decorating ? [] : petSpots();
+  function item(sp) {
+    const [x, y, w, h] = spotRect(sp), height = Math.max(42, h * k);
+    buttons.push({ x: ox + x * k, y: oy + (y + h) * k - height, w: w * k, h: height, onTap: () => petVisit(sp) });
+  }
+  const front = sp => petFront(sp) && (!p.at || p.at.sp !== sp);
+  for (const sp of spots) if (!front(sp)) item(sp);
+  buttons.push(Object.assign(box, { onTap: petCat }));
+  for (const sp of spots) if (front(sp)) item(sp);
+}
+function petBusy(p) {
+  if (p.move || p.fade || p.wake !== (p.pose === "nap" ? 0 : 1) || time - Math.max(p.tapT, p.purred || -9) < PURR_SHOW) return true;
+  if (time >= p.blinkAt && time - p.blinkAt <= 0.18) return true;
+  return !S.calm && ((p.at && p.at.pose !== "nap" && time < p.stop + 0.32) ||
+    time - p.stretch < 1.35 || (time >= p.swishAt && time - p.swishAt <= 1.5) ||
+    (time >= p.yawnAt && time - p.yawnAt <= PET_YAWN));
 }
 
 /* ---------- the daily cat gift ----------
@@ -941,7 +1298,7 @@ function openGift() {
   homeCat.squishT = time;                                       // her cat on the home screen gives a little happy squish
   overlay = { kind: "gift", t: 0, delay: 0, at: time, day, key, got };
 }
-const roomBusy = () => !!pet && (!!pet.move || Math.abs(pet.wake - petTarget()) > 0.02 || time - Math.max(pet.tapT, pet.purred || -9) < PURR_SHOW) || roomFx.length > 0 || (decorating && !!roomFocus && !S.calm) || roomFit !== (decorating ? 1 : 0);
+const roomBusy = () => (!!pet && petBusy(pet)) || roomFx.length > 0 || (decorating && !!roomFocus && !S.calm) || roomFit !== (decorating ? 1 : 0);
 
 /* ---------- the room screen ---------- */
 // A small wrapped present, standing on x, y (in whatever units are in use). Day 7's is golden.
@@ -1015,6 +1372,7 @@ function drawRoomScreen() {
     .sort((a, b) => SPOT_AT[a].layer - SPOT_AT[b].layer || (SPOT_AT[a].depth || 0) - (SPOT_AT[b].depth || 0));
   for (const sp of order) {
     const id = roomShow(sp), at = SPOT_AT[sp];
+    if (!show && petFront(sp)) continue;
     if (id) drawThing(sp, id);
     else if (show && GHOSTS[sp]) { ctx.save(); ctx.translate(at.x, at.y); GHOSTS[sp](); ctx.restore(); }
   }
@@ -1038,31 +1396,7 @@ function drawRoomScreen() {
     ctx.strokeStyle = `rgba(255, 160, 40, ${a})`; ctx.lineWidth = 3.4; ctx.stroke();
     ctx.restore();
   }
-  // her, in front of it all (small and in a corner while decorating)
-  const s = PET_S * p.k;
-  const bt = time - p.blinkAt, blink = bt >= 0 && bt < 0.18 ? Math.sin(bt / 0.18 * Math.PI) : 0;
-  const st = time - p.swishAt, wag = S.calm || st < 0 || st > 1.5 ? 0 : Math.sin(st * 6) * 0.13 * Math.sin(st / 1.5 * Math.PI);
-  const bob = p.move && !S.calm ? Math.abs(Math.sin(p.move.t * 7)) * 5 * p.k : 0;
-  const [qx, qy, lift] = tapShape(time - p.tapT);              // a tap: squash, hop, land (her paws stay put)
-  const purring = time - Math.max(p.tapT, p.purred || -9);     // a soft rumble while she purrs
-  const rumble = !S.calm && purring >= 0 && purring < PURR_SHOW ? Math.sin(time * 70) * 0.7 * (1 - purring / PURR_SHOW) : 0;
-  drawCat(p.x + rumble, p.fy - s * 0.37 * qy - bob - lift * s, s, S.hero, { seed: 1.3, wake: p.wake, hat: S.hat, neck: S.neck, still: true,
-    sx: -p.face * qx, sy: qy, breath: S.calm ? 0 : 1, blink, wag, happy: time < p.happy });
-  if (purring >= 0 && purring < PURR_SHOW && p.wake > 0.5) {  // little purr lines at her sides
-    const a = Math.sin(clamp01(purring / PURR_SHOW) * Math.PI) * 0.55, cy = p.fy - s * 0.42;
-    ctx.strokeStyle = `rgba(255, 92, 138, ${a})`; ctx.lineWidth = 3; ctx.lineCap = "round";
-    for (const d of [-1, 1]) for (let i = 0; i < 2; i++) {
-      const r = s * (0.34 + i * 0.07) + (S.calm ? 0 : (purring * 18) % 8);
-      ctx.beginPath(); ctx.arc(p.x, cy, r, d > 0 ? -0.35 : Math.PI - 0.35, d > 0 ? 0.35 : Math.PI + 0.35); ctx.stroke();
-    }
-  }
-  if (p.wake < 0.5 && !S.calm) {                              // little z's while she naps
-    const zt = (time * 0.45) % 1;
-    ctx.globalAlpha = Math.sin(zt * Math.PI) * 0.8;
-    label("z", p.x + s * 0.12 + zt * 10, p.fy - s * 0.62 - zt * 22, Math.round(20 + zt * 10), INK, 900);
-    ctx.globalAlpha = 1;
-  }
-  for (const f of roomFx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 22); ctx.globalAlpha = 1; }
+  const petBounds = drawRoomPet(p, order);
   ctx.restore();
 
   // Decorating: each spot can be tapped (the smaller ones are on top, so a thing in front of a big
@@ -1091,9 +1425,7 @@ function drawRoomScreen() {
       buttons.push({ x: q.x - q.w / 2, y: q.y - 13, w: q.w, h: 26, onTap: () => openPicker(q.sp), spotTap: true });
     }
   }
-  // Tapping her: she purrs (not decorating, the furniture does nothing).
-  const pb = petBox();
-  buttons.push(Object.assign(pb, { onTap: petCat }));
+  petButtons(p, petBounds);
 
   // One calm button under the room: Decorate. While decorating: a row of the room's spots, and Done.
   const by = tb - 56, roomEnd = oy + RH * k + 5;
