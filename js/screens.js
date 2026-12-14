@@ -16,9 +16,7 @@ function starPill(x, y) {
   label(String(totalStars()), x + 55, y + 18, 16);
 }
 function fitLabel(text, x, y, size, maxW, color, weight) {
-  ctx.font = `${weight || 700} ${size}px ${FONT}`;
-  while (size > 9 && ctx.measureText(text).width > maxW) { size--; ctx.font = `${weight || 700} ${size}px ${FONT}`; }
-  label(text, x, y, size, color, weight || 700);
+  label(text, x, y, size, color, weight || 700, "center", maxW);
 }
 // A round cushion. "cols": its edge, top and middle colors (orange unless given).
 function cushion(x, y, s, cols) {
@@ -164,7 +162,7 @@ function drawHome() {
   buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, onTap: gift ? openGift : purrHome });
   if (gift) buttons.push({ x: gpx - gs * 0.8, y: gpy - gs * 1.25, w: gs * 1.6, h: gs * 1.45, onTap: openGift });
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
-  const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 46, ps = small ? 44 : 56;
+  const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
   if (ready) {
     const gl = ctx.createRadialGradient(px, py, ps * 0.2, px, py, ps * 0.9), ga = S.calm ? 0.5 : 0.4 + 0.15 * Math.sin(time * 2);
     gl.addColorStop(0, `rgba(255, 220, 130, ${ga})`); gl.addColorStop(1, "rgba(255, 220, 130, 0)");
@@ -225,17 +223,19 @@ function levelBed(x, y, s, n, stars, isNext, pressed) {
   }
   const text = String(n + 1);
   if (!stars && !isNext) {                                  // an empty bed, waiting
-    ctx.globalAlpha = 0.5; ctx.fillStyle = cushionCol; paw(x + s / 2, y + s * 0.3, s * 0.14); ctx.globalAlpha = 1;
+    ctx.fillStyle = mix(cushionCol, INK, 0.3); paw(x + s / 2, y + s * 0.3, s * 0.14);
     label(text, x + s / 2, y + s * 0.6, Math.round(s * (text.length > 2 ? 0.27 : 0.32)), INK);
     return;
   }
   if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { seed: 2, wake: 1, hat: S.hat, neck: S.neck, noShadow: true });
   else drawCat(x + s / 2, y + s * 0.44, s * 0.64, skin(CAST[(n * 3 + 1) % CAST.length]), { seed: n, noShadow: true, hat: hatFor(skin(CAST[(n * 3 + 1) % CAST.length])), neck: neckFor(skin(CAST[(n * 3 + 1) % CAST.length])) });
   // number tag
-  const tw = s * (text.length > 2 ? 0.5 : text.length > 1 ? 0.42 : 0.34), th = s * 0.3;
-  rr(x - 2, y - 2, tw, th, th / 2); ctx.fillStyle = rim; ctx.fill();
-  rr(x, y, tw - 4, th - 4, th / 2); ctx.fillStyle = "#FFFFFF"; ctx.fill();
-  label(text, x + tw / 2 - 2, y + th / 2 - 1.5, Math.round(s * 0.2), INK);
+  const numSize = Math.max(12, Math.round(s * 0.2)), th = numSize + 5;
+  ctx.font = `800 ${numSize}px ${FONT}`;
+  const tw = Math.max(th, Math.ceil(ctx.measureText(text).width) + 8);
+  rr(x - 2, y - 4, tw, th, th / 2); ctx.fillStyle = rim; ctx.fill();
+  rr(x, y - 2, tw - 4, th - 4, th / 2); ctx.fillStyle = "#FFFFFF"; ctx.fill();
+  label(text, x + tw / 2 - 2, y + th / 2 - 4, numSize, INK);
   if (stars) for (let k = 0; k < 3; k++) drawStar(x + s / 2 + (k - 1) * s * 0.22, y + s * 0.86, s * 0.095, k < stars);
   if (stars && S.perfect[n]) {                               // 3 stars with no powerups: a paw stamp
     const pr = s * 0.15, px = x + s - pr * 0.8, py = y + pr * 0.8;
@@ -259,16 +259,17 @@ function drawLevels(next, y0, y1) {
   rr(bx, y0 + 2 + down, bw, 40, 20); ctx.fillStyle = TH.tray; ctx.fill();
   fitLabel(chapterName(page), W / 2 - 8, y0 + 16 + down, 15, bw - 44, "#FFFFFF", 800);
   const from = page * CHAPTER_SIZE + 1, to = Math.min(LEVELS.length, (page + 1) * CHAPTER_SIZE);
-  label(`${from} - ${to}`, W / 2 - 8, y0 + 32 + down, 11, "#FFFFFF", 700);
+  label(`${from} - ${to}`, W / 2 - 8, y0 + 32 + down, 12, "#FFFFFF", 700);
   ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round";   // a small "list" sign
   for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(bx + bw - 30, y0 + 15 + k * 6 + down); ctx.lineTo(bx + bw - 16, y0 + 15 + k * 6 + down); ctx.stroke(); }
   buttons.push({ x: bx, y: y0 + 2, w: bw, h: 44, onTap: openChapters });
 
   // 25 level buttons
-  const colsN = 5, gap = 10, top = y0 + 54;
+  const colsN = 5, gap = 10, room = y1 - (y0 + 54);
   // never smaller than a fingertip, even on a very short screen
-  const bs = Math.max(24, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (y1 - top - gap * 4) / 5)));
+  const bs = Math.max(24, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (room - gap * 4) / 5)));
   const gw = colsN * bs + (colsN - 1) * gap, x0 = (W - gw) / 2;
+  const top = y0 + 54 + Math.max(0, Math.floor((room - gw) / 2));
   for (let i = 0; i < CHAPTER_SIZE; i++) {
     const n = page * CHAPTER_SIZE + i;
     if (n >= LEVELS.length) break;
@@ -369,10 +370,10 @@ function cellBox(cx, y, cw, ch, on, trying, locked) {
 }
 // What it takes, under a cell: stars for a cat, coins for an outfit.
 function cellPrice(cx, ly, num, star) {
-  ctx.font = `800 11px ${FONT}`;
+  ctx.font = `800 12px ${FONT}`;
   const left = cx - (ctx.measureText(num).width + 16) / 2;
   if (star) drawStar(left + 6, ly - 1, 6, true); else drawCoin(left + 6, ly - 1, 6);
-  label(num, left + 16, ly, 11, INK, 800, "left");
+  label(num, left + 16, ly, 12, INK, 800, "left");
 }
 
 function drawMyCat() {
@@ -384,18 +385,21 @@ function drawMyCat() {
   // whatever room is left, and no size can drop below its smallest value.
   const top = topY + 56 + (H >= 700 ? 18 : 4), bottom = setup ? H - s.b - 76 : tabTop() - 8, room = Math.max(0, bottom - top);
   const tight = room < 300;
-  const cw = Math.max(54, Math.min(72, (W - 24) / 5.4));            // five and a bit show, so a longer row looks like it goes on
+  const cw = Math.max(68, Math.min(76, (W - 24) / 5.4));            // leave room for names like Wizard hat
   const cellH = Math.max(tight ? 44 : 50, Math.min(80, room * 0.13)), head = tight ? 18 : 22, gap = tight ? 6 : 10;
   const tipH = room >= 420 ? 24 : 0, bioH = room >= 520 ? 22 : 0;
   const fixed = 50 + bioH + 2 * (head + cellH + gap) + tipH;
-  const ps = Math.max(56, Math.min(230, W * 0.6, room - fixed - 8));   // her cat, big: a live preview
-  const spare = Math.max(0, room - fixed - ps), more = Math.min(14, spare * 0.12);   // a tall phone spreads things out a little
+  const preview = Math.max(56, Math.min(230, W * 0.6, room - fixed - 8));
+  const spare = Math.max(0, room - fixed - preview), more = Math.min(14, spare * 0.12);   // a tall phone spreads things out a little
   let y = top + Math.min(30, spare * 0.25);
 
-  cushion(W / 2, y + ps * 0.68, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
+  // Keep her paws in place while she tries on hats. A pointy one needs a little more room.
   const tryHat = tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat, tryNeck = tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck;
-  drawCat(W / 2, y + ps * 0.48, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true, seed: 3, still: true, breath: S.calm ? 0 : 1 });
-  y += ps + 8;
+  const height = tryHat === "party" || tryHat === "wizard" ? 1.29 : tryHat ? 1.18 : 1.06;
+  const base = y + preview, ps = Math.min(preview, (base - topY - 50) / height);
+  cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
+  drawCat(W / 2, base - ps * 0.52, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true, seed: 3, still: true, breath: S.calm ? 0 : 1 });
+  y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
   nameBox = { x: W / 2 - 105, y, w: 210, h: 42 };
@@ -412,7 +416,7 @@ function drawMyCat() {
     ctx.globalAlpha = locked ? 0.5 : 1;
     drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k, { seed: i * 1.7, wake: on ? 1 : 0, still: true, noShadow: true });
     ctx.globalAlpha = 1;
-    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 10, cw - 8, INK, 700);
+    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 12, cw - 8, INK, 700);
     return () => pickCat(k);
   });
   y += cellH + gap + more;
@@ -426,9 +430,9 @@ function drawMyCat() {
     const on = (hat ? S.hat : S.neck) === q.id, owned = (hat ? S.hats : S.necks).includes(q.id);
     const trying = !!tryOn && tryOn.slot === q.slot && tryOn.id === q.id;
     cellBox(cx, yy, cw, cellH, on, trying, false);
-    drawCat(cx, yy + cellH * 0.55, Math.min(cw * 0.62, cellH * 0.54), S.hero, { wake: 1, still: true, noShadow: true, seed: 5,
+    drawCat(cx, yy + cellH * 0.46, Math.min(cw * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5,
       hat: hat ? q.id : "", neck: hat ? "" : q.id });
-    if (owned) fitLabel(t((hat ? "hat_" : "neck_") + q.id), cx, ly, 10, cw - 8, INK, 700); else cellPrice(cx, ly, String(q.price), false);
+    if (owned) fitLabel(t((hat ? "hat_" : "neck_") + q.id), cx, ly, 12, cw - 8, INK, 700); else cellPrice(cx, ly, String(q.price), false);
     return () => pickWear(q.slot, q.id);
   });
   y += cellH + 4;
@@ -588,13 +592,13 @@ function drawShop() {
   coinPill(W - 16 - 86, topY + 11);
   label(t("shop"), W / 2, topY + 28, 26, INK, 900);
 
-  let y = topY + 78;
+  let y = topY + 72;
   label(t("powerups"), W / 2, y, 16, INK, 800);
   y += 20;
   const rw = Math.max(200, Math.min(360, W - 32)), rx = (W - rw) / 2;
   const list = POWERUPS.filter(p => puOpen(p.id));          // the Hammer only once she has met it
   // four rows still fit a short screen: each row gets a little shorter (a very short one drops the description)
-  const step = Math.max(64, Math.min(82, (H - safeArea().b - y - 64) / list.length)), rh = step - 12, roomy = rh >= 62;
+  const step = Math.max(64, Math.min(86, (H - safeArea().b - y - 64) / list.length)), rh = step - 10;
   list.forEach(p => {
     const mid = y + rh / 2;
     rr(rx, y + 4, rw, rh, 20); ctx.fillStyle = "#8FB4E3"; ctx.fill();
@@ -602,14 +606,11 @@ function drawShop() {
     ctx.fillStyle = "#EEF3FF"; oval(rx + 38, mid, 24, 24); ctx.fill();
     drawIcon(PU_ICON[p.id][0], rx + 38, mid, 1.1, PU_ICON[p.id][1]);
     const bw = 78, textW = rw - 74 - bw - 20;
-    label(t("pu_" + p.id), rx + 74, mid - (roomy ? 13 : 8), 17, INK, 800, "left");
-    if (roomy) {
-      let size = 12;                                         // the one-line description shrinks to fit a narrow phone
-      ctx.font = `700 ${size}px ${FONT}`;
-      while (size > 9 && ctx.measureText(t("pu_" + p.id + "_d")).width > textW) { size--; ctx.font = `700 ${size}px ${FONT}`; }
-      label(t("pu_" + p.id + "_d"), rx + 74, mid + 6, size, SOFT, 700, "left");
-    }
-    label(t("have", S.pu[p.id]), rx + 74, mid + (roomy ? 22 : 11), 11, SOFT, 700, "left");
+    const lines = rh >= 66 ? wrapLines(t("pu_" + p.id + "_d"), textW, 12, 700) : [];
+    const titleY = mid - 9 - lines.length * 7;
+    label(t("pu_" + p.id), rx + 74, titleY, 17, INK, 800, "left");
+    lines.forEach((line, i) => label(line, rx + 74, titleY + 17 + i * 14, 12, SOFT, 700, "left"));
+    label(t("have", S.pu[p.id]), rx + 74, titleY + 18 + lines.length * 14, 12, SOFT, 700, "left");
     pillButton(rx + rw - bw - 12, mid - 20, bw, 36, "    " + p.price, () => buyPowerup(p.id), true, { text: 0.44 });
     drawCoin(rx + rw - bw + 8, mid - 2 + (pressedIn(rx + rw - bw - 12, mid - 20, bw, 36) ? 4 : 0), 9);
     y += step;
@@ -656,14 +657,12 @@ function chapterSwatch(n, x, y, s) {
   rr(x + s * 0.26, y + s * 0.5, s * 0.2, s * 0.26, 4); ctx.fillStyle = lk.tiles[0]; ctx.fill();
   rr(x + s * 0.54, y + s * 0.5, s * 0.2, s * 0.26, 4); ctx.fillStyle = lk.wall; ctx.fill();
   ctx.save(); ctx.translate(x + s * 0.5, y + s * 0.22); ctx.fillStyle = ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
-  ctx.lineCap = "round"; ctx.lineJoin = "round"; drawMotif(lk.motif, s * 0.13); ctx.restore();
+  ctx.lineCap = "round"; ctx.lineJoin = "round"; drawMotif(lk.motif, s * (lk.motif === "zzz" ? 0.15 : 0.13)); ctx.restore();
   rr(x, y, s, s, 12); ctx.strokeStyle = "rgba(20, 28, 90, 0.18)"; ctx.lineWidth = 1.5; ctx.stroke();
 }
 // Left-aligned text that shrinks to fit "maxW".
 function leftLabel(text, x, y, size, maxW, color) {
-  ctx.font = `800 ${size}px ${FONT}`;
-  while (size > 9 && ctx.measureText(text).width > maxW) { size--; ctx.font = `800 ${size}px ${FONT}`; }
-  label(text, x, y, size, color, 800, "left");
+  label(text, x, y, size, color, 800, "left", maxW);
 }
 function drawChapters() {
   const s = safeArea(), box = chapListBox(), here = pageOf(nextUnsolved());
@@ -691,7 +690,7 @@ function drawChapters() {
     if (chestReady(n)) {                                    // 3 stars on all 25: a treasure chest waits here
       const cx = rx + rw - starsW / 2, cy = y + h / 2 + down;
       drawChest(cx, cy + 4, 34, false);
-      label(t("open_chest"), cx, cy + 24, 10, "#9C3A00", 800);
+      label(t("open_chest"), cx, cy + 22, 12, "#9C3A00", 800);
       if (bottom > top) buttons.push({ x: rx + rw - starsW, y: top, w: starsW, h: bottom - top, onTap: () => openChest(n) });
     } else {
       drawStar(rx + rw - starsW + 6, y + h / 2 + down, 9, got > 0);
@@ -751,7 +750,7 @@ function drawAimBar() {
   drawIcon(PU_ICON[aim][0], x + 24, y + 22, 0.62, PU_ICON[aim][1]);
   const mid = x + 44 + (w - 58) / 2;
   fitLabel(t("aim_" + aim), mid, y + 15, 15, w - 62, "#FFFFFF", 800);
-  fitLabel(t("aim_cancel"), mid, y + 32, 11, w - 62, "rgba(255, 255, 255, 0.82)", 700);
+  fitLabel(t("aim_cancel"), mid, y + 32, 12, w - 62, "rgba(255, 255, 255, 0.82)", 700);
 }
 
 // One pill in the middle of the top row: the clock and the stars she would win right now
@@ -826,7 +825,7 @@ function drawGame() {
     paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
   });
   coinPill(W - 16 - 86, topY + 11);
-  label(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, INK, 900);
+  fitLabel(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, W - 220, INK, 900);
 
   // second row: undo, the clock with its stars, restart (or what to tap, while a powerup is being aimed).
   // Each bed shows how many cats it still needs, so there is no "cats left" count.
@@ -836,7 +835,13 @@ function drawGame() {
     if (stuck && !S.calm) { ctx.fillStyle = "#FFD86B"; ctx.globalAlpha = 0.45 + 0.3 * Math.sin(time * 5); oval(38, py + 19, 27, 27); ctx.fill(); ctx.globalAlpha = 1; }
     roundButton(18, py - 1, 40, "undo", undo, { dim: !undoStack.length || !!overlay });
     roundButton(W - 18 - 40, py - 1, 40, "restart", () => startLevel(levelIndex, isDaily));
-    drawClockPill(py);
+    if (stuck && !overlay) {
+      // The clock makes way for a little help between Undo and Restart.
+      const sw = Math.min(W - 132, 280);
+      rr((W - sw) / 2, py - 4, sw, 44, 18); ctx.fillStyle = INK; ctx.fill();
+      fitLabel(sw < 224 ? "No path to the cats." : t("stuck"), W / 2, py + 10, 14, sw - 16, "#FFFFFF", 700);
+      label(t("stuck2"), W / 2, py + 28, 14, "#FFD86B", 800);
+    } else drawClockPill(py);
   }
 
   // board, in this chapter's colors
@@ -899,13 +904,13 @@ function drawGame() {
     drawCat(x, y, cell * lerp(0.95, 0.84, e), fl.key, { seed: fl.seed, noShadow: true, hat: hatFor(fl.key), neck: neckFor(fl.key), sx: 1 - Math.sin(p * Math.PI) * 0.08, sy: 1 + Math.sin(p * Math.PI) * 0.1 });
   }
 
-  // an arrow under a bed still shows, small, on top of it: it says which way that bed may go
+  // An arrow under a bed peeks out at the bottom left, away from sleepy faces.
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     if (!(oneway[r] && oneway[r][c] >= 0) || !bedAtCell(r, c, null)) continue;
     const k = r * cols + c, ft = arrowT[k] === undefined ? 9 : time - arrowT[k], fl = ft < 0.6 ? 1 - ft / 0.6 : 0;
     const held = drag && bedAtCell(r, c, null) === drag.bed ? -3 : 0;
     ctx.globalAlpha = 0.92;
-    chevron(gx + (c + 0.5) * cell, gy + (r + 0.5) * cell + held, cell * 0.17 * (1 + fl * 0.3), oneway[r][c], fl > 0 ? "#C22B3F" : "#FFFFFF", fl > 0 ? "#FFFFFF" : "rgba(20, 28, 90, 0.75)");
+    chevron(gx + (c + 0.22) * cell, gy + (r + 0.79) * cell + held, cell * 0.14 * (1 + fl * 0.2), oneway[r][c], fl > 0 ? "#C22B3F" : "#FFFFFF", fl > 0 ? "#FFFFFF" : "rgba(20, 28, 90, 0.75)");
     ctx.globalAlpha = 1;
   }
 
@@ -987,16 +992,10 @@ function drawGame() {
         ctx.fillStyle = "#FFFFFF"; oval(bx - 8 + k * 8, bdy - hop, 2.6, 2.6); ctx.fill();
       }
     }
-    label(think ? t("thinking") : t("pu_" + p.id), x + 27, by + 70, 11, INK, 700);
+    label(think ? t("thinking") : t("pu_" + p.id), x + 27, by + 70, 12, INK, 700);
   });
 
-  // trapped: a broken board left no bed a way to its cats
-  if (stuck && !overlay) {
-    const sw = Math.min(W - 24, 340), sy = by - 64;
-    rr(W / 2 - sw / 2, sy, sw, 52, 18); ctx.fillStyle = "rgba(37, 42, 92, 0.94)"; ctx.fill();
-    fitLabel(t("stuck"), W / 2, sy + 17, 14, sw - 24, "#FFFFFF", 700);
-    fitLabel(t("stuck2"), W / 2, sy + 36, 15, sw - 24, "#FFD86B", 800);
-  } else if (hintWordsShown() && !overlay) {                           // words for the first two teaching levels
+  if (hintWordsShown() && !overlay) {                                  // words for the first two teaching levels
     const lines = t(L.hint), hy = by - 52;
     if (Array.isArray(lines)) lines.forEach((line, i) => fitLabel(line, W / 2, hy + i * 22, 15, W - 28, INK, 700));
   }
