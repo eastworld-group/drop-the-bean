@@ -40,7 +40,7 @@ function safeArea() {
 /* ---------- the cast ----------
    Bean and Meowsy are the two stars. "mark" picks the fur pattern. */
 const CATS = {
-  k: { name: "Bean",   mark: "bean",     fur: "#2C2C3A", dark: "#0B0B12", light: "#FFFFFF", bed: "#4A4A63", bedIn: "#D4D4E6", face: "#1B1B28", lid: "#F2F2FA", eye: "#B6CC72" },
+  k: { name: "Bean",   mark: "tux",      fur: "#2C2C3A", dark: "#0B0B12", light: "#FFFFFF", bed: "#4A4A63", bedIn: "#D4D4E6", face: "#1B1B28", lid: "#F2F2FA", eye: "#FFE35A", tip: "#FFFFFF" },
   g: { name: "Meowsy", mark: "tabbytux", fur: "#A6ABBB", dark: "#474D61", light: "#FFFFFF", bed: "#7E869F", bedIn: "#ECEEF4", face: "#2E3345", eye: "#8FDD5F", tip: "#FFFFFF", stripe: "#6A7086" },
   o: { name: "Pinto",  mark: "tabby",    fur: "#FFA63D", dark: "#B9590A", light: "#FFE3B8", bed: "#FF8A1F", face: "#4A2A12" },
   b: { name: "Navy",   mark: "belly",    fur: "#5AA9FF", dark: "#1F57B0", light: "#DCEBFF", bed: "#3B8BEF", face: "#16335F" },
@@ -150,6 +150,8 @@ ROOM_ITEMS.push(
   { n: 138, id: "gpt_fern", spot: "gpot", price: 200 }, { n: 139, id: "gpt_cactus", spot: "gpot", price: 450 }, { n: 140, id: "gpt_bamboo", spot: "gpot", price: 1100 },
   { n: 141, id: "gy_ball", spot: "gtoy", price: 150 }, { n: 142, id: "gy_tunnel", spot: "gtoy", price: 650 }, { n: 143, id: "gy_butterfly", spot: "gtoy", price: 1400 },
   { n: 144, id: "p_photo", spot: "pic", price: 0 },
+  // A secret: the real Bean in a frame. Never sold or gifted; found by petting her cat (js/room.js).
+  { n: 145, id: "p_bean", spot: "pic", price: 1, secret: true },
 );
 const ALL_SPOTS = ROOM_SPOTS.concat(KITCHEN_SPOTS, GARDEN_SPOTS);
 // A room opens once she has passed this level (counted from 1): the Bedroom at once,

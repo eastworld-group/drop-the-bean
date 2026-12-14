@@ -19,7 +19,8 @@
 Object.assign(WORDS.en, {
   xmas_title: "A Christmas gift!", xmas_set: "A Santa hat and a cozy sweater",
   xmas_saved: "Yours to keep in My cat", xmas_wear: "Wear it",
-  ri_p_photo: "My photo", photo_add: "Tap to add a photo", photo_local: "Photos stay on this phone",
+  ri_p_photo: "My photo", ri_p_bean: "The real Bean", found_bean: "You found the real Bean! She is on your wall now.",
+  found_bean_away: "You found the real Bean! Hang her up in your Bedroom.", photo_add: "Tap to add a photo", photo_local: "Photos stay on this phone",
   photo_error: "Could not open this photo. Try another.",
   photo_full: "No space to save this photo.",
   feather_tip: "Drag your finger to play",
@@ -284,7 +285,7 @@ const PATTERNS = {
    Only the item number travels with a backup. The frame reads a small local
    JPEG, never a URL from a save. The original file is only used for decoding. */
 const PHOTO_KEY = "dropthebean.photo", PHOTO_LIMIT = 40000;
-let roomPhoto = null, photoInput = null, photoRequest = 0;
+let roomPhoto = null, photoInput = null, photoRequest = 0, realBean = null;
 function photoImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -375,6 +376,19 @@ const THINGS = {
       line([[15, 11], [15, 19]], "#FFFFFF", 2.4);
     }
     ctx.restore();
+    heartPath(27, -26, 20); fs("#FF8797", "#A84B58", 1.8);
+  },
+  // The secret frame: a photo of the real Bean, the cat this game is named after.
+  p_bean: () => {
+    rr(-33, -32, 66, 65, 8); fs("#F2C14E", "#A8741A");
+    line([[-26, -28], [25, -28]], "#FFE3A0", 2);
+    rr(-27, -26, 54, 54, 5); fs("#FFF0D6", "#A8741A", 1.8);
+    if (!realBean) { realBean = new Image(); realBean.src = "images/real-bean.jpg"; }
+    if (realBean.complete && realBean.naturalWidth) {
+      ctx.save(); rr(-24, -23, 48, 48, 3); ctx.clip();
+      ctx.drawImage(realBean, -24, -23, 48, 48);
+      ctx.restore();
+    }
     heartPath(27, -26, 20); fs("#FF8797", "#A84B58", 1.8);
   },
   p_fish: () => { picFrame("#D9A86C", "#8A5A2E", "#CDEBFA"); fishShape(-3, 0, 12, 1); fs("#FF9E4A", "#C25E12", 2.4); ctx.fillStyle = "#2E2E44"; oval(-9, -2, 1.8, 1.8); ctx.fill(); oval(18, -10, 3, 3); fs(null, "#8CC3E0", 1.6); oval(14, -16, 2, 2); fs(null, "#8CC3E0", 1.6); },
@@ -1533,6 +1547,18 @@ function petCat() {
   if (time > p.meowAt) { p.meowAt = time + 1.4; meow(0.05, VOICE[S.hero]); }
   if (time > p.purrAt) { p.purrAt = time + 1.3; sfx.purr(); }
   hearts(3);
+  // The easter egg: pet her seven times in a row (each tap within 1.2 s of the last)
+  // and the real Bean turns up in a frame.
+  p.pets = time - (p.petAt || -9) < 1.2 ? (p.pets || 0) + 1 : 1;
+  p.petAt = time;
+  if (p.pets >= 7 && !S.room.own.includes("p_bean")) foundRealBean();
+}
+function foundRealBean() {
+  S.room.own.push("p_bean");
+  const here = curRoom().spots.includes("pic");
+  if (here) placeThing("pic", "p_bean"); else save();
+  sfx.magic(); hearts(8);
+  toast(t(here ? "found_bean" : "found_bean_away"));
 }
 // Bind the gesture to the original press, even if she walks under the finger.
 // main.js owns capture, the drag threshold, tap dispatch and cancellation.
@@ -1987,7 +2013,7 @@ const pickOne = list => list[Math.floor(Math.random() * list.length)];
 function rollGift(day) {
   const out = { coins: 0, pu: "", item: "" };
   const pus = POWERUPS.filter(p => puOpen(p.id)).map(p => p.id);
-  const items = cap => ROOM_ITEMS.filter(it => it.price > 0 && it.price <= cap && !isPiece(it.spot) && !S.room.own.includes(it.id) && roomOpen(roomOfSpot(it.spot)));
+  const items = cap => ROOM_ITEMS.filter(it => it.price > 0 && !it.secret && it.price <= cap && !isPiece(it.spot) && !S.room.own.includes(it.id) && roomOpen(roomOfSpot(it.spot)));
   if (day === 7) {
     out.coins = 150; out.pu = pickOne(pus);
     if (Math.random() < 0.3) { const list = items(3000); if (list.length) out.item = pickOne(list).id; }
@@ -2257,7 +2283,7 @@ function drawRoomPick() {
   label(tip, 20, y + 49, 12, trying ? "#9C3A00" : SOFT, 800, "left");
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
   // the tiles, in a row that slides when there are more than fit
-  const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot)
+  const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot && (!it.secret || S.room.own.includes(it.id)))
     .sort((a, b) => (b.price === 0) - (a.price === 0)).map(it => it.id));
   const gap = 8, x0 = 12, w = Math.max(60, W - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
   const cur = d.style ? (now ? now.id : null) : S.room.put[spot] || "";
