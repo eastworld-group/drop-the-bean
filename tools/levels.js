@@ -26,6 +26,7 @@
 //    plain floor ("."): no cat, no bed, no other ball, no wall, hole, creaky
 //    board or one-way tile, and not off the board. If a ball can't roll, the
 //    bed can't slide. Balls never go away, and a ball in a corner stays stuck.
+//  - Uppercase cat letters are permanent matching rugs. Only that bed may cross.
 //  - Creaky boards, one-way tiles and yarn balls are the things that can ruin a level.
 //
 // Levels are not just "solvable". Each candidate is played by a pretend player
@@ -66,12 +67,21 @@ const SHAPES = {
 // the shapes sorted by how many cells they have: BY_SIZE[3] = all the 3-cell shapes
 const BY_SIZE = [[], [], [], [], []];
 for (const cells of Object.values(SHAPES)) (BY_SIZE[cells.length] || (BY_SIZE[cells.length] = [])).push(cells);
+// Opt in by tier, keeping the original random shape pool (and its seeds) intact.
+const ZIGZAGS = [
+  [[0, 1], [0, 2], [1, 0], [1, 1]], [[0, 0], [0, 1], [1, 1], [1, 2]],
+  [[0, 0], [1, 0], [1, 1], [2, 1]], [[0, 1], [1, 0], [1, 1], [2, 0]],
+];
+const LONG_BEDS = [[[0, 0], [0, 1], [0, 2], [0, 3]], [[0, 0], [1, 0], [2, 0], [3, 0]]];
 const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 // one-way tiles, in the same order as DIRS: up, down, left, right
 const ARROWS = "^v<>", FLOOR = ".c" + ARROWS;
 // k = Bean (black and white), g = Meowsy (grey and white tabby): the two stars come first,
 // so they are in almost every level. Then Pinto, Navy, Butter, Jelly, Eda.
 const COLOR_ORDER = ["k", "g", "o", "b", "w", "p", "m"];
+
+const RUGS = COLOR_ORDER.join("").toUpperCase();
+const rugAt = ch => RUGS.includes(ch) ? ch.toLowerCase() : null;
 
 /* ---------- shared rule engine ---------- */
 function prepare(level) {
@@ -80,7 +90,7 @@ function prepare(level) {
   const gate = new Int8Array(rows * cols).fill(-1);
   for (const [r, c, color] of level.gates || []) gate[r * cols + c] = colors.indexOf(color);
   return {
-    rows, cols, N: rows * cols, colors, gate,
+    rows, cols, N: rows * cols, colors, gate, rugs: Array.from(level.map.join(""), rugAt),
     creaky: level.map.join("").includes("c"),
     yarn: level.map.join("").includes("y"),
     arrows: /[\^v<>]/.test(level.map.join("")),
@@ -127,6 +137,10 @@ function slide(P, s, occ, i, dr, dc) {
     if (P.gate[idx] >= 0 && s.pos[P.gate[idx]] >= 0) return null;       // gate still closed
     const ch = s.cats[idx];
     if (ch === "#") return null;
+    if (P.rugs[idx]) {
+      if (P.rugs[idx] !== P.colors[i]) return null;
+      continue;
+    }
     if (ch === "y") { (roll || (roll = [])).push(idx); continue; }        // a yarn ball: it has to roll on
     if (!FLOOR.includes(ch)) {
       if (ch !== P.colors[i]) return null;
@@ -257,7 +271,7 @@ function thinking(level) {
 const STEPS = 4, NEVER = 9999;
 function compile(level) {
   const { rows, cols } = level, N = rows * cols, nb = level.beds.length;
-  const flat = level.map.join("");
+  const flat = level.map.join(""), rugs = Array.from(flat, rugAt);
   const colors = level.beds.map(b => b.color);
   const catAt = new Int8Array(N).fill(-1), catBed = [], own = [], shift = [], count = [];
   for (let b = 0; b < nb; b++) {
@@ -267,7 +281,7 @@ function compile(level) {
     own.push(m); count.push(catBed.length - shift[b]);
     if (count[b] !== level.beds[b].need || count[b] < 1) return null;
   }
-  for (let i = 0; i < N; i++) if (flat[i] !== "#" && flat[i] !== "y" && !FLOOR.includes(flat[i]) && catAt[i] < 0) return null;   // a cat with no bed
+  for (let i = 0; i < N; i++) if (flat[i] !== "#" && flat[i] !== "y" && !RUGS.includes(flat[i]) && !FLOOR.includes(flat[i]) && catAt[i] < 0) return null;   // a cat with no bed
   // yarn balls: where they start (at most 3, see packBalls), and where a ball may roll to:
   // plain floor, or a cat's cell once the cat is tucked in
   const ballCells = [];
@@ -303,7 +317,8 @@ function compile(level) {
       const cells = [];
       for (const [dr, dc] of bed.cells) {
         const rr = r + dr, cc = c + dc;
-        if (rr >= rows || cc >= cols || flat[rr * cols + cc] === "#") { cells.length = 0; break; }
+        const idx = rr * cols + cc;
+        if (rr >= rows || cc >= cols || flat[idx] === "#" || (rugs[idx] && rugs[idx] !== bed.color)) { cells.length = 0; break; }
         cells.push(rr * cols + cc);
       }
       if (!cells.length) continue;
@@ -773,7 +788,11 @@ function isLost(C, pos, mask, balls = 0) {
    A trap is a real dead end the player can walk into. Also counts how many of
    the very first slides already ruin the level ("ruin": 0 = none, 1 = all).
    Returns { traps, depth (slides to the nearest trap), ruin }. */
-function trapsOf(C, cap = 20000) {
+// For new risky levels, walk the entire graph without pruning, including losing
+// branches. Any stuck search starts in this graph and can only see a subset.
+// Its "free" flag changes on the first tuck, already distinguished by the cat mask.
+const STUCK_CAP = 150000;
+function trapsOf(C, cap = 20000, exhaustive = false) {
   const occ = new Int8Array(C.N), nb = C.nb;
   const first = new Map();                                         // board bit -> earliest position where it is broken
   const lane = new Map();                                          // one-way tile -> slides until a bed is lost on it
@@ -783,7 +802,7 @@ function trapsOf(C, cap = 20000) {
   for (let i = 0; i < nb; i++) { B_POS[i] = C.start[i]; key0 += (C.start[i] + 1) * POW[i]; }
   B_MASK[0] = C.full; B_G[0] = 0; B_KEY[0] = key0; B_BALL[0] = C.ball0;
   const seen = new Map([[withBalls(C.full, C.ball0), new Set([key0])]]);
-  for (let head = 0; head < n && (first.size < C.nCreak || C.arrows || (C.nBalls && pushes.size < 40)); head++) {
+  for (let head = 0; head < n && (exhaustive || first.size < C.nCreak || C.arrows || (C.nBalls && pushes.size < 40)); head++) {
     const hm = B_MASK[head], hb = B_BALL[head];
     fillOcc(C, occ, B_POS, head * W, hm, hb);
     for (let i = 0; i < nb; i++) {
@@ -795,27 +814,37 @@ function trapsOf(C, cap = 20000) {
         const nm = moveMask(C, occ, hm, i, p, np);
         if (nm < 0) continue;
         const gone = !(nm & C.own[i]);
-        const pos = Array.from(B_POS.subarray(head * W, head * W + nb));
-        pos[i] = gone ? -1 : np;
+
         const tile = C.arrows ? (C.arw[i][np] >= 0 ? C.arw[i][np] : C.arw[i][p]) : -1;
         const nbl = C.nBalls ? BALLS_AFTER : 0, pushed = nbl !== hb;
-        if (head === 0) firstMoves.push({ pos, mask: nm, balls: nbl, risky: C.crk[i][np] !== 0 || tile >= 0 || pushed });
-        if (pushed && !pushes.has(nbl) && pushes.size < 40) pushes.set(nbl, { pos, mask: nm, balls: nbl, depth: B_G[head] + 1 });
         const broke = (hm & C.creak) & ~nm;
+        const savePush = pushed && pushes.size < 40 && !pushes.has(nbl);
+        let pos;
+        if (!head || savePush || broke) {
+          pos = Array.from(B_POS.subarray(head * W, head * W + nb));
+          pos[i] = gone ? -1 : np;
+        }
+        if (head === 0) firstMoves.push({ pos, mask: nm, balls: nbl, risky: C.crk[i][np] !== 0 || tile >= 0 || pushed });
+        if (savePush) pushes.set(nbl, { pos, mask: nm, balls: nbl, depth: B_G[head] + 1 });
         for (let bit = broke; bit; bit &= bit - 1) {
           const one = bit & -bit;
           if (!first.has(one)) first.set(one, { pos, mask: nm, balls: nbl, depth: B_G[head] + 1 });
         }
         if (tile >= 0 && !gone && !soloCan(C, i, np, nm, nbl)) {   // rode a one-way tile and is cut off now
           if (!lane.has(tile)) lane.set(tile, B_G[head] + 1);
-          continue;
+          if (!exhaustive) continue;
         }
         const k = B_KEY[head] + ((gone ? 0 : np + 1) - (p + 1)) * POW[i];
         let m = seen.get(withBalls(nm, nbl));
         if (!m) seen.set(withBalls(nm, nbl), m = new Set());
-        if (m.has(k) || n >= cap) continue;
+        if (m.has(k)) continue;
+        if (n >= cap) {
+          if (exhaustive) return null;
+          continue;
+        }
         m.add(k);
-        for (let j = 0; j < nb; j++) B_POS[n * W + j] = pos[j];
+        for (let j = 0; j < nb; j++) B_POS[n * W + j] = B_POS[head * W + j];
+        B_POS[n * W + i] = gone ? -1 : np;
         B_KEY[n] = k; B_G[n] = B_G[head] + 1; B_MASK[n] = nm; B_BALL[n] = nbl; n++;
       }
     }
@@ -833,8 +862,11 @@ function trapsOf(C, cap = 20000) {
   }
   traps += lostBalls.size;
   // a first slide can only ruin the level if it puts a bed on a creaky board or a one-way tile, or pushes a ball
-  for (const m of firstMoves) if (m.risky && isLost(C, m.pos, m.mask, m.balls) === true) ruined++;
-  return { traps, depth, ruin: firstMoves.length ? ruined / firstMoves.length : 0 };
+  for (const m of firstMoves) if (m.risky) {
+    const lost = isLost(C, m.pos, m.mask, m.balls);
+    if (lost || (exhaustive && lost === null)) ruined++;
+  }
+  return { traps, depth, states: n, ruin: firstMoves.length ? ruined / firstMoves.length : 0 };
 }
 
 /* ---------- silent dead ends ----------
@@ -1046,7 +1078,15 @@ function sweepCells(g, taken, b, axis) {
 function randomLevel(t) {
   const rows = t.rows, cols = t.cols;
   const g = Array.from({ length: rows }, () => new Array(cols).fill("."));
-  const taken = Array.from({ length: rows }, () => new Array(cols).fill(false));
+  if (t.layouts) {
+    const layout = pick(t.layouts);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (layout[r][c] === "#") g[r][c] = "#";
+  }
+  const taken = g.map(row => row.map(x => x === "#"));
+  // A picture reserves its cat cells before beds are placed.
+  const picture = t.picture ? pick(t.picture) : null;
+  if (picture) picture.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "*") taken[r][c] = true; }));
+  if (t.clear) for (const r of [3, 4]) for (const c of [2, 3]) taken[r][c] = true;
   // walls come in mirrored pairs, so boards look designed instead of scattered
   for (let left = between(t.walls); left > 0;) {
     const r = Math.floor(rnd() * rows), c = Math.floor(rnd() * Math.ceil(cols / 2));
@@ -1069,6 +1109,9 @@ function randomLevel(t) {
   for (let tries = 0; tries < 60 && !sizes; tries++) {
     const s = bedColors.map(() => pick(t.sizes));
     if (family) s[Math.floor(rnd() * s.length)] = 6;
+    if (t.feature) s[0] = 4;
+    if (t.guest) s[0] = s[1] = 1;
+    if (t.twins) for (let j = 1; j < s.length; j += 2) s[j] = s[j - 1];
     const sum = s.reduce((a, b) => a + b, 0);
     if (sum >= t.cells[0] && sum <= top) sizes = s;
   }
@@ -1077,8 +1120,14 @@ function randomLevel(t) {
   for (let bi = 0; bi < bedColors.length; bi++) {
     let placed = false;
     for (let tries = 0; tries < 40 && !placed; tries++) {
-      const cells = pick(BY_SIZE[sizes[bi]]);
-      const r = Math.floor(rnd() * rows), c = Math.floor(rnd() * cols);
+      const twin = t.twins && bi % 2 ? beds[bi - 1] : null;
+      let cells = twin ? twin.cells : pick(bi === 0 && t.feature ? t.feature : BY_SIZE[sizes[bi]]);
+      let r = Math.floor(rnd() * rows), c = Math.floor(rnd() * cols);
+      if (twin && t.mirror) {
+        const width = Math.max(...cells.map(x => x[1])) + 1;
+        cells = cells.map(([dr, dc]) => [dr, width - 1 - dc]);
+        r = twin.r; c = cols - width - twin.c;
+      }
       if (!cells.every(([dr, dc]) => r + dr < rows && c + dc < cols && !taken[r + dr][c + dc])) continue;
       cells.forEach(([dr, dc]) => { taken[r + dr][c + dc] = true; });
       beds.push({ color: bedColors[bi], need: cells.length, r, c, cells });   // a bed holds one cat per cell
@@ -1104,11 +1153,18 @@ function randomLevel(t) {
     const n = Math.min(between(t.locks), Math.floor(ids.length / 2));
     for (let j = 0; j < n; j++) beds[ids[j * 2]].lock = ids[j * 2 + 1];
   }
+  if (t.rescue) {
+    const big = beds.find(b => b.need === 6);
+    big.lock = pick(beds.map((_, i) => i).filter(i => beds[i].need <= 2));
+    if (big.lock === undefined) return null;
+  }
+  if (picture) picture.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "*") taken[r][c] = false; }));
   // cats: the rail beds choose first, because they have the fewest places to choose from
   const catCells = [];
   for (const b of beds.filter(b => b.axis).concat(beds.filter(b => !b.axis))) {
     for (let n = 0; n < b.need; n++) {
-      const free = sweep(b, b.axis);
+      let free = sweep(b, b.axis);
+      if (picture) free = free.filter(([r, c]) => picture[r][c] === "*");
       if (!free.length) return null;
       const [r, c] = pick(free);
       g[r][c] = b.color; taken[r][c] = true;
@@ -1116,6 +1172,7 @@ function randomLevel(t) {
     }
   }
   const level = { rows, cols, map: g.map(r => r.join("")), beds };
+  if (picture) level.picture = t.print;
   if (t.gates) {
     // fence in a cat; the fence opens when another color's bed is full
     const gates = [];
@@ -1183,22 +1240,22 @@ const BOARDS = {
                        3 in 10 each
                        From chapter 33 on, about 1 level in 8 has a family bed
                        (6 cells, 6 cats) on a 7x6 or 8x6 board.
-       6     45 to 52  ice patches        (not yet)
-       7     53 to 60  buttons and doors  (not yet)
+       6     45 to 52  matching rugs, paired beds and pictures
+       7     53 to 60  shaped boards, long beds and the reunion
        8     61 to 68  cat flaps          (not yet)
        9     69 to 76  turntables         (not yet)
       10     77 to 80  nothing new: everything at once, the hardest levels
 
    Chapters 1 to 8 are the teaching chapters with a fixed plan (tiersFor, TWISTS).
-   From chapter 9 on everything comes from one number, "climb" (see climbOf):
+   Chapters 41 to 60 have individual patterns and pacing (signatureChapter).
+   Other chapters from 9 on use "climb" (see climbOf):
    it goes up inside a season, steps back a little when a new season starts, and
    grows slowly over all 80 chapters (fast at first, then ever slower), so there
    is still room to get harder at chapter 80. Until the new twists of seasons
-   6 to 9 exist, those chapters are made with the twists we have: the formula
+   8 and 9 exist, those chapters are made with the twists we have: the formula
    works for any chapter number today. No creaky boards before chapter 21, no
    one-way tiles before chapter 29, no yarn before chapter 37, and creaky boards
-   and one-way tiles are never in every level of a chapter. Every chapter ends
-   on its hardest level (the game makes it the "cozy challenge"). */
+   and one-way tiles are never in every level of a chapter. */
 const SEASONS = [[1, 10], [11, 20], [21, 28], [29, 36], [37, 44], [45, 52], [53, 60], [61, 68], [69, 76], [77, 80]];
 function seasonOf(num) {
   let i = SEASONS.findIndex(([from, to]) => num >= from && num <= to);
@@ -1319,6 +1376,101 @@ function twistsFor(num) {
   return out;
 }
 
+// One footprint or bed pattern per chapter. Rows run top to bottom on
+// the phone. Asterisks reserve the cats in a picture, dots are open.
+const patterns = (...items) => items.map(s => s.split("/"));
+const signatures = {
+  41: { layouts: patterns("##..##/#....#/....../....../....../....../....../#....#", "#....#/....../.####./....../....../....../....../#....#"), yarn: 1 },
+  42: { layouts: patterns("#.##.#/....../....../....../....../....../#....#/##..##", "#.##.#/....../....../....../....../#....#/#....#/##..##") },
+  43: { feature: ZIGZAGS },
+  44: { family: 1, beds: 5, cells: [13, 14] },
+  45: { rugs: 2 },
+  46: { rugs: "pair", layouts: patterns("....../....../##..##/....../....../##..##/....../......", "....../..##../..##../....../....../..##../..##../......") },
+  47: { guest: true, beds: 7, cells: [13, 16] },
+  48: { layouts: patterns("##..##/.#..#./....../#....#/....../....../....../#....#", "##..##/.#..#./....../....../#....#/....../....../#....#") },
+  49: { twins: true, mirror: true },
+  50: { print: "heart", picture: patterns("....../.*..*./*.**.*/*....*/*....*/.*..*./..**../......",
+      ".*..*./*.**.*/*....*/*....*/.*..*./..**../....../......"), cells: [14, 14] },
+  51: { family: 1, rescue: true, beds: 5, cells: [12, 14], locks: 0 },
+  52: { rugs: 3, layouts: patterns("....../.#..#./....../..##../....../.#..#./....../......", "....../..##../....../.#..#./....../..##../....../......") },
+  53: { layouts: patterns(".#..##/..#.##/....../....#./....#./....../#..###/......", "..#.##/.#..##/....../....#./....../....##/#..###/......") },
+  54: { clear: true, layouts: patterns("#....#/....../....../....../....../....../....../#....#", "..##../....../....../....../....../....../....../..##..") },
+  55: { feature: LONG_BEDS },
+  56: { layouts: patterns("##..##/#....#/....../....../....../....../....../..##..", "##..#./#...../....../....../....../....../....../..##..") },
+  57: { twins: true },
+  58: { print: "moon", picture: patterns("..**../.*...*/*.*.../*..*../*.*..*/.*..../..**../......", "....../..**../.*...*/*.*.../*..*../*.*..*/.*..../..**.."), cells: [14, 14] },
+  59: { layouts: patterns("....../....../####../....../....../..####/....../......", "....../....../..####/....../....../####../....../......") },
+  60: { beds: 7, cells: [14, 17] },
+};
+function signatureChapter(num) {
+  const motif = signatures[num], tiers = [];
+  const target = num <= 44 ? 213 + (num - 41) * 3 : num <= 52 ? 170 + (num - 45) * 4 : 189 + (num - 53) * 3;
+  const add = (n, name, options) => tiers.push({
+    ...BOARDS.e, n, name, signature: true, cells: [12, 15], walls: [2, 5],
+    rail: 0.36, locks: 2, gates: [1, 2], grow: 270, sAim: 8, sMin: 4, sMax: 99,
+    eMin: 3, eMax: 99, dMin: 42, dMax: 82, minRounds: 1, ...options,
+  });
+  if (num === 45) {
+    const lesson = { ...BOARDS.a, intro: true, rail: 0, locks: 0, gates: 0, rugs: 1,
+      grow: 40, sAim: 1, sMin: 0, eMin: 0, minRounds: 1, walls: 0 };
+    add(1, "first crossing", { ...lesson, dMin: 9, dMax: 13, first: true });
+    add(3, "matching rugs", { ...lesson, dMin: 15, dMax: 21, rugs: 2 });
+    add(1, "short crossing", { ...lesson, dMin: 7, dMax: 10 });
+  }
+  // Short routes have their own budget. Even the longest rest is at least
+  // a quarter shorter than the shortest regular neighbour.
+  const rest = { ...BOARDS.b, rest: true, cells: [7, 9], rail: 0.25, gates: 0, locks: 1,
+    grow: 110, sAim: 4, sMin: 2, eMin: 1, dMin: 24, dMax: 30,
+    yarn: num === 41 ? 1 : 0, rugs: num >= 45 ? (num === 46 ? "pair" : 1) : 0 };
+  if (num % 2 === 0 || motif.feature) Object.assign(rest, { rows: 6, cols: 6, cells: [8, 10] });
+  if (motif.feature) rest.feature = motif.feature;
+  if (motif.guest) rest.guest = true;
+  if (motif.twins) Object.assign(rest, { twins: true, mirror: motif.mirror, walls: 2 });
+  add(num === 45 ? 3 : 4, "breather", rest);
+  const base = { ...motif };
+  if (motif.layouts || motif.picture) base.walls = 0;
+  if (motif.mirror) base.walls = 2;
+  if (num <= 44 || num === 52 || num === 59) Object.assign(base, { sAim: 9, grow: 340, dMin: 46, eMin: 5 });
+  if (motif.picture) Object.assign(base, { rail: 0, sMin: 4, eMin: 4, grow: 190, dMin: 45, sAim: 9 });
+  const special = num === 44 || num === 60;
+  // Rotate the supporting rules. The picture chapters keep every cat visible.
+  const mix = [
+    { blankets: 0.42, creaky: 2 },
+    { arrows: [2, 4] },
+    { yarn: 1, blankets: 0.35 },
+    { gates: 0, blankets: 0.5 },
+  ];
+  if (num === 41) mix[2] = { gates: 0 };
+  if (num === 43 || num === 59) mix[3].arrows = 3;
+  if (num === 44) mix[3].yarn = 1;
+  if (num >= 45) {
+    mix[0].rugs = 2;
+    mix[3].rugs = 3;
+    if (num % 2 === 0) mix[2].rugs = 1;
+  }
+  if (motif.picture) {
+    mix[0] = { rugs: 2 }; mix[1] = { gates: 2 }; mix[2] = { rugs: 1, gates: 1 }; mix[3] = { locks: 2 };
+  }
+  if (num === 52) Object.assign(mix[3], { feature: ZIGZAGS, arrows: 3 });
+  if (num === 49 || num === 54 || num === 57) mix[2] = { rugs: "pair", gates: 0 };
+  if (num === 47 || num === 60) {
+    mix[2] = { rugs: 2, locks: 3 };
+    mix[0].locks = 3;
+    mix[1].locks = 3;
+  }
+  if (num === 60) { mix[0].feature = ZIGZAGS; mix[1].feature = LONG_BEDS; }
+  const counts = special ? [5, 5, 5, 5] : num === 45 ? [5, 5, 2, 5] :
+    num % 3 === 0 ? [4, 6, 4, 7] : num % 3 === 1 ? [6, 4, 3, 8] : [5, 5, 5, 6];
+  mix.forEach((opts, j) => {
+    // Some middle boards give the simpler shapes a tighter space.
+    if (j === 2 && [43, 45, 47, 49, 55, 57].includes(num)) Object.assign(opts, { rows: 7, cells: [11, 14], walls: 2 });
+    add(counts[j], "pattern " + (j + 1), { ...opts, ...base });
+  });
+  if (special) add(1, "golden family", { ...base, family: 1, finale: true, dMin: 53, dMax: 70,
+    ...(num === 44 ? { yarn: 1 } : { rugs: 2, cells: [14, 15] }) });
+  return { tiers, target, hint: num === 45 ? "h_rug" : null };
+}
+
 /* Traps: creaky boards and one-way tiles. They are the two things that can
    ruin a level, so they come late and never take over:
     - creaky boards: none before chapter 21. Chapter 21 opens with 5 gentle
@@ -1337,6 +1489,7 @@ function twistsFor(num) {
    a quarter in chapter 28, all by chapter 80). "nastiest": one of the very first
    slides can already ruin the level, or there are two traps (from about chapter 50). */
 function chapterFor(num) {
+  if (num >= 41 && num <= 60) return signatureChapter(num);
   const { hint, ...extra } = twistsFor(num);
   const ch = { tiers: num < 9 ? tiersFor(num, extra) : laterTiers(num, extra) };
   if (hint) ch.hint = hint;
@@ -1445,7 +1598,7 @@ function hardness(p) {
 }
 // the part of the score that is the same for every level of a tier: twists in play and the clock
 function tierBonus(t, chapter) {
-  const twists = ["rail", "locks", "gates", "blankets", "creaky", "arrows", "yarn"].filter(k => t[k]).length;
+  const twists = ["rail", "locks", "gates", "blankets", "creaky", "arrows", "yarn", "rugs"].filter(k => t[k]).length;
   return twists * 3 + (1 - squeezeOf(chapter)) * 60;
 }
 // The average score a chapter (9 and up) should come out at. (Chapters 1 to 8
@@ -1512,10 +1665,22 @@ function timeFor(d, switches, chapter, slot = 0) {
 // few hand-overs as it can. Every new order is replayed with the simple engine.
 function tidy(level, path) {
   const P = prepare(level), occ = new Int8Array(P.N);
+  // Grouping two runs can also change a bed's route. Keep every rug
+  // crossing, including one on the last slide before the bed disappears.
+  const rugCount = P.rugs.filter(Boolean).length;
   const works = p => {
     let s = startState(level);
-    for (const [b, dr, dc] of p) { occupancy(P, s, occ); s = slide(P, s, occ, b, dr, dc); if (!s) return false; }
-    return s.pos.every(x => x < 0);
+    const crossed = rugCount ? new Set() : null;
+    for (const [b, dr, dc] of p) {
+      if (rugCount) for (const [sr, sc] of P.shapes[b]) {
+        const k = s.pos[b] + (dr + sr) * P.cols + dc + sc;
+        if (P.rugs[k]) crossed.add(k);
+      }
+      occupancy(P, s, occ);
+      s = slide(P, s, occ, b, dr, dc);
+      if (!s) return false;
+    }
+    return (!crossed || crossed.size === rugCount) && s.pos.every(x => x < 0);
   };
   const group = p => {
     const runs = [];
@@ -1556,12 +1721,22 @@ function runsOf(solution) {
    another free spot. Keep the nudge if the player who never plans has at least
    as hard a time as before. A few hundred nudges turn an ordinary board into a
    knotty one. Only used from chapter 9 on ("t.grow" = how many nudges to try). */
-function nudge(lv) {
+function nudge(lv, t) {
   const { rows, cols } = lv, g = lv.map.map(row => row.split(""));
   const taken = g.map(row => row.map(ch => ch !== "."));
   for (const b of lv.beds) for (const [dr, dc] of b.cells) taken[b.r + dr][b.c + dc] = true;
+  if (t.clear) for (const r of [3, 4]) for (const c of [2, 3]) taken[r][c] = true;
   const bi = Math.floor(rnd() * lv.beds.length), b = lv.beds[bi];
-  if (rnd() < 0.7) {
+  if (t.picture) {
+    // Swap two colors without changing the silhouette.
+    const dots = [];
+    g.forEach((row, r) => row.forEach((x, c) => { if (COLOR_ORDER.includes(x)) dots.push([r, c]); }));
+    const [r1, c1] = pick(dots), [r2, c2] = pick(dots);
+    if (g[r1][c1] === g[r2][c2]) return null;
+    [g[r1][c1], g[r2][c2]] = [g[r2][c2], g[r1][c1]];
+    return { ...lv, map: g.map(row => row.join("")) };
+  }
+  if (t.mirror || rnd() < 0.7) {
     // move one of this bed's cats to another cell the bed can get to
     const mine = [];
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (g[r][c] === b.color) mine.push([r, c]);
@@ -1589,7 +1764,7 @@ function grow(t, lv, C, plain) {
   const score = p => Math.min(p.asides, aim) * 1000 + Math.min(p.slides, long);
   let best = score(plain);
   for (let step = 0; step < t.grow && best < aim * 1000 + long; step++) {
-    const lv2 = nudge(lv);
+    const lv2 = nudge(lv, t);
     if (!lv2) continue;
     const C2 = compile(lv2);
     if (!C2) continue;
@@ -1616,12 +1791,30 @@ function candidate(t) {
   if (!plain) return no("can not be finished");
   if (t.grow) ({ lv, C, plain } = grow(t, lv, C, plain));
   if (plain.asides < t.sMin || plain.asides > t.sMax) return no("step-asides not in range");   // the main filter
-  let r = solveFast(C, t.dMax);
+  const r = solveFast(C, t.dMax);
   if (r.d < t.dMin) return no("too short or too long");
+  if (t.finale) {
+    const P = prepare(lv), s = startState(lv), occ = new Int8Array(P.N);
+    occupancy(P, s, occ);
+    const options = lv.beds.filter((b, i) => DIRS.some(([dr, dc]) => slide(P, s, occ, i, dr, dc)));
+    if (options.length < 2) return no("only one opening bed");
+  }
+  if (t.rugs) {
+    lv = layRugs(lv, r.path, t.rugs);
+    if (!lv) return no("no rug crossing");
+    if (t.first) {
+      const [i, dr, dc] = tidy(lv, r.path)[0], b = lv.beds[i];
+      if (!b.cells.some(([sr, sc]) => rugAt(lv.map[b.r + sr + dr][b.c + sc + dc]))) return no("guide misses rug");
+    }
+    C = compile(lv);
+    plain = plainPlayer(C);
+    if (!plain || plain.asides < t.sMin) return no("too few asides with rugs");
+  }
   const th = thinkingFast(C);
-  // creaky boards and one-way tiles go onto a level that is already a good puzzle without them
-  const hasTraps = t.creaky || t.arrows || t.yarn, creaky = hasTraps ? addTraps(t, lv, r.path) : null;
-  if (hasTraps && !creaky) return no("no good place for traps");
+  // Keep the original sequence of random choices for the earlier seasons.
+  const hasTraps = t.creaky || t.arrows || t.yarn;
+  let creaky = hasTraps && !t.signature ? addTraps(t, lv, r.path) : null;
+  if (hasTraps && !t.signature && !creaky) return no("no good place for traps");
   let extra = 0;
   if (!th.tricky) {
     // plain level: every bed can walk to its cats once the beds before it are done
@@ -1632,6 +1825,10 @@ function candidate(t) {
     if (!e.exact && t.eMax < 99) return no("extra turns not in range");   // could not count it for sure
     extra = e.extra;
   }
+  if (hasTraps && t.signature) {
+    creaky = addTraps(t, lv, r.path);
+    if (!creaky) return no("no good place for traps");
+  }
   // how hard is it? (see hardness)
   const parts = { best: r.d, asides: plain.asides, extra, wander: plain.slides / r.d, rounds: th.rounds, area: t.rows * t.cols, boards: 0, arrows: 0, balls: 0, traps: 0, ruin: 0, dies: false };
   if (creaky) {
@@ -1639,6 +1836,7 @@ function candidate(t) {
     Object.assign(parts, { boards: creaky.boards, arrows: creaky.arrows, balls: creaky.balls, traps: creaky.trap.traps, ruin: creaky.trap.ruin, dies: creaky.plain.dead });
     parts.wander = creaky.plain.dead ? 1.5 : creaky.plain.slides / r.d;
   }
+  if (t.clear && [3, 4].some(r => lv.map[r].slice(2, 4) !== "..")) return no("occupied window");
   return { lv, r, th, extra, plain, creaky, hard: hardness(parts) };
 }
 
@@ -1651,11 +1849,12 @@ function difficulty(lv, chapter) {
   const plain = plainPlayer(C0, 400000), th = thinkingFast(C0);
   const p = { best: lv.best, asides: plain.asides, extra: th.tricky ? extraTurns(C0, 600000, 100).extra : 0, wander: plain.slides / lv.best, rounds: th.rounds, area: lv.rows * lv.cols, boards, arrows, balls, traps: 0, ruin: 0, dies: false };
   if (boards + arrows + balls) {
-    const trap = trapsOf(C), real = plainPlayer(C, 400000);
+    const trap = chapter >= 41 && chapter <= 60 ? trapsOf(C, STUCK_CAP - 1, true) || trapsOf(C) : trapsOf(C);
+    const real = plainPlayer(C, 400000);
     Object.assign(p, { traps: trap.traps, ruin: trap.ruin, dies: real.dead });
     p.wander = real.dead ? 1.5 : real.slides / lv.best;
   }
-  const twists = { rail: lv.beds.some(b => b.axis), locks: lv.beds.some(b => b.lock !== undefined), gates: !!lv.gates, blankets: !!lv.blankets, creaky: boards > 0, arrows: arrows > 0, yarn: balls > 0 };
+  const twists = { rail: lv.beds.some(b => b.axis), locks: lv.beds.some(b => b.lock !== undefined), gates: !!lv.gates, blankets: !!lv.blankets, creaky: boards > 0, arrows: arrows > 0, yarn: balls > 0, rugs: [...flat].some(rugAt) };
   return { ...p, score: hardness(p) + tierBonus(twists, chapter) };
 }
 
@@ -1751,17 +1950,56 @@ function layArrows(lv, path, want) {
   for (const [idx, d] of tiles) out = withCells(out, [idx], ARROWS[d]);
   return { lv: out, count: tiles.size };
 }
+// Put rugs only where the matching bed actually travels (including its
+// final slide). No other bed may use that square in this solution.
+function layRugs(lv, path, count) {
+  const pos = startState(lv).pos, owner = new Map(), free = lv.map.join("").split("");
+  const visit = (i, start) => {
+    for (const [dr, dc] of lv.beds[i].cells) {
+      const k = pos[i] + dr * lv.cols + dc;
+      if (start || (owner.has(k) && owner.get(k) !== i)) free[k] = "#";
+      if (free[k] === ".") owner.set(k, i);
+    }
+  };
+  pos.forEach((_, i) => visit(i, true));
+  for (const [i, dr, dc] of path) { pos[i] += dr * lv.cols + dc; visit(i, false); }
+  const spots = shuffle([...owner.keys()].filter(k => free[k] === "."));
+  if (count === "pair") {
+    const a = spots.find(x => spots.some(y => owner.get(x) === owner.get(y) && adjacent(x, y)));
+    if (a === undefined) return null;
+    const b = spots.find(y => owner.get(a) === owner.get(y) && adjacent(a, y));
+    return withCells(lv, [a, b], lv.beds[owner.get(a)].color.toUpperCase());
+  }
+  function adjacent(x, y) {
+    return Math.abs(x % lv.cols - y % lv.cols) + Math.abs(Math.floor(x / lv.cols) - Math.floor(y / lv.cols)) === 1;
+  }
+  if (spots.length < count) return null;
+  for (const k of spots.slice(0, count)) lv = withCells(lv, [k], lv.beds[owner.get(k)].color.toUpperCase());
+  return lv;
+}
+
 // Yarn balls for a level, laid so that the solution we have still works (the
 // beds push them out of the way as they go). Best are cells the solution's
 // beds slide over: there a ball is in the way, and pushing it the wrong way
 // can lose the level. Next best are cells right beside the solution's path.
-function layYarn(lv, path, want) {
+function layYarn(lv, path, want, required) {
   const P = prepare(lv), occ = new Int8Array(P.N), flat = lv.map.join("");
   const crossed = new Uint8Array(P.N), free = [];
   let s = startState(lv);
   occupancy(P, s, occ);
   for (let i = 0; i < P.N; i++) if (flat[i] === "." && occ[i] < 0) free.push(i);   // no bed may start on one
   for (const [i, dr, dc] of path) { s = slide(P, s, occ, i, dr, dc); occupancy(P, s, occ); for (let k = 0; k < P.N; k++) if (occ[k] >= 0) crossed[k] = 1; }
+  if (required) {
+    // A stationary ball is exactly a wall. Require an actual impossibility
+    // proof, never a timeout or just a longer solution without a push.
+    for (const idx of shuffle(free)) {
+      const out = withCells(lv, [idx], "y");
+      if (!replays(out, path)) continue;
+      const blocked = compile(withCells(lv, [idx], "#"));
+      if (!blocked || solveFast(blocked, 10000, 50000).d === -3) return { lv: out, count: 1 };
+    }
+    return null;
+  }
   const near = idx => DIRS.some(([dr, dc]) => { const r = ((idx / P.cols) | 0) + dr, c = idx % P.cols + dc; return r >= 0 && c >= 0 && r < P.rows && c < P.cols && crossed[r * P.cols + c]; });
   const spots = free.map(idx => ({ idx, weight: crossed[idx] ? 6 : near(idx) ? 2 : 1 }));
   if (!spots.some(x => x.weight > 1)) return null;
@@ -1803,13 +2041,21 @@ function addTraps(t, lv, path) {
       lv2 = withCells(lv2, cells, "c"); boards = cells.length;
     }
     if (t.yarn) {
-      const laid = layYarn(lv2, path, between(t.yarn));
+      const laid = layYarn(lv2, path, between(t.yarn), t.signature);
+      if (!laid && t.signature) return null;
       if (!laid) { no("  traps: no good place for yarn"); continue; }
       lv2 = laid.lv; balls = laid.count;
     }
     if (!replays(lv2, path)) { no("  traps: solution broke"); continue; }   // should not happen: a safety net
     const C = compile(lv2);
     if (!C) continue;
+    if (t.signature) {
+      const trap = trapsOf(C, STUCK_CAP - 1, true);
+      if (!trap) return no("stuck cap");
+      if (trap.ruin > 0) return no("losing opening");
+      const plain = plainPlayer(C);
+      return plain && { lv: lv2, plain, trap, boards, arrows, balls };
+    }
     // check near the solution as found and as it will be stored (tidied), since both get played
     if (silentDeadEnds(C, path) > 0 || silentDeadEnds(C, tidy(lv2, path)) > 0) { no("  traps: a dead end that does not show itself"); continue; }
     const trap = trapsOf(C), plain = plainPlayer(C);
@@ -1835,13 +2081,14 @@ function pack(lv, r, chapter, slot = 0) {
 function buildChapter(num) {
   const ch = chapterFor(num);
   setSeed(7411 * num + 97);
-  const fixed = [], pool = [], pools = [];
+  const fixed = [], pool = [], pools = [], rests = [], finale = [];
   for (const lv of ch.handMade || []) {
     const r = solve(lv);
     if (r.d < 0) throw new Error("hand-made level can't be solved");
     fixed.push({ lv, r, hard: 0 });
   }
   ch.tiers.forEach((t, ti) => {
+    if (t.signature) setSeed(7411 * num + 97 + 100003 * ti);
     const found = [], seenIds = new Set();
     const t0 = Date.now(), elapsed = () => (Date.now() - t0) / 1000;
     // The budget is counted in tries, not seconds, so a chapter comes out the
@@ -1849,9 +2096,11 @@ function buildChapter(num) {
     const budget = t.tries || 600000;
     let tries = 0;
     why = {};
-    // look for four times as many as needed, then pick a spread from them
-    while (found.length < t.n * 4) {
-      if (tries >= budget && found.length >= t.n) { process.stderr.write(`ch${num} tier ${ti + 1} (${t.name}): out of tries, going on with ${found.length} (wanted ${t.n * 4} to pick from)\n`); break; }
+    // Search a wider pool when matching a high target on a shaped board.
+    const wider = !t.signature || t.finale || t.picture || num === 52 || num === 59;
+    const want = t.n * (wider ? 4 : 3);
+    while (found.length < want) {
+      if (tries >= budget && found.length >= t.n) { process.stderr.write(`ch${num} tier ${ti + 1} (${t.name}): out of tries, going on with ${found.length} (wanted ${want} to pick from)\n`); break; }
       if (tries >= budget * 5) break;
       tries++;
       const c = candidate(t);
@@ -1865,9 +2114,11 @@ function buildChapter(num) {
     }
     if (found.length < t.n) process.stderr.write(`!! ch${num} tier ${ti + 1} only found ${found.length} of ${t.n}\n`);
     process.stderr.write(`ch${num} tier ${ti + 1} (${t.name}): kept ${found.length} of ${tries} tries in ${elapsed().toFixed(0)}s. Thrown away: ${Object.keys(why).map(k => `${k.trim()} ${why[k]}`).join(", ")}\n`);
-    if (num >= 9) for (const c of found) c.hard += tierBonus(t, num);
+    if (num >= 9) for (const c of found) c.hard += tierBonus(t.rescue ? { ...t, locks: 1 } : t, num);
     found.sort((a, b) => a.hard - b.hard);
     const n = Math.min(t.n, found.length);
+    if (t.rest) { rests.push(...found.slice(-n)); return; }
+    if (t.finale) { finale.push(...found.slice(-n)); return; }
     if (t.intro) { fixed.push(...found.slice(0, n)); return; }      // teaching levels: the easiest ones, at the front
     if (num >= 9) { pools.push({ n, found }); return; }             // picked below, all boards together
     // Chapters 1 to 8: spread the picks from easy to hard instead of taking only the
@@ -1882,20 +2133,43 @@ function buildChapter(num) {
     // of every board's levels, 1 = the harder half. Take the x that comes closest.
     const picksAt = x => [].concat(...pools.map(({ n, found }) => {
       if (found.length <= n) return found;
-      const width = Math.max(n, Math.ceil(found.length / 2)), from = Math.round(x * (found.length - width));
+      const width = rests.length ? n : Math.max(n, Math.ceil(found.length / 2)), from = Math.round(x * (found.length - width));
       return Array.from({ length: n }, (_, j) => found[from + (n === 1 ? (width - 1) >> 1 : Math.round(j * (width - 1) / (n - 1)))]);
     }));
-    const meanAt = x => { const all = fixed.concat(picksAt(x)); return all.reduce((sum, c) => sum + c.hard, 0) / all.length; };
+    const mean = picks => { const all = fixed.concat(rests, finale, picks); return all.reduce((sum, c) => sum + c.hard, 0) / all.length; };
+    const meanAt = x => mean(picksAt(x));
     let x = 0.5;
     if (ch.target !== null) for (let k = 0; k <= 40; k++) if (Math.abs(meanAt(k / 40) - ch.target) < Math.abs(meanAt(x) - ch.target)) x = k / 40;
-    process.stderr.write(`ch${num} score: aimed for ${ch.target === null ? "nothing" : ch.target.toFixed(1)}, got ${meanAt(x).toFixed(1)} (window at ${x}; could be anything from ${meanAt(0).toFixed(1)} to ${meanAt(1).toFixed(1)}, middle ${meanAt(0.5).toFixed(1)})\n`);
-    if (ch.target !== null && Math.abs(meanAt(x) - ch.target) > 1.5) process.stderr.write(`!! ch${num} can not reach its score ${ch.target.toFixed(1)}\n`);
-    pool.push(...picksAt(x));
+    const picks = picksAt(x);
+    // A whole window can jump past the target. Exchange one puzzle at
+    // a time within its own tier, keeping every motif and rest in place.
+    if (rests.length) {
+      for (;;) {
+        const delta = (ch.target - mean(picks)) * PER_CHAPTER;
+        let gap = Math.abs(delta), change = null;
+        for (const { found } of pools) for (const a of found) if (picks.includes(a)) {
+          for (const b of found) if (!picks.includes(b)) {
+            const g = Math.abs(delta - (b.hard - a.hard));
+            if (g + 0.001 < gap) { gap = g; change = [picks.indexOf(a), b]; }
+          }
+        }
+        if (!change) break;
+        picks[change[0]] = change[1];
+      }
+    }
+    process.stderr.write(`ch${num} score: aimed for ${ch.target === null ? "nothing" : ch.target.toFixed(1)}, got ${mean(picks).toFixed(1)} (window at ${x}; could be anything from ${meanAt(0).toFixed(1)} to ${meanAt(1).toFixed(1)}, middle ${meanAt(0.5).toFixed(1)})\n`);
+    if (ch.target !== null && Math.abs(mean(picks) - ch.target) > 1.5) process.stderr.write(`!! ch${num} can not reach its score ${ch.target.toFixed(1)}\n`);
+    pool.push(...picks);
   }
-  // pacing: climb, climb, climb, peak, breather. The chapter ends on its hardest level.
+  // Climb to a peak, then take a breather. Reserve the golden reunions for last.
   pool.sort((a, b) => a.hard - b.hard);
   let ordered = [];
-  if (num < 21) {
+  if (rests.length) {
+    for (let slot = fixed.length + 1; slot <= PER_CHAPTER - finale.length; slot++)
+      ordered.push((isBreather(slot) ? rests : pool).shift());
+    ordered.push(...finale);
+    if (ordered.some(c => !c)) throw new Error("incomplete signature chapter");
+  } else if (num < 21) {
     for (let g = 0; g < pool.length; g += 5) {
       const grp = pool.slice(g, g + 5);
       const last = g + 5 >= pool.length;
@@ -2009,7 +2283,7 @@ if (require.main === module) {
   }
 }
 module.exports = {
-  solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
+  RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
   compile, plainPlayer, solveFast, trapsOf, isLost, silentDeadEnds, fillOcc, moveMask, setBalls, ballsAfter: () => BALLS_AFTER, packBalls, unpackBalls, extraTurns, thinkingFast, tidy, switchesOf,
   randomLevel, candidate, reasons: () => why, timeFor, squeezeOf, chapterFor, climbOf, seasonOf, difficulty, chaptersOnDisk, PER_CHAPTER, setSeed,
 };

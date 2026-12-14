@@ -3,7 +3,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { prepare, startState, occupancy, slide, chaptersOnDisk } = require("./levels.js");
+const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve } = require("./levels.js");
 global.window = {};
 require(path.join(__dirname, "..", "levels-data.js"));
 const levels = window.LEVELS, solutions = require("./solutions.json");
@@ -14,6 +14,8 @@ const FIRST_CREAKY = 21;                                                 // crea
 const FIRST_ONEWAY = 29;                                                 // one-way tiles ("^v<>") start in this chapter
 const FIRST_YARN = 37;                                                   // yarn balls ("y") start in this chapter
 const FIRST_FAMILY = 33;                                                 // family beds (6 cells) start in this chapter
+const FIRST_RUG = 1101;
+let maxStates = 0, requiredYarn = 0, rugBoards = 0;
 const ARROWS = "^v<>";
 let bad = 0;
 const fail = (i, why) => { bad++; console.log(`level ${i + 1}: ${why}`); };
@@ -31,6 +33,7 @@ for (let n = 1; n <= CHAPTERS; n++) {
   const ch = JSON.parse(fs.readFileSync(file, "utf8"));
   if (ch.levels.length !== PER_CHAPTER) problem(`chapter ${n} has ${ch.levels.length} levels, it should have ${PER_CHAPTER}`);
   ch.levels.forEach((lv, j) => {
+    if (JSON.stringify(ch.solutions[j]) !== JSON.stringify(solutions[at + j])) problem(`chapter ${n}, level ${j + 1} has a stale merged solution`);
     if (JSON.stringify(lv) !== JSON.stringify(levels[at + j])) problem(`chapter ${n}, level ${j + 1} is not the same as level ${at + j + 1} in levels-data.js (run merge again)`);
   });
   at += ch.levels.length;
@@ -55,6 +58,11 @@ if (CHAPTERS >= FIRST_YARN) {
 // creaky boards and one-way tiles are never in every level of a chapter
 for (let n = 1; n <= CHAPTERS; n++) {
   const ls = levels.slice((n - 1) * PER_CHAPTER, n * PER_CHAPTER);
+  if (n >= 41 && n <= 60 && ls.length === PER_CHAPTER) {
+    for (const slot of [5, 10, 15, 20]) {
+      if (ls[slot - 1].best > 0.75 * Math.min(ls[slot - 2].best, ls[slot].best)) problem(`chapter ${n}: slot ${slot} is too long for a breather`);
+    }
+  }
   if (ls.length && ls.every(lv => lv.map.join("").includes("c"))) problem(`chapter ${n}: every level has creaky boards`);
   if (ls.length && ls.every(lv => /[\^v<>]/.test(lv.map.join("")))) problem(`chapter ${n}: every level has one-way tiles`);
 }
@@ -67,10 +75,40 @@ levels.forEach((lv, i) => {
   if (lv.beds.length > 7) fail(i, "more than 7 beds");
   if (new Set(lv.beds.map(b => b.color)).size !== lv.beds.length) fail(i, "two beds share a color");
   if (!lv.beds.some(b => b.color === "k")) fail(i, "the player's cat is missing");
+  const flat = lv.map.join(""), rugs = [...flat].filter(ch => RUGS.includes(ch));
+  if (rugs.length) {
+    rugBoards++;
+    if (i + 1 < FIRST_RUG) fail(i, "a rug before the lesson");
+    for (const rug of rugs) if (!lv.beds.some(b => b.color === rug.toLowerCase())) fail(i, "a rug with no matching bed");
+    for (const b of lv.beds) for (const [dr, dc] of b.cells) if (RUGS.includes(lv.map[b.r + dr][b.c + dc])) fail(i, "bed starts on a rug");
+  }
+  if (i + 1 === FIRST_RUG && (lv.hint !== "h_rug" || !lv.guide?.length)) fail(i, "missing matching rug lesson");
+  if (i + 1 >= FIRST_RUG && i + 1 < FIRST_RUG + 5 && (!rugs.length || lv.rows > 5 || lv.cols > 5 ||
+      /[c^v<>y]/.test(flat) || lv.gates || lv.blankets || lv.beds.some(b => b.axis || b.lock !== undefined))) fail(i, "expected a small rug-only puzzle");
+  if (i >= 1000 && i < 1500) {
+    if (lv.time < 2.3 * lv.best) fail(i, "short clock");
+    if (/[c^v<>y]/.test(flat)) {
+      const compiled = compile(lv);
+      if (!compiled) return fail(i, "cannot compile level");
+      const audit = trapsOf(compiled, STUCK_CAP - 1, true);
+      if (!audit) fail(i, "the reachable graph can hit the game's stuck cap");
+      else {
+        maxStates = Math.max(maxStates, audit.states);
+        if (audit.ruin) fail(i, "losing or unverified first move");
+      }
+    }
+    if (flat.includes("y")) {
+      const blocked = { ...lv, map: lv.map.map(row => row.replaceAll("y", "#")) };
+      if (solve(blocked, STUCK_CAP).d !== -1) fail(i, "could not prove yarn is required");
+      requiredYarn++;
+    } else if (i < 1025 || i === 1099) fail(i, "missing yarn");
+    if ((i === 1099 || i === 1499) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
+    if (i === 1499 && (/[c^v<>y]/.test(flat) || lv.beds.length !== 7 || !rugs.length)) fail(i, "expected a safe reunion");
+  }
   const cats = {};
   for (const ch of lv.map.join("")) {
-    if (!(".#cy" + ARROWS + "kgobwpm").includes(ch)) fail(i, `the map has a "${ch}" in it, which is nothing the game knows`);
-    if (!(".#cy" + ARROWS).includes(ch)) cats[ch] = (cats[ch] || 0) + 1;
+    if (!(".#cy" + RUGS + ARROWS + "kgobwpm").includes(ch)) fail(i, `the map has a "${ch}" in it, which is nothing the game knows`);
+    if (!(".#cy" + RUGS + ARROWS).includes(ch)) cats[ch] = (cats[ch] || 0) + 1;
   }
   // yarn balls ("y"): on plain floor, no bed starts on one, none before the chapter that teaches them
   if (lv.map.join("").includes("y")) {
@@ -108,14 +146,27 @@ levels.forEach((lv, i) => {
   // replay the stored solution, one slide at a time
   const P = prepare(lv), occ = new Int8Array(P.N);
   let s = startState(lv);
-  for (const [bed, dr, dc] of solutions[i]) {
+  if (i === 1099 || i === 1499) {
     occupancy(P, s, occ);
+    const options = lv.beds.filter((_, b) => DIRS.some(([dr, dc]) => slide(P, s, occ, b, dr, dc)));
+    if (options.length < 2) fail(i, "golden finale needs a choice of opening beds");
+  }
+  const crossed = new Set();
+  for (const [step, [bed, dr, dc]] of solutions[i].entries()) {
+    occupancy(P, s, occ);
+    for (const [sr, sc] of P.shapes[bed]) {
+      const k = s.pos[bed] + (sr + dr) * P.cols + sc + dc;
+      if (P.rugs[k]) crossed.add(k);
+    }
+    if (i + 1 === FIRST_RUG && step === 0 && !crossed.size) fail(i, "guide should start on the rug");
     s = slide(P, s, occ, bed, dr, dc);
     if (!s) return fail(i, "stored solution makes an illegal move");
   }
+  if (crossed.size !== rugs.length) fail(i, "solution misses a rug");
   if (!s.pos.every(p => p < 0)) fail(i, "stored solution does not finish the level");
 });
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
 const families = levels.filter(lv => lv.beds.some(b => b.cells.length === 6)).length;
+if (maxStates) console.log(`Chapters 41–60: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
 console.log(bad ? `${bad} problems` : `all ${levels.length} levels pass (${CHAPTERS} chapters of ${PER_CHAPTER}, every bed needs one cat per cell, ${has(/c/)} levels have creaky boards, ${has(/[\^v<>]/)} one-way tiles, ${has(/y/)} yarn balls, ${families} a family bed)`);
 process.exit(bad ? 1 : 0);

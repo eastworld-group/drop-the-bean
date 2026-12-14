@@ -1,68 +1,95 @@
-# Drop the Bean: the road to 2000 levels
+# Drop the Bean and the road to 2,000 levels
 
-This is the plan for what a player meets from level 1 to level 2000, and when.
-The level maker (`tools/levels.js`) and the game follow it. Written 2026-11-16.
+The game has 1,500 levels in 60 chapters. Each chapter has 25 levels. The phone board
+stays within eight rows and six columns. From chapter 41, each chapter gets a named
+pattern, a bed shape, or a rule to explore. Shorter boards give players a break.
 
-## The shape
+## Seasons in the game
 
-- 2000 levels = 80 chapters of 25.
-- The phone screen fits at most an 8 x 6 board, and we reach that size around chapter 10.
-  After that, difficulty has to come from the puzzle itself, not from bigger boards.
-- So the game is built in **seasons**. Each season brings **one new twist**, teaches it
-  gently, mixes it with the older twists, and ends on a hard **finale chapter**.
-- The next season starts a little easier than the last finale, but harder than the last
-  season's start. Difficulty climbs like a tilted saw blade: breathers, but always rising.
-- Every season finale gives a big reward, so there is always something to aim for.
+| Season | Chapters | Levels | What changes |
+|---|---|---|---|
+| Nap Time | 1–10 | 1–250 | Meet the beds, then rails, locks, blankets and gates. |
+| Night Shift | 11–20 | 251–500 | Combine the early rules in tighter spaces. |
+| Full House | 21–28 | 501–700 | Creaky boards break when a bed leaves. |
+| One Way | 29–36 | 701–900 | Arrows set the direction of travel. Six-cat family beds appear at 801. |
+| Yarn Season | 37–44 | 901–1,100 | Beds push balls of yarn. From 1,001, every yarn puzzle requires a push. |
+| Patchwork | 45–52 | 1,101–1,300 | Learn matching rugs and trace pictures with the cats. |
+| Cozy Reunion | 53–60 | 1,301–1,500 | Explore familiar silhouettes, long beds and pairs, then bring all seven cats together. |
 
-## The seasons
+The last level of each season has a golden bed on the level page and pays double
+coins on the first win. The first chapter of a season can ease back to teach a new
+idea. Within each of the three runs below, the average difficulty score rises.
 
-| Season | Chapters | Levels | New twist (taught in the season's first chapter) | Finale reward |
-|---|---|---|---|---|
-| 1. Nap Time | 1 to 10 | 1 to 250 | Rails, locks, blankets, gates (one per chapter), then mixes | Second room: the Kitchen |
-| 2. Night Shift | 11 to 20 | 251 to 500 | No new twist: all six mixed, getting tighter | A new cat |
-| 3. Full House | 21 to 28 | 501 to 700 | **Creaky boards** in chapter 21: a board breaks into a hole after a bed crosses it. In a minority of levels only (rising to about 40 percent) | Third room: the Garden |
-| 4. One Way | 29 to 36 | 701 to 900 | **One-way floor**: arrow tiles a bed can only cross in the arrow's direction | A new cat |
-| 5. Yarn Season | 37 to 44 | 901 to 1100 | **Yarn balls**: a bed pushes a ball one cell ahead; a ball stuck in a corner stays stuck | Fourth room: the Attic |
-| 6. Slippery | 45 to 52 | 1101 to 1300 | **Ice patches**: a bed that moves onto ice keeps sliding until something stops it | A new cat |
-| 7. Paw Buttons | 53 to 60 | 1301 to 1500 | **Buttons and doors**: a bed resting on a paw button holds a door open elsewhere | Fifth room: the Cat Cafe |
-| 8. Cat Flaps | 61 to 68 | 1501 to 1700 | **Cat flaps**: a pair of tunnels; a one-cell bed that enters one comes out the other | A new cat |
-| 9. Turntables | 69 to 76 | 1701 to 1900 | **Turntables**: a bed that stops on one turns a quarter turn | Sixth room: the Rooftop |
-| 10. Sweet Dreams | 77 to 80 | 1901 to 2000 | Nothing new: everything at once, the hardest levels | The Dream House, and a crown for every cat |
+## Chapters 41–60
 
-Seasons 1 to 3 are built (700 levels). Seasons 4 to 10 are still to come, one season per batch.
+Each row describes the main puzzles. Breathers sometimes use a smaller, simpler
+version of the idea. Walls shape the playable floor. In picture chapters, sleeping
+cats outline the picture at the start. Each tuck uncovers a pastel print so the
+picture stays visible even after the beds leave.
 
-### Why this order
+| Chapter | Levels | What to look for |
+|---|---|---|
+| 41 · Knitting Basket | 1001–1025 | A ball in every puzzle. Push it through the basket's narrow ends or around its handle. |
+| 42 · Heart Hollow | 1026–1050 | A notch between two lobes and a taper at the bottom. |
+| 43 · Zigzag Quilts | 1051–1075 | Four orientations of a stepped four-cell bed. |
+| 44 · Family Yarn | 1076–1100 | Make room for six cats in one bed. Golden 1100 needs a yarn push. |
+| 45 · Matching Rugs | 1101–1125 | Five 5×5 puzzles teach only rugs. The first finger movement crosses one. |
+| 46 · Rug Runners | 1126–1150 | Two adjacent rugs of one color form a short runner. |
+| 47 · Tiny Guests | 1151–1175 | At least two one-cell beds share busy rooms with larger beds. |
+| 48 · Paw Prints | 1176–1200 | Four little toe spaces lead into a wider pad. |
+| 49 · Looking Glass | 1201–1225 | Starting beds and walls reflect across the middle. The cats can break the symmetry. |
+| 50 · A Heart of Cats | 1226–1250 | Fourteen visible cats trace a heart. |
+| 51 · Family Rescue | 1251–1275 | Finish a one- or two-cell key bed to release the family bed. |
+| 52 · Patchwork | 1276–1300 | Three rug squares, staggered wall blocks and returning zigzags. |
+| 53 · Teacup Cafe | 1301–1325 | A loop around the cup handle and a narrow route to the saucer. |
+| 54 · Window Seat | 1326–1350 | An empty 2×2 center gives the beds room to pass. |
+| 55 · Long Loungers | 1351–1375 | Straight four-cell beds fit along a row or column. |
+| 56 · Little Houses | 1376–1400 | A pitched roof and a doorway shape the routes. |
+| 57 · Twin Beds | 1401–1425 | Beds come in pairs with the same shape and orientation. |
+| 58 · Moon and Stars | 1426–1450 | A crescent with two stars, drawn by fourteen cats. |
+| 59 · Winding Paths | 1451–1475 | Alternating walls leave a winding two-cell passage. |
+| 60 · Cozy Reunion | 1476–1500 | All seven colors on the big boards. Golden 1500 combines a family bed and matching rugs with three safe opening slides. |
 
-- **Creaky boards** are the first twist that creates real wrong moves, so they wait until
-  level 501, and stay in a minority of levels (never all of them).
-- **One-way floor** after level 700: it is the easiest new rule to read (an arrow),
-  and like creaky boards it creates real wrong moves.
-- **Yarn and ice** change how beds move, so they come once the player has mastered the basics.
-- **Buttons, flaps and turntables** need the most planning, so they come last.
-- No two "movement" twists start back to back, so each season feels different.
+### Matching rugs
 
-## Inside each season
+Only a bed of the same color can cross a rug. Yarn stays off rugs. Each round rug
+carries the bed's Color shapes symbol and follows the player's choice of cat.
+Uppercase letters in the map represent the rugs for the corresponding lowercase cats.
+The rug stays in place when its bed leaves. Undo and Continue read it from the level.
 
-- **Chapter 1 of the season:** teaches the new twist. First level has a moving-finger demo;
-  the first 5 levels use only the new twist, on small boards.
-- **Middle chapters:** the new twist mixed with older ones. Difficulty climbs every chapter.
-- **Last chapter (finale):** the hardest of the season. Its last level is a "big bed" level:
-  a golden bed on the level page, bonus coins, and the season reward.
+### Pacing and fairness
 
-## Difficulty, measured
+- The generator's score combines shortest slide count, how often beds must make
+  room for each other, extra turns, the path a player following the nearest cat
+  takes, board size, twists, traps and clock pressure. Compare chapter averages
+  with `difficulty(level, chapter).score`. These are design estimates.
+- From chapter 41, slots 5, 10, 15 and 20 are at least 25% shorter than **both**
+  neighbors. Their usual range is 24–30 slides. The first rug break takes 10.
+  The clock still gives breathers a 20% allowance before rounding and floors.
+- The clock gives at least 30 seconds and at least 2.3 seconds per best slide from
+  chapter 41. The three-star slide allowance is best plus the larger of two slides
+  or 5% of best rounded up.
+- A ball that never moves is equivalent to a wall. The checker replaces yarn with
+  walls and requires proof that the puzzle then has no solution.
+- For each new puzzle with yarn, arrows or creaky boards, the generator counts
+  **all** positions reachable by sliding, including dead ends. It rejects boards
+  with 150,000 or more states. An ordinary stuck search after any sequence of
+  slides can only visit a subset. It also rejects losing or unresolved risky
+  openings. The game reserves its stuck banner for a proven loss. If a search
+  ever reaches its limit, a separate message suggests Undo.
+- Run `node tools/levels.js N` to rebuild a chapter. Run `node tools/levels.js merge`
+  and `node tools/check.js` after generation. The checker replays the stored
+  solutions and checks the new pacing, crossings, yarn and search bounds.
+  The browser self-test in `tests/` plays the solutions with the live game rules.
 
-Every chapter has a difficulty score from the level maker: fewest moves, how often a bed must
-step aside for another, how many first moves lead to a dead end, how many twists are in play,
-and how tight the time is. The rules:
+## Beyond level 1500
 
-- The score rises from chapter to chapter inside a season. No chapter is easier than the one before.
-- Each season's first chapter starts above the previous season's first chapter.
-- Time for 3 stars tightens slowly: from about 1.0x in chapter 1 to about 0.77x by chapter 21,
-  held there to chapter 28, then down to about 0.6x by chapter 80. Never under 30 seconds.
-- Breather levels (slots 5, 10, 15, 20 of a chapter) get 20 percent more time from chapter 21 on.
-- A trap level must never be lost silently: a move that makes it unwinnable is rejected by the level maker.
+Chapters 61–80 remain open. Ice, the Brake powerup, buttons and doors, cat flaps
+and turntables are deferred ideas. A new movement rule needs matching generator
+and game logic, a clear drawing, a lesson with a guide and replay tests before it
+can enter the schedule.
 
-## Rewards along the way
+## Longer-term reward ideas
 
 | Kind | How it grows |
 |---|---|
@@ -70,29 +97,9 @@ and how tight the time is. The rules:
 | **Rooms** | The bedroom first. A new room at the end of seasons 1, 3, 5, 7 and 9, each with its own furniture to buy. |
 | **Outfits** | Hats and neck items now; a new set of 3 each season. |
 | **Chapter looks** | Every chapter has its own colors; each season has its own family of looks. |
-| **Powerups** | Hint, Snooze and Treat now. Season 6 adds **Brake** (stops a bed on ice where you want). |
+| **Powerups** | Hint, Snooze and Treat now. Brake is deferred with ice. |
 | **Daily nap** | One level a day from levels already passed, with a streak. |
 | **Album** (to build) | A photo of her cat for every chapter finished; a full page for every season. |
-
-## What each new twist costs to build
-
-Every twist needs the same four pieces, all checked against each other:
-1. the rule in the level maker's solver,
-2. the rule in the game (moves, drawing, undo, and the in-game hint solver),
-3. a teaching level and words,
-4. levels generated and replayed by `tools/check.js`.
-
-Rough size: one-way floor and buttons are small to medium; yarn and ice are medium;
-cat flaps and turntables are large (they change bed shapes or positions in new ways).
-
-## Where we are (2026-11-16)
-
-- Built: levels 1 to 1000 (chapters 1 to 40): creaky boards from level 501, one-way tiles from 701,
-  yarn balls from 901, and a rare 2x3 family bed (6 cats) from level 801.
-- Being built: the bedroom you decorate, game-feel polish, recorded sounds, a chapter list.
-- Next batch: the rest of season 5 (chapters 41 to 44), then season 6 (ice).
-- Level file size: about 380 KB at 700 levels, about 1.1 MB at 2000. Split it into one file
-  per chapter before then, so a phone only loads what it needs.
 
 ## Keeping her playing (added 2026-11-16)
 

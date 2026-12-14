@@ -54,6 +54,9 @@ const CATS = {
   z: { name: "Magic",  mark: "sparkle",  fur: "#3FCFC4", dark: "#0E7C78", light: "#D5F7F3", bed: "#17AFA6", face: "#0B4F4C", eye: "#FFE35A" },
 };
 const CAST = ["k", "g", "o", "b", "w", "p", "m"];            // the cats that appear in levels
+// A rug uses the uppercase letter of the bed that can cross it.
+const RUGS = CAST.join("").toUpperCase();
+const rugColor = ch => RUGS.includes(ch) ? ch.toLowerCase() : null;
 const HEROES = CAST.concat(["a", "c", "z"]);                 // the cats she can choose as her own
 // Stars open up new cats to choose. Bean and Meowsy are free.
 const CAT_STARS = { k: 0, g: 0, o: 30, b: 75, w: 150, p: 250, m: 400, a: 600, c: 900, z: 1200 };
@@ -222,7 +225,16 @@ for (const lk of LOOKS) lk.soft = mix(lk.wall, "#FFFFFF", 0.45);     // a pale v
    dark text on the sky and tiles, white text on the board color, both at least 4.5 to 1. */
 const NAME_A = ["Sleepy", "Cozy", "Snug", "Quiet", "Lazy", "Fluffy", "Warm", "Drowsy", "Golden", "Velvet", "Purring", "Misty", "Gentle"];
 const NAME_B = ["Hideout", "Corner", "Garden", "Attic", "Hammock", "Basket", "Sunbeam", "Teacup", "Porch", "Bookshelf", "Lantern", "Meadow"];
+// Titles and background accents echo the puzzles on each chapter page.
+const PUZZLE_THEMES = [
+  ["Knitting Basket", "yarn"], ["Heart Hollow", "heart"], ["Zigzag Quilts", "patch"], ["Family Yarn", "yarn"],
+  ["Matching Rugs", "diamond"], ["Rug Runners", "patch"], ["Tiny Guests", "fish"], ["Paw Prints", "paw"],
+  ["Looking Glass", "diamond"], ["A Heart of Cats", "heart"], ["Family Rescue", "key"], ["Patchwork", "patch"],
+  ["Teacup Cafe", "bubble"], ["Window Seat", "cloud"], ["Long Loungers", "zzz"], ["Little Houses", "heart"],
+  ["Twin Beds", "bean"], ["Moon and Stars", "moon"], ["Winding Paths", "leaf"], ["Cozy Reunion", "star"],
+];
 function chapterName(n) {                       // n counts from 0
+  if (PUZZLE_THEMES[n - 40]) return PUZZLE_THEMES[n - 40][0];
   if (n < CHAPTER_KEYS.length) return t(CHAPTER_KEYS[n]);
   const k = n - CHAPTER_KEYS.length;            // 13 x 12 = 156 different names before any comes back
   return NAME_A[(k * 5 + 2) % NAME_A.length] + " " + NAME_B[(k * 7 + 3) % NAME_B.length];
@@ -266,7 +278,7 @@ function lookFor(n) {
     bg: [0, 1].map(i => hueShift(mix(A.bg[i], B.bg[i], 0.5), deg)),
     tiles: [0, 1].map(i => hueShift(mix(A.tiles[i], B.tiles[i], 0.5), deg)),
     tray: blend("tray"), trayDark: blend("trayDark"), wall: blend("wall"), wallDark: blend("wallDark"),
-    motif: MOTIFS[(k * 5 + 1) % MOTIFS.length],
+    motif: PUZZLE_THEMES[n - 40] ? PUZZLE_THEMES[n - 40][1] : MOTIFS[(k * 5 + 1) % MOTIFS.length],
   };
   const inkOK = c => contrast(c, INK) >= 4.6;
   lk.bg = lk.bg.map(c => nudge(c, "#FFFFFF", inkOK));
@@ -353,9 +365,11 @@ function cleanSpot(p) {
       left[ch] = (left[ch] || 0) + 1;
       count++;
     }
-    function occupy(r, c) {
+    function occupy(r, c, color) {
       if (!inside(r, c)) return false;
       const k = r * l.cols + c;
+      const rug = rugColor(l.map[r][c]);
+      if (rug && rug !== color) return false;
       if (taken.has(k) || l.map[r][c] === "#" || s.cats[r][c] || s.boards[r][c] === 2) return false;
       taken.add(k);
       return true;
@@ -365,7 +379,7 @@ function cleanSpot(p) {
       const src = l.beds[b.id];
       if (!left[src.color] || b.need !== left[src.color] || b.need > src.need) return false;
       delete left[src.color];
-      for (const [dr, dc] of src.cells) if (!occupy(b.r + dr, b.c + dc)) return false;
+      for (const [dr, dc] of src.cells) if (!occupy(b.r + dr, b.c + dc, src.color)) return false;
     }
     return count === s.catsLeft && !Object.keys(left).length && s.balls.every(a =>
       Array.isArray(a) && a.length === 2 && occupy(a[0], a[1]) && !"c^v<>".includes(l.map[a[0]][a[1]]));
@@ -741,10 +755,13 @@ const WORDS = {
     h_all: ["Everything at once.", "Take your time. You know all the tricks."],
     h_creaky: ["New: creaky boards break after a bed crosses them.", "Plan your path. A broken board is a hole."],
     h_oneway: ["New: arrow tiles go one way.", "A bed on an arrow can only move the way it points."],
+    h_rug: ["Matching rugs", "Only a bed of the same color can cross. Yarn stays off rugs."],
+    rug_hint: "Slide the matching bed over the rug.",
     h_yarn: ["New: yarn balls.", "A bed pushes a ball one square. A ball in a corner stays stuck."],
     t_levels: "Levels", t_home: "Home", t_room: "Room", chapter_line: "Chapter {0}, {1} · {2} of {3}",
     on_roll: "On a roll!", twist_new: "A new twist!", ok: "OK", twists_met: "Twists you have met. Tap one to see it again.",
     twists_none: "New twists you meet will show here.", relax_q: "Play without the clock?", chest_ready: "A treasure chest is ready!",
+    search_limit: "I’m unsure. Undo can help if you’re stuck.",
     stuck: "The beds can't reach their cats now.", stuck2: "Undo or restart.",
     room: "My room", room_tip: "Tap a spot to decorate", room_none: "Nothing here", in_room: "In your room",
     chapters: "Chapters", chapter_n: "Chapter {0}", where: "Where I am", you_here: "You are here",

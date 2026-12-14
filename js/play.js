@@ -16,6 +16,7 @@ let finished = false;                        // a result card ends the attempt u
 let meterStars = 3, meterJump = -9; // the slide meter remembers the last star count, to jump when one is lost
 let creaky = [];                    // per cell: 0 plain floor, 1 a creaky board, 2 a board that broke (a hole)
 let holeT = {};                     // when each hole opened (r * cols + c), so it can open with a little give
+let rugs = [];                     // static, by cell index, even when the matching bed has gone
 let oneway = [];                    // per cell: -1, or the only way a bed on it may slide (0 up, 1 down, 2 left, 3 right)
 let arrowT = {};                    // when each arrow last refused a bed, so it can flash
 let stuck = false;                  // a broken board or an arrow left no bed a way to any of its cats
@@ -46,7 +47,7 @@ function layout() {
   topY = s.t + 8;
   if (screen !== "game" || !L) return;
   // Leave room for the bottom lip of the board and the little counts on the powerups.
-  const top = topY + 124, bottom = 120 + (hintWordsShown() ? 56 : 0) + s.b;
+  const top = topY + 124, bottom = 120 + (hintWordsShown() ? 56 : rugLesson() ? 32 : 0) + s.b;
   const availW = W - 44, availH = H - top - bottom;
   cell = Math.max(24, Math.floor(Math.min(availW / cols, availH / rows, 86)));   // never collapses on a very short screen
   gx = Math.round((W - cols * cell) / 2);
@@ -59,6 +60,7 @@ function toast(text) { toastMsg = { text, t: 0 }; }
 
 // The words at the bottom of a teaching level. Only the first two levels keep them: they teach
 // the basic controls. Every twist is taught once, by its twist card and the finger demo.
+const rugLesson = () => !!L && L.hint === "h_rug" && !S.stars[levelIndex];
 const BASIC_HINTS = ["h_drag", "h_block"];
 const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
 
@@ -66,7 +68,7 @@ const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
    Each twist has a card she sees once, the first time she opens the level that brings it in
    (its "hint" words, and a small picture). The order is fixed: S.twists and the backup code
    keep these numbers, so only add new twists at the end. */
-const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"]];
+const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"]];
 function closeTwist() {
   const o = overlay;
   if (!o || o.kind !== "twist") return;
@@ -91,6 +93,7 @@ function startLevel(i, asDaily, resume = false) {
   finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
+  rugs = Array.from(L.map.join(""), rugColor);
   walls = []; floorCats = []; creaky = []; oneway = []; holeT = {}; arrowT = {}; catsLeft = 0; balls = []; lastPushT = -9;
   for (let r = 0; r < rows; r++) {
     walls[r] = []; floorCats[r] = []; creaky[r] = []; oneway[r] = [];
@@ -100,7 +103,7 @@ function startLevel(i, asDaily, resume = false) {
       creaky[r][c] = ch === "c" ? 1 : 0;                 // "c" is a creaky board: floor, not a cat
       oneway[r][c] = ARROWS.indexOf(ch);                 // "^ v < >" are one-way floor: floor, not cats, and they never break
       if (ch === "y") balls.push(newBall(r, c));         // "y" is a yarn ball: floor, not a cat
-      floorCats[r][c] = (".#c^v<>y".indexOf(ch) < 0) ? { color: ch, seed: Math.random() * 10, hidden: false, gate: null, peek: 1 } : null;
+      floorCats[r][c] = CAST.includes(ch) ? { color: ch, seed: Math.random() * 10, hidden: false, gate: null, peek: 1 } : null;
       if (floorCats[r][c]) catsLeft++;
     }
   }
@@ -239,7 +242,7 @@ const newBall = (r, c) => ({ r, c, x: c, y: r, rot: Math.random() * 6 });
 const ballAt = (r, c) => balls.findIndex(b => b.r === r && b.c === c);
 function ballCanGo(r, c, bed, dr, dc) {
   if (r < 0 || c < 0 || r >= rows || c >= cols) return false;
-  if (walls[r][c] || creaky[r][c] || oneway[r][c] >= 0 || floorCats[r][c] || ballAt(r, c) >= 0) return false;
+  if (walls[r][c] || rugs[r * cols + c] || creaky[r][c] || oneway[r][c] >= 0 || floorCats[r][c] || ballAt(r, c) >= 0) return false;
   if (bedAtCell(r, c, bed)) return false;
   return !bed.cells.some(([sr, sc]) => bed.r + dr + sr === r && bed.c + dc + sc === c);
 }
@@ -257,6 +260,8 @@ function canStep(bed, dr, dc) {
     if (r < 0 || c < 0 || r >= rows || c >= cols) return null;
     if (oneway[r][c] >= 0 && oneway[r][c] !== way) return null;   // and it only slides onto an arrow the way it points
     if (walls[r][c] || creaky[r][c] === 2) return null;   // a broken board is a hole: like a wall
+    const rug = rugs[r * cols + c];
+    if (rug && rug !== bed.color) return null;
     if (bedAtCell(r, c, bed)) return null;
     const cat = floorCats[r][c];
     if (cat) {
@@ -291,14 +296,13 @@ function breakUncovered(cells) {
 }
 const bedCells = bed => bed.cells.map(([sr, sc]) => [bed.r + sr, bed.c + sc]);
 // After a board breaks, a bed steps onto a creaky board, or a bed crosses an arrow: can the
-// level still be won from here? If not, say so gently. The search runs a little each frame (searchTick), and a search that
-// gives up early says nothing.
+// level still be won from here? If not, say so gently. The search runs a little each frame (searchTick), and a search
+// that reaches the limit can only offer a suggestion.
 const STUCK_CAP = 150000;
 function checkStuck() {
   stuckJob = null;
   if (!catsLeft || overlay || stuck) return;
-  // a whole solution from here: only "none" (proved: no way to win) shows the card; a search
-  // that reaches its cap says nothing
+  // Only a proven dead end shows the stuck card.
   stuckJob = makeSearch(boardForSearch(undefined, true, STUCK_CAP));
 }
 
@@ -348,7 +352,7 @@ function doStep(bed, dr, dc) {
   // the bed slid on or off an arrow (a slide it may not undo), the bed slid onto a creaky board
   // (the board will break once it leaves, so the level can already be lost now), or a check was
   // still running. The check is the same sliced, capped search: it says something only when it
-  // proves no way is left, and nothing if it gives up.
+  // proves no way is left or reaches the search limit.
   const ontoCreaky = bed.need > 0 && bedCells(bed).some(([r, c]) => creaky[r] && creaky[r][c] === 1);
   if (broke || pending || ontoCreaky || got.balls.length || onArrow(before) || onArrow(bedCells(bed)) || (bed.need === 0 && creaky.some(row => row.includes(2)))) checkStuck();
   if (catsLeft === 0 && !overlay) finish("win", LEAVE + 0.1);
@@ -462,7 +466,7 @@ function finish(kind, delay) {
     if (!S.mem[n]) S.mem[n] = [S.hero, catName(S.hero), S.hat, S.neck];
   }
   const chestBefore = chestReady(pageOf(levelIndex));
-  S.stats.cats += L.map.join("").replace(/[.#c^v<>y]/g, "").length;      // every cat in the level went to bed
+  S.stats.cats += L.beds.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
   if ((S.stars[levelIndex] || 0) < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
   if (stars === 3 && !usedPowerup) { S.perfect[levelIndex] = 1; overlay.perfect = true; }   // 3 stars with no powerups: a paw stamp on the home page
@@ -528,7 +532,7 @@ function throwConfetti() {
 // One search over whole board states. Same rules as canStep and tools/levels.js slide():
 // walls, holes, other beds, rails, locks, gates, cats of other colors, creaky boards
 // breaking, one-way floor, and yarn balls pushed ahead of a bed.
-// P: { rows, cols, colors, shapes, axis, lock, gate, ow, pos, cats, only, whole, cap }
+// P: { rows, cols, colors, shapes, axis, lock, gate, ow, rugs, pos, cats, only, whole, cap }
 //   cats: one character per cell: "#" a wall or a hole, "~" a creaky board, "y" a yarn ball, "." floor,
 //   else a cat's color. Balls move, so where they are is part of each state (like the cats).
 //   ow: per cell, -1, or the only way a bed on it may slide (an index into DIRS4).
@@ -541,7 +545,8 @@ const DIRS4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];        // up, down, left, righ
 const ARROWS = "^v<>";
 const SEARCH_WEIGHT = 3;                 // how much a whole search leans toward finishing over the fewest slides
 function makeSearch(P) {
-  const { rows, cols, colors, shapes, axis, lock, gate, ow, whole } = P;
+  const { rows, cols, colors, shapes, axis, lock, gate, ow, rugs = [], whole } = P;
+  const blockedByRug = (k, i) => rugs[k] && rugs[k] !== colors[i];
   const nb = colors.length, N = rows * cols, cap = P.cap, only = P.only === undefined ? -1 : P.only;
   // the states, in arrays that grow as needed
   let size = 4096, posA = new Int16Array(size * nb), catsOf = new Int32Array(size), parent = new Int32Array(size);
@@ -572,7 +577,7 @@ function makeSearch(P) {
   // so this never says more than it really takes.
   const reach = !whole ? null : colors.map((_, b) => {
     const t = new Uint8Array(N * N).fill(99), sh = shapes[b], dist = new Uint8Array(N), q = new Int16Array(N);
-    const fits = (r0, c0) => { for (const [sr, sc] of sh) { const r = r0 + sr, c = c0 + sc; if (r < 0 || c < 0 || r >= rows || c >= cols || P.cats[r * cols + c] === "#") return false; } return true; };
+    const fits = (r0, c0) => { for (const [sr, sc] of sh) { const r = r0 + sr, c = c0 + sc; if (r < 0 || c < 0 || r >= rows || c >= cols || P.cats[r * cols + c] === "#" || blockedByRug(r * cols + c, b)) return false; } return true; };
     for (let p0 = 0; p0 < N; p0++) {
       if (!fits((p0 / cols) | 0, p0 % cols)) continue;
       dist.fill(99); dist[p0] = 0;
@@ -675,11 +680,11 @@ function makeSearch(P) {
           const r = br + sr, c = bc + sc;
           if (r < 0 || c < 0 || r >= rows || c >= cols) { ok = false; break; }
           const idx = r * cols + c, ch = cats[idx], from = idx - dr * cols - dc;
-          if ((occ[idx] !== -1 && occ[idx] !== i) || ch === "#" || (gate[idx] >= 0 && posA[base + gate[idx]] >= 0)) { ok = false; break; }
+          if ((occ[idx] !== -1 && occ[idx] !== i) || ch === "#" || blockedByRug(idx, i) || (gate[idx] >= 0 && posA[base + gate[idx]] >= 0)) { ok = false; break; }
           if ((ow[idx] >= 0 && ow[idx] !== d) || (ow[from] >= 0 && ow[from] !== d)) { ok = false; break; }   // one-way floor
           if (ch === "y") {                                  // a yarn ball: pushed one cell on, onto plain floor only
             const yr = r + dr, yc = c + dc, yi = yr * cols + yc;
-            if (yr < 0 || yc < 0 || yr >= rows || yc >= cols || cats[yi] !== "." || ow[yi] >= 0 || (occ[yi] !== -1 && occ[yi] !== i)) { ok = false; break; }
+            if (yr < 0 || yc < 0 || yr >= rows || yc >= cols || cats[yi] !== "." || rugs[yi] || ow[yi] >= 0 || (occ[yi] !== -1 && occ[yi] !== i)) { ok = false; break; }
             for (const [tr, tc] of shapes[i]) if ((br + tr) * cols + bc + tc === yi) { ok = false; break; }   // nor into this bed's new cells
             if (!ok) break;
             roll.push(idx, yi);
@@ -755,7 +760,7 @@ function boardForSearch(only, whole, cap) {
     ow[k] = oneway[r][c];
   }
   const live = id => beds.find(b => b.id === id);
-  return { rows, cols, colors, cats, gate, ow, only, whole, cap,
+  return { rows, cols, colors, cats, gate, ow, rugs, only, whole, cap,
     shapes: L.beds.map(b => b.cells), axis: L.beds.map(b => b.axis || ""), lock: L.beds.map(b => b.lock === undefined ? -1 : b.lock),
     pos: L.beds.map((_, i) => { const b = live(i); return b ? b.r * cols + b.c : -1; }) };
 }
@@ -840,6 +845,7 @@ function searchTick() {
     const r = stuckJob.run(SLICE_MS);
     if (!r) return;
     stuckJob = null;
+    if (r.capped && catsLeft && !overlay) toast(t("search_limit"));
     if (r.none && catsLeft && !overlay) { stuck = true; sfx.no(); }       // a card above the powerups says so (screens.js)
   }
 }
