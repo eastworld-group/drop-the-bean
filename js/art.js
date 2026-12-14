@@ -251,298 +251,619 @@ function drawBackground() {
 }
 
 /* ---------- hats ---------- */
+// One gathered ribbon for both bows. Dimensions are relative to the head.
+function catBow(x, y, r, pink) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(pink ? -0.22 : 0); ctx.scale(r, r);
+  ctx.lineWidth = 0.09; ctx.strokeStyle = pink ? "#B72A55" : "#253C95";
+  ctx.fillStyle = pink ? "#FF749B" : "#557DF3";
+  for (let d = -1; d <= 1; d += 2) {
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(d * 0.47, -0.41, d * 0.62, -0.34, d * 0.56, 0);
+    ctx.bezierCurveTo(d * 0.62, 0.34, d * 0.47, 0.41, 0, 0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(d * 0.09, 0);
+    ctx.quadraticCurveTo(d * 0.19, -0.04, d * 0.3, -0.06); ctx.lineWidth = 0.055; ctx.stroke();
+    ctx.lineWidth = 0.09;
+  }
+  ctx.fillStyle = pink ? "#FFA7BE" : "#99B7FF";
+  rr(-0.13, -0.15, 0.26, 0.3, 0.11); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 function drawHat(id, hx, hy, hr) {
-  const lw = Math.max(1.4, hr * 0.16);
-  ctx.lineWidth = lw; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  ctx.save();
+  ctx.translate(hx, hy); ctx.scale(hr, hr);
+  ctx.lineWidth = 0.1; ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const pin = id === "bow" || id === "flower";
+  if (pin || id === "party" || id === "crown" || id === "cap" || id === "beanie" || id === "tophat" || id === "wizard") {
+    const wide = id === "cap" || id === "beanie";
+    const span = id === "party" ? 0.43 : id === "crown" ? 0.53 : 0.86;
+    ctx.fillStyle = "rgba(51,25,65,0.19)";
+    if (pin) oval(id === "bow" ? -0.65 : 0.68, -0.76, 0.41, 0.23);
+    else oval(0, wide ? -0.60 : -0.73, span, 0.15);
+    ctx.fill();
+  }
   if (id === "bow") {
-    const bx = hx - hr * 0.6, by = hy - hr * 0.98;
-    ctx.fillStyle = "#FF5C8A"; ctx.strokeStyle = "#B8234F";
-    for (const d of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + d * hr * 0.55, by - hr * 0.34); ctx.lineTo(bx + d * hr * 0.55, by + hr * 0.34); ctx.closePath();
+    catBow(-0.69, -0.87, 1, true);
+  } else if (id === "cap" || id === "beanie") {
+    const knit = id === "beanie";
+    ctx.fillStyle = knit ? "#F76258" : "#7693FF"; ctx.strokeStyle = knit ? "#A8313D" : "#3347AC";
+    ctx.beginPath(); ctx.moveTo(-0.8, -0.69);
+    if (knit) {
+      ctx.bezierCurveTo(-0.78, -1.57, 0.78, -1.57, 0.8, -0.69);
+    } else {
+      ctx.bezierCurveTo(-0.44, -1.53, 0.54, -1.72, 1.06, -0.96);
+      ctx.quadraticCurveTo(0.74, -1.02, 0.76, -0.7);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = knit ? "#FFF2D9" : "#FFFFFF";
+    oval(knit ? 0 : 1.05, knit ? -1.43 : -0.86, 0.2, 0.2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.79, -0.86);
+    ctx.quadraticCurveTo(0, -0.99, 0.79, -0.86);
+    ctx.bezierCurveTo(0.96, -0.83, 0.95, -0.52, 0.76, -0.55);
+    ctx.quadraticCurveTo(0, -0.65, -0.76, -0.55);
+    ctx.bezierCurveTo(-0.95, -0.52, -0.96, -0.83, -0.79, -0.86); ctx.fill(); ctx.stroke();
+    if (knit) {
+      ctx.lineWidth = 0.05; ctx.strokeStyle = "#E6AC8E"; ctx.beginPath();
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 0.31, y = -0.76 + x * x * 0.08;
+        ctx.moveTo(x, y - 0.08); ctx.lineTo(x, y + 0.08);
+      }
+      ctx.stroke();
+    }
+  } else if (id === "flower") {
+    ctx.fillStyle = "#FF97B7"; ctx.strokeStyle = "#BE426C"; ctx.lineWidth = 0.075;
+    for (let i = 0; i < 5; i++) {
+      const a = i * Math.PI * 2 / 5 - Math.PI / 2;
+      oval(0.69 + Math.cos(a) * 0.24, -0.86 + Math.sin(a) * 0.24, 0.2, 0.18, a);
       ctx.fill(); ctx.stroke();
     }
-    oval(bx, by, hr * 0.16, hr * 0.16); ctx.fill(); ctx.stroke();
-  } else if (id === "cap") {
-    ctx.fillStyle = "#6C8CFF"; ctx.strokeStyle = "#2B3FA8";
-    ctx.beginPath();
-    ctx.moveTo(hx - hr * 0.72, hy - hr * 0.62);
-    ctx.quadraticCurveTo(hx - hr * 0.2, hy - hr * 1.95, hx + hr * 0.55, hy - hr * 1.45);
-    ctx.quadraticCurveTo(hx + hr * 1.0, hy - hr * 1.3, hx + hr * 1.05, hy - hr * 0.95);
-    ctx.quadraticCurveTo(hx + hr * 0.6, hy - hr * 1.15, hx + hr * 0.72, hy - hr * 0.62);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#FFFFFF"; rr(hx - hr * 0.82, hy - hr * 0.82, hr * 1.64, hr * 0.32, hr * 0.16); ctx.fill(); ctx.stroke();
-    oval(hx + hr * 1.08, hy - hr * 0.86, hr * 0.2, hr * 0.2); ctx.fill(); ctx.stroke();
-  } else if (id === "flower") {
-    const fx = hx + hr * 0.62, fy = hy - hr * 0.9;
-    ctx.fillStyle = "#FF8FB3"; ctx.strokeStyle = "#C2416E";
-    for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5 - Math.PI / 2; oval(fx + Math.cos(a) * hr * 0.24, fy + Math.sin(a) * hr * 0.24, hr * 0.2, hr * 0.2); ctx.fill(); ctx.stroke(); }
-    ctx.fillStyle = "#FFD23F"; oval(fx, fy, hr * 0.17, hr * 0.17); ctx.fill();
+    ctx.fillStyle = "#FFD966"; oval(0.69, -0.86, 0.17, 0.17); ctx.fill(); ctx.stroke();
   } else if (id === "party") {
-    ctx.fillStyle = "#FF6FA5"; ctx.strokeStyle = "#B02567";
-    ctx.beginPath(); ctx.moveTo(hx - hr * 0.44, hy - hr * 0.76); ctx.lineTo(hx + hr * 0.04, hy - hr * 1.98); ctx.lineTo(hx + hr * 0.52, hy - hr * 0.72); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = "#FFE35A"; ctx.lineWidth = lw * 0.9;
-    ctx.beginPath(); ctx.moveTo(hx - hr * 0.2, hy - hr * 1.2); ctx.lineTo(hx + hr * 0.3, hy - hr * 1.1);
-    ctx.moveTo(hx - hr * 0.06, hy - hr * 1.6); ctx.lineTo(hx + hr * 0.18, hy - hr * 1.55); ctx.stroke();
-    ctx.fillStyle = "#FFE35A"; ctx.strokeStyle = "#B8860B"; ctx.lineWidth = lw * 0.8;
-    oval(hx + hr * 0.04, hy - hr * 2.0, hr * 0.16, hr * 0.16); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#FF74A4"; ctx.strokeStyle = "#B02567";
+    ctx.beginPath(); ctx.moveTo(-0.46, -0.77);
+    ctx.lineTo(0.04, -1.76); ctx.lineTo(0.5, -0.77);
+    ctx.quadraticCurveTo(0, -0.63, -0.46, -0.77); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#FFE96C"; ctx.lineWidth = 0.11;
+    ctx.beginPath(); ctx.moveTo(-0.18, -1.13); ctx.lineTo(0.26, -1.04);
+    ctx.moveTo(-0.04, -1.42); ctx.lineTo(0.13, -1.39); ctx.stroke();
+    ctx.fillStyle = "#FFE35A"; ctx.strokeStyle = "#B57B17"; ctx.lineWidth = 0.08;
+    oval(0.04, -1.77, 0.15, 0.15); ctx.fill(); ctx.stroke();
   } else if (id === "crown") {
-    ctx.fillStyle = "#FFD23F"; ctx.strokeStyle = "#B8860B";
-    ctx.beginPath();
-    ctx.moveTo(hx - hr * 0.56, hy - hr * 0.72); ctx.lineTo(hx - hr * 0.64, hy - hr * 1.42); ctx.lineTo(hx - hr * 0.28, hy - hr * 1.05);
-    ctx.lineTo(hx, hy - hr * 1.58); ctx.lineTo(hx + hr * 0.28, hy - hr * 1.05); ctx.lineTo(hx + hr * 0.64, hy - hr * 1.42);
-    ctx.lineTo(hx + hr * 0.56, hy - hr * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#FF5C8A"; oval(hx, hy - hr * 0.98, hr * 0.11, hr * 0.11); ctx.fill();
-    ctx.fillStyle = "#5AA9FF"; oval(hx - hr * 0.36, hy - hr * 0.92, hr * 0.08, hr * 0.08); ctx.fill(); oval(hx + hr * 0.36, hy - hr * 0.92, hr * 0.08, hr * 0.08); ctx.fill();
-  } else if (id === "beanie") {                    // a knitted hat with a pompom
-    ctx.fillStyle = "#F0524F"; ctx.strokeStyle = "#9E1F2E";
-    ctx.beginPath();
-    ctx.moveTo(hx - hr * 0.8, hy - hr * 0.66);
-    ctx.bezierCurveTo(hx - hr * 0.82, hy - hr * 1.78, hx + hr * 0.82, hy - hr * 1.78, hx + hr * 0.8, hy - hr * 0.66);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#FFF3D6";
-    rr(hx - hr * 0.9, hy - hr * 0.9, hr * 1.8, hr * 0.36, hr * 0.18); ctx.fill(); ctx.stroke();
-    ctx.lineWidth = lw * 0.6;
-    ctx.beginPath();
-    for (const k of [-0.45, 0, 0.45]) { ctx.moveTo(hx + k * hr, hy - hr * 0.82); ctx.lineTo(hx + k * hr, hy - hr * 0.62); }
-    ctx.stroke();
-    ctx.lineWidth = lw;
-    oval(hx, hy - hr * 1.58, hr * 0.24, hr * 0.24); ctx.fill(); ctx.stroke();
-  } else if (id === "tophat") {
-    ctx.fillStyle = "#34365E"; ctx.strokeStyle = "#14152E";
-    rr(hx - hr * 0.56, hy - hr * 1.92, hr * 1.12, hr * 1.14, hr * 0.1); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#F0524F"; ctx.fillRect(hx - hr * 0.56 + lw / 2, hy - hr * 1.2, hr * 1.12 - lw, hr * 0.24);
-    ctx.fillStyle = "#34365E";
-    oval(hx, hy - hr * 0.84, hr * 0.98, hr * 0.2); ctx.fill(); ctx.stroke();
-  } else if (id === "wizard") {
-    ctx.fillStyle = "#5B4DC0"; ctx.strokeStyle = "#2A2270";
-    ctx.beginPath();
-    ctx.moveTo(hx - hr * 0.66, hy - hr * 0.8);
-    ctx.quadraticCurveTo(hx - hr * 0.2, hy - hr * 1.5, hx + hr * 0.02, hy - hr * 2.0);
-    ctx.quadraticCurveTo(hx + hr * 0.3, hy - hr * 2.2, hx + hr * 0.56, hy - hr * 1.9);
-    ctx.quadraticCurveTo(hx + hr * 0.32, hy - hr * 1.86, hx + hr * 0.3, hy - hr * 1.7);
-    ctx.quadraticCurveTo(hx + hr * 0.5, hy - hr * 1.2, hx + hr * 0.66, hy - hr * 0.8);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    oval(hx, hy - hr * 0.8, hr * 1.02, hr * 0.2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#FFE35A";
-    for (const [dx, dy, q] of [[-0.12, -1.22, 0.17], [0.24, -1.5, 0.11], [0.06, -1.78, 0.08]]) {
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + i * Math.PI / 4, rad = hr * q * (i % 2 ? 0.42 : 1.2); ctx.lineTo(hx + dx * hr + Math.cos(a) * rad, hy + dy * hr + Math.sin(a) * rad); }
+    ctx.fillStyle = "#FFD447"; ctx.strokeStyle = "#B87B13";
+    ctx.beginPath(); ctx.moveTo(-0.55, -0.75);
+    ctx.lineTo(-0.63, -1.32); ctx.lineTo(-0.28, -1.08); ctx.lineTo(0, -1.47);
+    ctx.lineTo(0.28, -1.08); ctx.lineTo(0.63, -1.32); ctx.lineTo(0.55, -0.75);
+    ctx.quadraticCurveTo(0, -0.63, -0.55, -0.75); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#FF5C8A"; oval(0, -0.98, 0.11, 0.12); ctx.fill();
+    ctx.fillStyle = "#5AA9FF"; oval(-0.36, -0.92, 0.08, 0.08); ctx.fill(); oval(0.36, -0.92, 0.08, 0.08); ctx.fill();
+  } else if (id === "tophat" || id === "wizard") {
+    const magic = id === "wizard";
+    ctx.fillStyle = magic ? "#6958CE" : "#414266"; ctx.strokeStyle = magic ? "#302572" : "#1A1937";
+    if (magic) {
+      ctx.beginPath(); ctx.moveTo(-0.64, -0.79);
+      ctx.bezierCurveTo(-0.13, -1.34, -0.1, -2.27, 0.6, -1.71);
+      ctx.quadraticCurveTo(0.12, -1.76, 0.64, -0.79); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#FFE477"; twinkle(-0.11, -1.19, 0.16); twinkle(0.16, -1.49, 0.095);
+    } else {
+      rr(-0.56, -1.71, 1.12, 0.92, 0.13); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#F76165"; ctx.fillRect(-0.51, -1.19, 1.02, 0.24);
+    }
+    ctx.fillStyle = magic ? "#6958CE" : "#414266";
+    oval(0, -0.84, 0.95, 0.18); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// The strap sits behind the chin. The knot or bell hangs in front.
+function drawNeck(id, hx, hy, hr, front) {
+  ctx.save();
+  ctx.translate(hx, hy); ctx.scale(hr, hr);
+  ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 0.085;
+  const scarf = id === "scarf";
+  if (!front && (id === "collar" || scarf)) {
+    ctx.beginPath(); ctx.ellipse(0, 0.53, 0.81, 0.49, 0.03 * Math.PI, 0.04 * Math.PI, 0.96 * Math.PI);
+    ctx.strokeStyle = scarf ? "#AA630D" : "#A32C40"; ctx.lineWidth = scarf ? 0.43 : 0.33; ctx.stroke();
+    ctx.strokeStyle = scarf ? "#FFC844" : "#F45855"; ctx.lineWidth -= 0.16; ctx.stroke();
+  } else if (front && id === "collar") {
+    ctx.fillStyle = "#FFD44B"; ctx.strokeStyle = "#9B5B15";
+    oval(0, 1.13, 0.18, 0.18); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = 0.05; ctx.beginPath(); ctx.moveTo(-0.14, 1.11); ctx.lineTo(0.14, 1.11);
+    ctx.moveTo(0, 1.22); ctx.lineTo(0, 1.3); ctx.stroke();
+    ctx.fillStyle = "#9B5B15"; oval(0, 1.2, 0.045, 0.045); ctx.fill();
+    ctx.fillStyle = "#FFF6BF"; oval(-0.065, 1.04, 0.05, 0.027, -0.5); ctx.fill();
+  } else if (front && id === "bowtie") {
+    catBow(0, 1.045, 0.93, false);
+  } else if (front && scarf) {
+    ctx.translate(0.35, 0.91); ctx.rotate(-0.37);
+    ctx.fillStyle = "#FFC844"; ctx.strokeStyle = "#AA630D";
+    rr(-0.18, 0, 0.36, 0.59, 0.09); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#EF6052"; ctx.fillRect(-0.14, 0.21, 0.28, 0.09); ctx.fillRect(-0.14, 0.38, 0.28, 0.09);
+  }
+  ctx.restore();
+}
+
+/* ---------- cats ----------
+   Work in a 100-unit square, so all ten coats can share the same poses.
+   Ear height and spread are measured from the face centre. Cheek and hip
+   are half widths. Lift is the height of the face above the centre when sitting. */
+const CAT_SHAPES = {
+  k: { ear: 39, spread: 24, cheek: 33, hip: 25, lift: 10 },
+  g: { ear: 43, spread: 21, cheek: 31, hip: 24, lift: 11 },
+  o: { ear: 38, spread: 26, cheek: 34, hip: 26, lift:  9 },
+  b: { ear: 35, spread: 21, cheek: 32, hip: 24, lift:  6 },
+  w: { ear: 37, spread: 25, cheek: 35, hip: 29, lift:  9 },
+  p: { ear: 41, spread: 19, cheek: 31, hip: 23, lift: 10 },
+  m: { ear: 36, spread: 27, cheek: 32, hip: 26, lift:  8 },
+  a: { ear: 34, spread: 23, cheek: 34, hip: 27, lift:  7 },
+  c: { ear: 37, spread: 28, cheek: 33, hip: 25, lift:  8 },
+  z: { ear: 42, spread: 24, cheek: 32, hip: 23, lift: 11 },
+};
+
+// Gradients use local coordinates. Make these just once per coat, even when
+// the same cat is drawn at different sizes or facing the other way.
+function catPaint(C) {
+  const fur = ctx.createRadialGradient(-13, -18, 1, -10, -13, 48);
+  fur.addColorStop(0, mix(C.fur, "#FFF1D7", 0.25));
+  fur.addColorStop(0.48, C.fur);
+  fur.addColorStop(1, mix(C.fur, C.dark, 0.36));
+  const body = ctx.createRadialGradient(-15, 7, 0, -11, 3, 38);
+  body.addColorStop(0, mix(C.fur, "#FFF1D7", 0.12));
+  body.addColorStop(0.62, mix(C.fur, C.dark, 0.14));
+  body.addColorStop(1, mix(C.fur, C.dark, 0.37));
+  const bib = ctx.createRadialGradient(-3, 8, 1, -2, 8, 17);
+  bib.addColorStop(0, C.light);
+  bib.addColorStop(0.39, C.light);
+  bib.addColorStop(1, mix(C.light, C.dark, 0.18));
+  const iris = ctx.createLinearGradient(0, -7, 0, 7);
+  const hue = C.eye || C.face;
+  iris.addColorStop(0, mix(hue, C.face, 0.54));
+  iris.addColorStop(0.62, hue);
+  iris.addColorStop(1, mix(hue, C.eye ? "#FFFAD2" : C.fur, C.eye ? 0.42 : 0.33));
+  const blush = ctx.createRadialGradient(0, 0, 0, 0, 0, 8);
+  blush.addColorStop(0, "rgba(255,131,151,0.56)");
+  blush.addColorStop(0.48, "rgba(255,112,140,0.35)");
+  blush.addColorStop(1, "rgba(255,97,138,0)");
+  const tail = ctx.createLinearGradient(12, -6, 59, -12);
+  tail.addColorStop(0, C.tail || C.fur); tail.addColorStop(1, mix(C.fur, C.dark, 0.31));
+  const muzzle = ctx.createLinearGradient(0, 8, 0, 25);
+  muzzle.addColorStop(0.4, C.light); muzzle.addColorStop(1, mix(C.light, C.dark, 0.09));
+  const plume = ctx.createLinearGradient(-7, 4, 8, 30);
+  plume.addColorStop(0, mix(C.tail || C.fur, "#FFEDD9", 0.14));
+  plume.addColorStop(0.42, C.tail || C.fur); plume.addColorStop(1, mix(C.tail || C.fur, C.dark, 0.31));
+  const socks = C.mark === "tux" || C.mark === "tabbytux" ? C.light : C.fur;
+  const paw = ctx.createLinearGradient(0, 30, 0, 41);
+  paw.addColorStop(0, mix(socks, "#FFF7EA", 0.15)); paw.addColorStop(0.6, socks);
+  paw.addColorStop(1, mix(socks, C.dark, 0.18));
+  return { fur, body, bib, iris, blush, tail, muzzle, plume, paw, socks };
+}
+
+function catBody(C, x, paint, w, breathe, lw, detail) {
+  const y = lerp(27, 21, w);
+  const shoulder = x * lerp(1.05, 0.72, w);
+  ctx.save();
+  ctx.translate(6 * (1 - w), lerp(6, 17, w));
+  ctx.scale(breathe, breathe);
+  ctx.beginPath();
+  ctx.moveTo(0, -y);
+  ctx.bezierCurveTo(shoulder, -y, x, 0, x, y * 0.32);
+  ctx.bezierCurveTo(x, y * 0.93, x * 0.65, y, 0, y);
+  ctx.bezierCurveTo(-x * 0.65, y, -x, y * 0.93, -x, y * 0.32);
+  ctx.bezierCurveTo(-x, 0, -shoulder, -y, 0, -y);
+  ctx.closePath();
+  ctx.fillStyle = paint.body; ctx.fill();
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+
+  const mk = C.mark;
+  if (mk === "tabby" || mk === "tabbytux") {
+    ctx.fillStyle = C.stripe || C.dark;
+    for (let i = 0; i < 3; i++) {
+      const u = x - (i === 0 ? 7 : i === 1 ? 2 : 1), v = -y * 0.5 + i * 10;
+      ctx.beginPath(); ctx.moveTo(u, v - 3);
+      ctx.bezierCurveTo(u - 17, v + 1, u - 15, v + 6, u + 1, v + 2);
       ctx.closePath(); ctx.fill();
     }
+  } else if (mk === "patch") {
+    ctx.fillStyle = "#FFCB7A"; oval(x * 0.58, -1, x * 0.29, y * 0.47, -0.35); ctx.fill();
+  } else if (mk === "sparkle") {
+    ctx.fillStyle = C.light; twinkle(x * 0.67, 3, 4); twinkle(-x * 0.68, 5, 3);
   }
-}
-
-/* ---------- things worn at the neck ----------
-   Drawn in two passes: the band goes on before the head (so the chin sits over it),
-   the part that hangs in front goes on after the face. */
-function drawNeck(id, hx, hy, hr, front) {
-  const lw = Math.max(1.4, hr * 0.16);
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-  const band = (width, color, dark) => {              // a strap that curves under the chin
-    for (const [col, wd] of [[dark, width + lw * 2], [color, width]]) {
-      ctx.strokeStyle = col; ctx.lineWidth = wd;
-      ctx.beginPath(); ctx.ellipse(hx, hy + hr * 0.58, hr * 0.84, hr * 0.5, 0, 0.08 * Math.PI, 0.92 * Math.PI); ctx.stroke();
-    }
-  };
-  if (id === "collar") {
-    if (!front) { band(hr * 0.2, "#F0524F", "#9E1F2E"); return; }
-    const by = hy + hr * 1.2;
-    ctx.fillStyle = "#FFD23F"; ctx.strokeStyle = "#A8730A"; ctx.lineWidth = lw * 0.8;
-    oval(hx, by, hr * 0.2, hr * 0.2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(hx - hr * 0.13, by + hr * 0.03); ctx.lineTo(hx + hr * 0.13, by + hr * 0.03); ctx.stroke();
-    ctx.fillStyle = "#A8730A"; oval(hx, by + hr * 0.1, hr * 0.045, hr * 0.045); ctx.fill();
-  } else if (id === "bowtie") {
-    if (!front) return;
-    const by = hy + hr * 1.12;
-    ctx.fillStyle = "#3D63E0"; ctx.strokeStyle = "#1B2F8A"; ctx.lineWidth = lw * 0.9;
-    for (const d of [-1, 1]) {
-      ctx.beginPath(); ctx.moveTo(hx, by); ctx.lineTo(hx + d * hr * 0.6, by - hr * 0.3); ctx.lineTo(hx + d * hr * 0.6, by + hr * 0.3); ctx.closePath();
-      ctx.fill(); ctx.stroke();
-    }
-    ctx.fillStyle = "#7FA0FF"; oval(hx, by, hr * 0.15, hr * 0.17); ctx.fill(); ctx.stroke();
-  } else if (id === "scarf") {
-    if (!front) { band(hr * 0.34, "#FFC83D", "#A8650A"); return; }
-    ctx.save();
-    ctx.translate(hx + hr * 0.3, hy + hr * 1.0); ctx.rotate(-0.22);
-    ctx.fillStyle = "#FFC83D"; ctx.strokeStyle = "#A8650A"; ctx.lineWidth = lw * 0.9;
-    rr(-hr * 0.2, 0, hr * 0.4, hr * 0.72, hr * 0.1); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#F0524F";
-    ctx.fillRect(-hr * 0.2 + lw * 0.45, hr * 0.2, hr * 0.4 - lw * 0.9, hr * 0.13);
-    ctx.fillRect(-hr * 0.2 + lw * 0.45, hr * 0.44, hr * 0.4 - lw * 0.9, hr * 0.13);
-    ctx.restore();
+  if (mk !== "patch" && mk !== "tabby") {
+    const bib = mk === "tux" || mk === "tabbytux";
+    ctx.fillStyle = paint.bib;
+    oval(-9 * (1 - w), bib ? 1 : 4, x * (bib ? 0.52 : 0.59), y * (bib ? 0.9 : 0.73)); ctx.fill();
   }
-}
-
-/* ------------------------------------------------------------------
-   A cat. wake = 0: asleep, curled up like a bean.
-          wake = 1: awake, sitting up, tail wagging, little hops.
-   Values in between blend the two poses, so cats visibly wake up.
-------------------------------------------------------------------- */
-function drawCat(cx, cy, s, key, o) {
-  o = o || {};
-  const C = CATS[key], mk = C.mark;
-  const tt = time + (o.seed || 0);
-  const w = clamp01(o.wake || 0);
-  const lw = Math.max(1.6, s * 0.042);
-  const hop = w > 0.9 && !o.still ? Math.abs(Math.sin(tt * 8)) * s * 0.07 : 0;
-  const whiteParts = mk === "tux" || mk === "tabbytux";
-  ctx.save();
-  ctx.translate(cx, cy);
-  if (o.scale !== undefined || o.sx) ctx.scale((o.scale === undefined ? 1 : o.scale) * (o.sx || 1), (o.scale === undefined ? 1 : o.scale) * (o.sy || 1));
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-
-  if (!o.noShadow) { ctx.fillStyle = "rgba(30, 40, 100, 0.16)"; oval(s * 0.02, s * 0.37, s * 0.34, s * 0.075); ctx.fill(); }
-  ctx.translate(0, -hop);
-
-  // o.breath: a slow breath while awake too (the big cat in the room). Asleep cats always breathe.
-  const breathe = 1 + Math.sin(tt * 2.2) * 0.022 * (1 - w) + Math.sin(tt * 1.5) * 0.014 * w * (o.breath || 0);
-  const bx = lerp(0.06, 0, w) * s, by = lerp(0.1, 0.17, w) * s;
-  const brx = lerp(0.34, 0.26, w) * s, bry = lerp(0.27, 0.22, w) * s;
-  const hx = lerp(-0.09, 0, w) * s, hy = lerp(-0.09, -0.13, w) * s, hr = lerp(0.245, 0.27, w) * s;
-
-  const tail = () => {
-    const wag = (o.wag === undefined ? Math.sin(tt * 9) * 0.06 : o.wag) * w;     // o.wag: the tail's sway set by the caller
-    const p = (a, b) => lerp(a, b, w) * s;
-    const ex = p(-0.2, 0.38) + wag * s, ey = p(0.29, -0.12);
+  if (detail && w > 0.5) {
+    ctx.globalAlpha *= (w - 0.5) * 2;
+    ctx.strokeStyle = C.dark; ctx.lineWidth = 1.35;
     ctx.beginPath();
-    ctx.moveTo(p(0.36, 0.2), p(0.06, 0.3));
-    ctx.bezierCurveTo(p(0.44, 0.42), p(0.38, 0.3), p(0.0, 0.5), p(0.44, 0.02), ex, ey);
-    ctx.strokeStyle = C.dark; ctx.lineWidth = s * 0.15; ctx.stroke();
-    ctx.strokeStyle = C.tail || C.fur; ctx.lineWidth = s * 0.15 - lw * 2; ctx.stroke();
-    if (C.tip) { ctx.fillStyle = C.tip; oval(ex, ey, (s * 0.15 - lw * 2) / 2, (s * 0.15 - lw * 2) / 2); ctx.fill(); }
-  };
-
-  const body = () => {
-    ctx.save();
-    ctx.translate(bx, by); ctx.scale(breathe, breathe);
-    oval(0, 0, brx, bry); ctx.fillStyle = C.fur; ctx.fill();
-    ctx.save(); ctx.clip();
-    if (mk === "tabby" || mk === "tabbytux") {
-      ctx.strokeStyle = C.stripe || C.dark; ctx.lineWidth = s * 0.05;
-      [-1.05, -0.6, -0.15, 0.3].forEach(a => {
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * brx, Math.sin(a) * bry);
-        ctx.lineTo(Math.cos(a) * brx * 0.58, Math.sin(a) * bry * 0.58);
-        ctx.stroke();
-      });
+    for (let d = -1; d <= 1; d += 2) {
+      ctx.moveTo(d * 15, 15); ctx.quadraticCurveTo(d * 17, 11, d * 16, 7);
     }
-    if (mk === "belly" || mk === "sparkle") { ctx.fillStyle = C.light; oval(0, bry * 0.45, brx * 0.62, bry * 0.55); ctx.fill(); }
-    if (mk === "sparkle") { ctx.fillStyle = C.light; twinkle(brx * 0.62, -bry * 0.3, s * 0.06); twinkle(-brx * 0.66, -bry * 0.18, s * 0.04); twinkle(brx * 0.3, -bry * 0.62, s * 0.035); }
-    if (mk === "patch") { ctx.fillStyle = "#FFCB7A"; oval(brx * 0.5, -bry * 0.35, brx * 0.42, bry * 0.45, 0.5); ctx.fill(); }
-    if (mk === "points") { ctx.fillStyle = C.light; oval(0, bry * 0.1, brx * 0.62, bry * 0.66); ctx.fill(); }
-    if (whiteParts) { ctx.fillStyle = C.light; oval(lerp(-0.35, 0, w) * brx, bry * 0.4, brx * 0.5, bry * 0.62); ctx.fill(); }
-    ctx.restore();
-    oval(0, 0, brx, bry); ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
-    ctx.restore();
-  };
-
-  if (w < 0.5) { body(); tail(); } else { tail(); body(); }
-
-  // front paws show once the cat sits up
-  if (w > 0.5) {
-    const a0 = ctx.globalAlpha;
-    ctx.globalAlpha = a0 * (w - 0.5) * 2;
-    for (const d of [-1, 1]) {
-      oval(d * s * 0.1, by + bry * 0.86, s * 0.075, s * 0.05);
-      ctx.fillStyle = whiteParts ? C.light : C.fur; ctx.fill();
-      ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
-    }
-    ctx.globalAlpha = a0;
-  }
-
-  // ears (they perk up when awake)
-  for (const d of [-1, 1]) {
-    const tipY = hy - hr * (1.36 + 0.1 * w);
-    ctx.beginPath();
-    ctx.moveTo(hx + d * hr * 0.98, hy - hr * 0.2);
-    ctx.lineTo(hx + d * hr * 0.8, tipY);
-    ctx.lineTo(hx + d * hr * 0.08, hy - hr * 0.84);
-    ctx.closePath();
-    ctx.fillStyle = C.ear || C.fur; ctx.fill();
-    ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(hx + d * hr * 0.8, hy - hr * 0.5);
-    ctx.lineTo(hx + d * hr * 0.74, tipY + hr * 0.3);
-    ctx.lineTo(hx + d * hr * 0.36, hy - hr * 0.78);
-    ctx.closePath();
-    ctx.fillStyle = C.earIn || "#FF9DB5"; ctx.fill();
-  }
-  if (o.neck) drawNeck(o.neck, hx, hy, hr, false);
-  if (C.sprout) {
-    ctx.strokeStyle = C.dark; ctx.lineWidth = lw;
-    ctx.beginPath(); ctx.moveTo(hx, hy - hr * 0.9); ctx.lineTo(hx, hy - hr * 1.3); ctx.stroke();
-    for (const d of [-1, 1]) {
-      oval(hx + d * hr * 0.2, hy - hr * 1.38, hr * 0.22, hr * 0.12, d * -0.5);
-      ctx.fillStyle = "#A6F07F"; ctx.fill(); ctx.stroke();
-    }
-  }
-  // head
-  oval(hx, hy, hr * 1.08, hr * 0.94); ctx.fillStyle = C.fur; ctx.fill();
-  ctx.save(); ctx.clip();
-  if (mk === "tabby" || mk === "tabbytux") {
-    ctx.strokeStyle = C.stripe || C.dark; ctx.lineWidth = s * 0.04;
-    [-0.32, 0, 0.32].forEach(k => {
-      ctx.beginPath(); ctx.moveTo(hx + k * hr, hy - hr); ctx.lineTo(hx + k * hr * 0.8, hy - hr * 0.52); ctx.stroke();
-    });
-  }
-  if (mk === "patch") { ctx.fillStyle = "#FFCB7A"; oval(hx + hr * 0.62, hy - hr * 0.42, hr * 0.5, hr * 0.5); ctx.fill(); }
-  if (mk === "points") { ctx.fillStyle = C.light; oval(hx, hy + hr * 0.45, hr * 0.62, hr * 0.48); ctx.fill(); }
-  if (mk === "belly" || mk === "sparkle") { ctx.fillStyle = C.light; oval(hx, hy + hr * 0.52, hr * 0.5, hr * 0.36); ctx.fill(); }
-  if (mk === "sparkle") { ctx.fillStyle = C.light; twinkle(hx, hy - hr * 0.5, hr * 0.26); }       // a star on the forehead
-  if (whiteParts) {                          // white muzzle; Bean also has a white blaze up the nose
-    ctx.fillStyle = C.light;
-    oval(hx, hy + hr * 0.6, hr * 0.66, hr * 0.5); ctx.fill();
-    if (mk === "tux") { oval(hx, hy - hr * 0.12, hr * 0.17, hr * 0.62); ctx.fill(); }
-  }
-  ctx.fillStyle = "rgba(255,255,255,0.32)"; oval(hx - hr * 0.42, hy - hr * 0.5, hr * 0.3, hr * 0.14, -0.5); ctx.fill();
-  ctx.restore();
-  oval(hx, hy, hr * 1.08, hr * 0.94); ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
-
-  // blush
-  ctx.fillStyle = "rgba(255, 105, 140, 0.42)";
-  for (const d of [-1, 1]) { oval(hx + d * hr * 0.66, hy + hr * 0.4, hr * 0.2, hr * 0.12); ctx.fill(); }
-
-  // eyes: closed curves asleep, big and shiny awake. o.blink (0 to 1) closes awake eyes for a
-  // moment; o.happy squints them into two little smiles (being petted).
-  ctx.lineWidth = lw * 1.1;
-  const blink = clamp01(o.blink || 0), open = clamp01((w - 0.4) / 0.4) * (blink > 0.8 ? 0 : 1 - blink);
-  for (const d of [-1, 1]) {
-    const ex = hx + d * hr * 0.42, ey = hy + hr * 0.1;
-    if (o.happy && w > 0.4) {
-      ctx.strokeStyle = C.lid || C.face;
-      ctx.beginPath(); ctx.arc(ex, ey + hr * 0.08, hr * 0.17, 1.15 * Math.PI, 1.85 * Math.PI); ctx.stroke();
-    } else if (open <= 0) {
-      ctx.strokeStyle = C.lid || C.face;
-      ctx.beginPath(); ctx.arc(ex, ey - hr * 0.1, hr * 0.2, 0.12 * Math.PI, 0.88 * Math.PI); ctx.stroke();
-    } else {
-      oval(ex, ey, hr * 0.17, hr * 0.21 * Math.max(0.15, open)); ctx.fillStyle = C.eye || C.face; ctx.fill();
-      if (C.eye) { oval(ex, ey, hr * 0.085, hr * 0.17 * Math.max(0.15, open)); ctx.fillStyle = C.dark; ctx.fill(); }
-      if (open > 0.6) {
-        ctx.fillStyle = "#FFFFFF";
-        oval(ex + hr * 0.05, ey - hr * 0.08, hr * 0.07, hr * 0.07); ctx.fill();
-        oval(ex - hr * 0.06, ey + hr * 0.07, hr * 0.035, hr * 0.035); ctx.fill();
-      }
-    }
-  }
-  // nose and mouth
-  ctx.fillStyle = "#FF6F8E";
-  ctx.beginPath();
-  ctx.moveTo(hx - hr * 0.1, hy + hr * 0.34); ctx.lineTo(hx + hr * 0.1, hy + hr * 0.34); ctx.lineTo(hx, hy + hr * 0.47);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = C.face; ctx.lineWidth = lw * 0.8;
-  if (clamp01((w - 0.4) / 0.4) > 0.6) {                       // awake: an open smile (a blink does not close it)
-    ctx.beginPath(); ctx.arc(hx, hy + hr * 0.52, hr * 0.16, 0, Math.PI); ctx.closePath();
-    ctx.fillStyle = "#D1345B"; ctx.fill(); ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.arc(hx - hr * 0.1, hy + hr * 0.5, hr * 0.1, 0, Math.PI * 0.9);
-    ctx.moveTo(hx + hr * 0.2, hy + hr * 0.5);
-    ctx.arc(hx + hr * 0.1, hy + hr * 0.5, hr * 0.1, 0, Math.PI * 0.9);
     ctx.stroke();
   }
-  if (o.neck) drawNeck(o.neck, hx, hy, hr, true);
-  if (o.hat) drawHat(o.hat, hx, hy, hr);
+  ctx.restore();
+}
+
+// One continuous contour for the tiny curled cats on the board. Most of the
+// chest and paws are hidden under the chin, and only the back moves as they breathe.
+function catNap(C, hip, breathe, lw) {
+  const x = 6 + hip * breathe;
+  ctx.beginPath(); ctx.moveTo(-25, 1);
+  ctx.bezierCurveTo(-6, -32, x, -25 * breathe, x, 14);
+  ctx.bezierCurveTo(x, 40, 4, 43, -25, 33.6);
+  ctx.bezierCurveTo(-32, 31, -28, 19.8, -21, 22.4);
+  ctx.lineTo(-19, 3); ctx.closePath();
+  ctx.fillStyle = C.fur; ctx.fill();
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  if (C.tip) {
+    ctx.fillStyle = C.tip;
+    ctx.beginPath(); ctx.moveTo(-14, 33.9);
+    ctx.bezierCurveTo(-31, 32, -30, 20, -14, 26); ctx.quadraticCurveTo(-12, 30, -14, 33.9); ctx.fill();
+  }
+  if (C.stripe || C.mark === "tabby") {
+    ctx.strokeStyle = C.stripe || C.dark;
+    ctx.beginPath(); ctx.moveTo(x - 9, -6); ctx.lineTo(x - 16, -2);
+    ctx.moveTo(x - 4, 3); ctx.lineTo(x - 12, 6); ctx.stroke();
+    ctx.strokeStyle = C.dark;
+  } else if (C.mark === "patch") {
+    ctx.fillStyle = "#FFCB7A"; oval(x - 13, 2, 7, 10, -0.4); ctx.fill();
+  } else if (C.mark === "sparkle") {
+    ctx.fillStyle = C.light; twinkle(x - 12, 3, 5);
+  }
+  if (C.tail) {
+    ctx.fillStyle = C.tail;
+    ctx.beginPath(); ctx.moveTo(-21, 22.4);
+    ctx.bezierCurveTo(-1, 29, x - 14, 24, x - 14, 11);
+    ctx.quadraticCurveTo(x - 10, 21, x - 3, 19);
+    ctx.bezierCurveTo(x - 7, 36, 6, 39, -23, 32); ctx.quadraticCurveTo(-31, 29, -21, 22.4); ctx.fill();
+  }
+  ctx.beginPath(); ctx.moveTo(-21, 22.4);
+  ctx.bezierCurveTo(-1, 29, x - 14, 24, x - 14, 11); ctx.stroke();
+}
+
+// Leave the join with the flank open when stroking the sleeping tail.
+function catTailPath(nap, t, base, tx, ty, wag) {
+  ctx.beginPath();
+  if (nap) {
+    ctx.moveTo(base, -14 + t * 6);
+    ctx.bezierCurveTo(base, 12, base * 0.42, 15, -2, 5.6);
+    ctx.bezierCurveTo(-9, 3, -5, -8.2, 2, -5.6);
+    const root = Math.max(7, base - 14);
+    ctx.bezierCurveTo(base * 0.34, 0.6, root, -4, root, -17 + t * 10);
+  } else {
+    ctx.moveTo(16 - tx, 20 - ty);
+    ctx.bezierCurveTo(36 - tx, 23 - ty, -1 + wag * 0.3, 3 + 11 * t, -5.5, 2);
+    ctx.bezierCurveTo(-8.3, -5.3, 2.7, -9.3, 5.5, -2);
+    ctx.bezierCurveTo(11 + 2 * t - wag * 0.45, 7 + 9 * t, 34 + 19 * t - tx, 39 - ty, 16 - tx, 35 - ty);
+  }
+}
+
+// Tip-relative coordinates keep the white fur and rings in place through a wag.
+function catTail(C, hip, paint, w, wag, breathe, lw, detail) {
+  const nap = w < 0.5, t = nap ? w * 2 : w * 2 - 1;
+  const tx = nap ? lerp(-23, 17, t) : lerp(21, 42, t * (2 - t)) + wag;
+  const ty = nap ? lerp(28, 26, t) : lerp(20, -8, t);
+  const base = hip * breathe + 6 * (1 - w) - tx;
+  ctx.save(); ctx.translate(tx, ty);
+  // Let the curl disappear into the haunch before the upright tail emerges.
+  if (nap && t > 0.6) {
+    const k = (1 - t) / 0.4;
+    ctx.translate((7 - tx) * (1 - k), (28 - ty) * (1 - k)); ctx.scale(k, k);
+  }
+  catTailPath(nap, t, base, tx, ty, wag);
+  ctx.closePath();
+  ctx.fillStyle = nap ? paint.tail : paint.plume; ctx.fill();
+  const rings = detail && (C.stripe || C.mark === "tabby");
+  if (C.tip || rings) {
+    ctx.save(); ctx.clip();
+    if (C.tip) {
+      ctx.fillStyle = C.tip;
+      ctx.beginPath();
+      if (nap) {
+        ctx.moveTo(-9, -9); ctx.lineTo(11, -9); ctx.quadraticCurveTo(8, 0, 10, 12); ctx.lineTo(-9, 12);
+      } else {
+        ctx.moveTo(-10, -9); ctx.lineTo(12, -9); ctx.lineTo(12, 5); ctx.quadraticCurveTo(4, 3, -10, 10);
+      }
+      ctx.fill();
+    }
+    if (rings) {
+      ctx.strokeStyle = C.stripe || C.dark; ctx.lineWidth = 4;
+      for (let i = 0; i < 2; i++) {
+        const x = (C.tip ? 16 : 6) + i * 10;
+        ctx.beginPath();
+        if (nap) { ctx.moveTo(x, -7); ctx.quadraticCurveTo(x + 2, 0, x, 14); }
+        else { ctx.moveTo(-18, x + 4); ctx.quadraticCurveTo(1, x - 2, 15, x - 2); }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  if (nap || C.tip || rings) catTailPath(nap, t, base, tx, ty, wag);
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  ctx.restore();
+}
+
+function catPaws(C, paint, w, lw, detail) {
+  const alpha = ctx.globalAlpha;
+  if (!detail && w < 0.4) ctx.globalAlpha *= w / 0.4;
+  ctx.fillStyle = detail ? paint.paw : paint.socks;
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
+  for (let d = -1; d <= 1; d += 2) {
+    const x = lerp(-13 + d * 8, d * 11, w), y = lerp(20 - d, 35, w);
+    ctx.beginPath();
+    ctx.moveTo(x - 8, y + 1);
+    ctx.bezierCurveTo(x - 8, y - 8, x + 8, y - 8, x + 8, y + 1);
+    ctx.bezierCurveTo(x + 8, y + 4, x + 5, y + 5.5, x + 3, y + 5);
+    ctx.quadraticCurveTo(x, y + 6.5, x - 3, y + 5);
+    ctx.bezierCurveTo(x - 5, y + 5.5, x - 8, y + 4, x - 8, y + 1);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (detail) {
+      ctx.strokeStyle = "rgba(47,28,66,0.40)"; ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.moveTo(x - 2.9, y + 4.5); ctx.quadraticCurveTo(x - 3.3, y + 3, x - 2.5, y + 1.65);
+      ctx.moveTo(x + 2.9, y + 4.5); ctx.quadraticCurveTo(x + 3.3, y + 3, x + 2.5, y + 1.65); ctx.stroke();
+      ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
+    }
+  }
+  ctx.globalAlpha = alpha;
+}
+
+// The ears flow into the cheeks, with no seam across the forehead.
+function catHead(x, h, r, sad, fluffy) {
+  ctx.beginPath();
+  ctx.moveTo(-10, -24);
+  ctx.bezierCurveTo(-5, -26, 5, -26, 10, -24);
+  if (sad) {
+    ctx.bezierCurveTo(25, -23, 36, -18, 37, -8);
+    ctx.quadraticCurveTo(37, -3, r - 1, -5);
+  } else {
+    ctx.bezierCurveTo(15, -28, x - 3, -h, x, -h);
+    ctx.bezierCurveTo(x + 5, -h, r - 3, -20, r - 3, -10);
+  }
+  ctx.bezierCurveTo(r - 1, -5, r, -2, r, 4);
+  if (fluffy) {
+    ctx.quadraticCurveTo(r + 5, 10, r - 1, 10);
+    ctx.quadraticCurveTo(r + 1, 15, r - 5, 16);
+  }
+  ctx.bezierCurveTo(r - (fluffy ? 8 : 0), 21, 17, 25, 0, 25);
+  ctx.bezierCurveTo(-17, 25, -r + (fluffy ? 8 : 0), 21, fluffy ? 5 - r : -r, fluffy ? 16 : 4);
+  if (fluffy) {
+    ctx.quadraticCurveTo(-r - 1, 15, 1 - r, 10);
+    ctx.quadraticCurveTo(-r - 5, 10, -r, 4);
+  }
+  ctx.bezierCurveTo(-r, -2, 1 - r, -5, (sad ? 1 : 3) - r, sad ? -5 : -10);
+  if (sad) {
+    ctx.quadraticCurveTo(-37, -3, -37, -8);
+    ctx.bezierCurveTo(-36, -18, -25, -23, -10, -24);
+  } else {
+    ctx.bezierCurveTo(3 - r, -20, -x - 5, -h, -x, -h);
+    ctx.bezierCurveTo(3 - x, -h, -15, -28, -10, -24);
+  }
+  ctx.closePath();
+}
+
+function catEars(C, x, h, r, sad, detail) {
+  for (let d = -1; d <= 1; d += 2) {
+    const patch = C.mark === "patch" && d > 0;
+    if (!sad && (C.ear || patch)) {
+      ctx.fillStyle = patch ? "#FFCB7A" : C.ear;
+      ctx.beginPath(); ctx.moveTo(d * 8, -26);
+      ctx.lineTo(d * x, -48); ctx.lineTo(d * 35, -40); ctx.lineTo(d * 34, -5);
+      ctx.quadraticCurveTo(d * 27, -21, d * 8, -23); ctx.fill();
+    }
+    ctx.fillStyle = C.earIn || "#FFA2B2";
+    ctx.beginPath();
+    if (sad) {
+      ctx.moveTo(d * 24, -17); ctx.quadraticCurveTo(d * 33, -14, d * 33, -8);
+      ctx.quadraticCurveTo(d * 28, -10, d * 24, -17);
+    } else {
+      ctx.moveTo(d * 15, -23);
+      ctx.quadraticCurveTo(d * (x - 2), 5 - h, d * x, 5 - h);
+      ctx.quadraticCurveTo(d * (r - 7), 5 - h, d * (r - 7), -14);
+      ctx.quadraticCurveTo(d * 22, -20, d * 15, -23);
+    }
+    ctx.closePath(); ctx.fill();
+    if (detail && !sad) {
+      ctx.fillStyle = "rgba(191,54,94,0.34)";
+      ctx.beginPath(); ctx.moveTo(d * 15, -23);
+      ctx.quadraticCurveTo(d * (x - 2), 5 - h, d * x, 5 - h);
+      ctx.quadraticCurveTo(d * (x + 1), 10 - h, d * 15, -23); ctx.fill();
+      // A little tuft of fur at the base of each inner ear.
+      ctx.fillStyle = patch ? "#FFCB7A" : C.ear || C.fur;
+      ctx.beginPath(); ctx.moveTo(d * 18, -20);
+      ctx.quadraticCurveTo(d * 18, -22, d * 20.5, -23.5);
+      ctx.lineTo(d * 21, -21); ctx.lineTo(d * 23.5, -22);
+      ctx.quadraticCurveTo(d * 22, -20, d * 22.5, -17); ctx.fill();
+    }
+  }
+}
+
+function catMarkings(C, r, muzzle) {
+  const mk = C.mark;
+  if (mk === "tabby" || mk === "tabbytux") {
+    ctx.fillStyle = C.stripe || C.dark;
+    ctx.beginPath();
+    ctx.moveTo(-3.3, -27); ctx.bezierCurveTo(-3, -8, 3, -8, 3.3, -27);
+    for (let d = -1; d <= 1; d += 2) {
+      ctx.moveTo(d * 6, -27); ctx.bezierCurveTo(d * 5, -11, d * 10, -10, d * 12, -26);
+      ctx.moveTo(d * r, -7); ctx.quadraticCurveTo(d * (r - 15), -1, d * (r + 1), -1);
+      ctx.moveTo(d * (r + 1), 1); ctx.quadraticCurveTo(d * (r - 11), 4, d * (r + 1), 6);
+    }
+    ctx.fill();
+  } else if (mk === "patch") {
+    ctx.fillStyle = "#FFCB7A";
+    ctx.beginPath(); ctx.moveTo(10, -26); ctx.bezierCurveTo(-1, -8, 15, 9, 36, -4);
+    ctx.lineTo(33, -28); ctx.closePath(); ctx.fill();
+    return;
+  } else if (mk === "sparkle") {
+    ctx.fillStyle = C.light; twinkle(0, -14, 6.2); twinkle(8, -17, 2.1);
+  }
+  ctx.fillStyle = muzzle;
+  ctx.beginPath();
+  if (mk === "tux") {
+    // Bean's narrow blaze opens into the two soft sides of her muzzle.
+    ctx.moveTo(-9, 8.8);
+    ctx.bezierCurveTo(-3.4, 9.6, -3.9, -18, -0.5, -18);
+    ctx.bezierCurveTo(3, -18, 3.4, 9.6, 9, 8.8);
+  } else {
+    ctx.moveTo(-9, 8.8); ctx.quadraticCurveTo(0, mk === "tabbytux" ? -1 : 3, 9, 8.8);
+  }
+  const wide = mk === "tux" || mk === "tabbytux" || mk === "points";
+  if (wide) {
+    ctx.bezierCurveTo(21, 6.8, 24, 22, 13, 27);
+    ctx.lineTo(-13, 27);
+    ctx.bezierCurveTo(-24, 22, -21, 6.8, -9, 8.8);
+  } else {
+    ctx.bezierCurveTo(21, 6, 18, 22, 0, 22);
+    ctx.bezierCurveTo(-18, 22, -21, 6, -9, 8.8);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+function catFace(C, paint, r, w, o, sad, lw, detail) {
+  const happy = !sad && o.happy && w > 0.4;
+  const blink = clamp01(o.blink || 0);
+  const awake = clamp01((w - 0.4) / 0.4);
+  const open = awake * (blink > 0.8 ? 0 : 1 - blink);
+  const lid = C.lid || C.face;
+  for (let d = -1; d <= 1; d += 2) {
+    ctx.save();
+    ctx.translate(d * (r - 10), 10.5);
+    ctx.scale(1, 0.6);
+    ctx.fillStyle = paint.blush; ctx.fillRect(-8, -8, 16, 16);
+    ctx.restore();
+    if (detail) {
+      ctx.lineWidth = 1.1; ctx.strokeStyle = C.dark;
+      ctx.beginPath(); ctx.moveTo(d * (r - 5), 8); ctx.lineTo(d * (r + 2.7), 6);
+      ctx.moveTo(d * (r - 6), 12); ctx.lineTo(d * (r + 1.5), 14); ctx.stroke();
+    }
+    const x = d * 13.6;
+    if (happy || open <= 0 || (awake < 1 && open < 0.28)) {
+      ctx.strokeStyle = lid; ctx.lineWidth = lw * 0.97;
+      ctx.beginPath();
+      ctx.moveTo(x - 5.2, happy ? 4 : 0.4);
+      ctx.bezierCurveTo(x - 3, happy ? -2.7 : 4.8, x + 3, happy ? -2.7 : 4.8, x + 5.2, happy ? 4 : 0.4);
+      ctx.stroke();
+    } else {
+      if (sad) {
+        ctx.strokeStyle = lid; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(d * 9, -7); ctx.quadraticCurveTo(d * 11, -5, d * 15, -5); ctx.stroke();
+      }
+      ctx.save(); ctx.translate(x, sad ? 5 : 2.5);
+      ctx.scale(1, open);
+      oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
+      ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; ctx.stroke();
+      if (C.eye) {
+        oval(-d * 0.25, -0.45, 3.65, 5); ctx.fillStyle = C.mark === "tux" ? C.dark : C.face; ctx.fill();
+      }
+      if (open > 0.6) {
+        ctx.fillStyle = "#FFFFFF";
+        oval(-1.95, -3.1, 2.25, 2.25); ctx.fill();
+        if (detail) { oval(2.2, 2, 0.92, 0.92); ctx.fill(); }
+      }
+      ctx.restore();
+    }
+  }
+
+  // A quiet contented smile stays closed. Blinking leaves the mouth alone.
+  ctx.lineWidth = lw * 0.63; ctx.strokeStyle = C.face;
+  if (sad) {
+    ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); ctx.stroke();
+  } else {
+    if (awake > 0.6 && (happy || o.mood !== "content")) {
+      const bottom = happy ? 19 : 17;
+      ctx.fillStyle = "#7E3048";
+      ctx.beginPath(); ctx.moveTo(-4, 12); ctx.lineTo(0, 10.4); ctx.lineTo(4, 12);
+      ctx.bezierCurveTo(4, bottom + 1, -4, bottom + 1, -4, 12);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (detail) {
+        ctx.fillStyle = "#FF879B"; oval(0, happy ? 15.6 : 14.5, 2.55, happy ? 1.5 : 1); ctx.fill();
+      }
+    }
+    ctx.beginPath(); ctx.moveTo(-6.3, 10.8); ctx.quadraticCurveTo(-4, 14.8, 0, 10.3);
+    ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8); ctx.stroke();
+  }
+  ctx.fillStyle = "#EE7589";
+  ctx.beginPath(); ctx.moveTo(0, 10.7);
+  ctx.bezierCurveTo(-1, 10.7, -4.4, 7, -1.8, 7);
+  ctx.quadraticCurveTo(0, 6.7, 1.8, 7);
+  ctx.bezierCurveTo(4.4, 7, 1, 10.7, 0, 10.7); ctx.fill();
+  if (detail) {
+    ctx.fillStyle = "#FFC7CA"; oval(-0.95, 8, 0.7, 0.36, -0.25); ctx.fill();
+  }
+}
+
+// Distance from the face centre to the top of the tallest hats, including trim.
+const CAT_HAT_HEIGHT = { party: 53, wizard: 52, tophat: 48, beanie: 45 };
+
+// wake blends the curled and seated poses. Awake cats blink without losing
+// their smile. A sad mood takes precedence over the petting squint.
+function drawCat(cx, cy, s, key, o) {
+  o = o || {};
+  const C = CATS[key], shape = CAT_SHAPES[key];
+  const paint = shape.paint || (shape.paint = catPaint(C));
+  const tt = time + (o.seed || 0), w = clamp01(o.wake || 0);
+  const hop = w > 0.9 && !o.still ? Math.abs(Math.sin(tt * 8)) * 7 : 0;
+  const wag = (o.wag === undefined ? Math.sin(tt * 9) * 6 : o.wag * 100) * w;
+  const breathe = 1 + Math.sin(tt * 2.2) * 0.022 * (1 - w) + Math.sin(tt * 1.5) * 0.014 * w * (o.breath || 0);
+  const scale = (o.scale === undefined ? 1 : o.scale) * s / 100;
+  const detail = s >= 80, lw = 2.7 + 1.45 * clamp01((95 - s) / 50);
+  const sad = o.mood === "sad";
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(scale * (o.sx || 1), scale * (o.sy || 1));
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  if (!o.noShadow) {
+    ctx.fillStyle = "rgba(30,40,100,0.16)"; oval(3, 37, 35, 6); ctx.fill();
+  }
+  ctx.translate(0, -hop);
+  // Keep a tall outfit within the same headroom as Meowsy's ears. Scale
+  // around the paws so trying on a hat never lifts her off the cushion.
+  if (o.hat && w > 0) {
+    const height = CAT_HAT_HEIGHT[o.hat] || 0;
+    const fit = Math.min(1, (54 + 37) / (height + shape.lift + 37));
+    if (fit < 1) {
+      const k = lerp(1, fit, w);
+      ctx.translate(0, 37 * (1 - k)); ctx.scale(k, k);
+    }
+  }
+  const hip = lerp(35 + (shape.hip - 25) * 0.45, shape.hip, w);
+  if (!detail && w === 0) {
+    catNap(C, hip, breathe, lw);
+  } else {
+    if (w >= 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail);
+    catBody(C, hip, paint, w, breathe, lw, detail);
+    if (w < 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail);
+    catPaws(C, paint, w, lw, detail);
+  }
+
+  ctx.translate(-10 * (1 - w), lerp(-4, -shape.lift, w));
+  ctx.rotate(-0.1 * (1 - w));
+  const k = lerp(0.92, 1, w);
+  ctx.scale(k, k);
+  const r = shape.cheek, x = shape.spread + 2 * (1 - w), h = shape.ear - 5 * (1 - w);
+  const fluffy = C.mark === "patch";
+  if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
+  if (C.sprout) {
+    ctx.lineWidth = lw * 0.85; ctx.strokeStyle = C.dark;
+    ctx.beginPath(); ctx.moveTo(0, -23); ctx.quadraticCurveTo(2, -28, -1, -34); ctx.stroke();
+    ctx.fillStyle = "#ACF478";
+    for (let d = -1; d <= 1; d += 2) {
+      oval(d * 6, -36 - d, 7.3, 4, -d * 0.58); ctx.fill(); ctx.stroke();
+    }
+  }
+  catHead(x, h, r, sad, fluffy);
+  ctx.fillStyle = paint.fur; ctx.fill();
+  ctx.save(); ctx.clip();
+  catMarkings(C, r, detail ? paint.muzzle : C.light);
+  catEars(C, x, h, r, sad, detail);
+  ctx.restore();
+  catHead(x, h, r, sad, fluffy);
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  catFace(C, paint, r, w, o, sad, lw, detail);
+  if (o.neck) drawNeck(o.neck, 0, 0, 27, true);
+  if (o.hat) drawHat(o.hat, 0, 0, 27);
   ctx.restore();
 }
 // A small four-point sparkle, filled with the current color.
