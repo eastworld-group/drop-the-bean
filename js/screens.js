@@ -101,21 +101,43 @@ function topBar() {
 }
 
 /* ---------- the stage ---------- */
-// Her cat on the home stage: breathes, blinks, flicks her tail now and then; a tap makes her purr.
-const homeCat = { blinkAt: 2, swishAt: 5, squishT: -9, fx: [], box: null };
+// Her cat on the home stage. Keep the short gestures smooth even during idle frames.
+const homeCat = { blinkAt: 2, tiltAt: 9, side: 1, squishT: -9, fx: [], box: null };
 function homeUpdate(dt) {
   const h = homeCat;
-  if (time - h.blinkAt > 0.18) h.blinkAt = time + 6 + Math.random() * 4;
-  if (time - h.swishAt > 1.2) h.swishAt = time + 7 + Math.random() * 7;
+  if (time - h.blinkAt > 0.27) h.blinkAt = time + 4 + Math.random() * 4;
+  if (time - h.tiltAt > 1.8) { h.tiltAt = time + 6.2 + Math.random() * 7; h.side *= -1; }
   for (const f of h.fx) { f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt; }
   h.fx = h.fx.filter(f => f.life > 0);
 }
-const homeBusy = () => homeCat.fx.length > 0 || time - homeCat.squishT < 0.3;
+const homeBusy = () => !S.calm && (homeCat.fx.length > 0 || Math.abs(time - homeCat.blinkAt) < 0.3 ||
+  (time >= homeCat.tiltAt && time - homeCat.tiltAt < 1.8));
 function purrHome() {
   const h = homeCat, b = h.box;
-  h.squishT = time; sfx.purr();
-  const n = S.calm ? 1 : 3;
-  for (let i = 0; i < n; i++) h.fx.push({ x: b.cx + (i - (n - 1) / 2) * 26, y: b.top + 10, vx: (i - (n - 1) / 2) * 12, vy: S.calm ? 0 : -40 - i * 8, life: 1.1, max: 1.1 });
+  sfx.purr();
+  if (S.calm) return;
+  h.squishT = time;
+  for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 1.1, max: 1.1 });
+}
+function drawHomeCat(cx, cy, s) {
+  const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
+  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: 1, wag: 0 };
+  if (!S.calm) {
+    const t = time + seed, glance = t % 12, tap = time - h.squishT;
+    const tilt = h.side * catPulse(time - h.tiltAt, 1.8);
+    const squint = catEase(tap, 0.11) - catEase(tap - 0.44, 0.17);
+    const jump = catPulse(tap - 0.09, 0.38);
+    const press = catPulse(tap, 0.17) * 0.05 + catPulse(tap - 0.41, 0.19) * 0.04;
+    pose.look = (catPulse(glance - 1, 2.6) - catPulse(glance - 7, 2.9) + tilt * 0.3) * (1 - squint);
+    pose.tilt = tilt * 0.135 + pose.look * 0.025;
+    pose.wag = 0.065 * Math.sin(t * 1.35) + 0.025 * Math.sin(t * 2.1) + jump * 0.035;
+    pose.blink = Math.max(catPulse(time - h.blinkAt, 0.27), squint);
+    pose.happy = squint > 0.8;
+    pose.sx = 1 + press * 0.65; pose.sy = 1 - press;
+    pose.hop = jump * 7;
+    cy += press * s * 0.4;
+  }
+  drawCat(cx, cy, s, S.hero, pose);
 }
 // A soft corner of her bedroom behind the stage: its wallpaper and floor, washed pale.
 function stageBackdrop(x, y, w, h) {
@@ -143,11 +165,8 @@ function drawHome() {
   g.addColorStop(0, "rgba(255, 214, 140, 0.55)"); g.addColorStop(1, "rgba(255, 214, 140, 0)");
   ctx.fillStyle = g; oval(cx, catY, cs * 0.75, cs * 0.75); ctx.fill();
   cushion(cx, cushY, cs * 0.8, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
-  const h = homeCat, bt = time - h.blinkAt, st = time - h.swishAt, sq = time - h.squishT;
-  const squish = !S.calm && sq < 0.2 ? 1 - Math.sin(sq / 0.2 * Math.PI) * 0.04 : 1;
-  drawCat(cx, catY, cs, S.hero, { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed: 3, breath: S.calm ? 0 : 1,
-    blink: bt >= 0 && bt < 0.18 ? Math.sin(bt / 0.18 * Math.PI) : 0, scale: squish,
-    wag: S.calm || st < 0 || st > 1.2 ? 0 : Math.sin(st * 7) * 0.14 * Math.sin(st / 1.2 * Math.PI) });
+  const h = homeCat;
+  drawHomeCat(cx, catY, cs);
   h.box = { cx, top: catY - cs * 0.5 };
   // Her cat keeps the present at her paws until it is opened (day 7: a golden one).
   const gift = giftReady(), gs = Math.max(26, cs * 0.3), gpx = cx + cs * 0.24, gpy = cushY + cs * 0.02;
@@ -157,7 +176,7 @@ function drawHome() {
     ctx.fillStyle = gl; oval(gpx, gpy - gs * 0.5, gs * 1.1, gs * 1.1); ctx.fill();
     drawPresent(gpx, gpy, gs, giftDay() === 7);
   }
-  for (const f of h.fx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 16); ctx.globalAlpha = 1; }
+  if (!S.calm) for (const f of h.fx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 16); ctx.globalAlpha = 1; }
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
   buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, onTap: gift ? openGift : purrHome });
   if (gift) buttons.push({ x: gpx - gs * 0.8, y: gpy - gs * 1.25, w: gs * 1.6, h: gs * 1.45, onTap: openGift });
@@ -291,6 +310,7 @@ function drawLevels(next, y0, y1) {
 let nameBox = null, catTab = "cats";             // catTab: the page has no tabs any more; kept for old callers
 // A hat or neck thing she does not own yet: the first tap tries it on the big cat, the second asks to buy it.
 let tryOn = null;
+let wiggleT = -9;
 const OUTFITS = HATS.map(h => ({ slot: "hat", id: h.id, price: h.price })).concat(NECKS.map(q => ({ slot: "neck", id: q.id, price: q.price })));
 const rowScroll = { cats: 0, outfits: 0, decor: 0, pick: 0 };   // how far each row has slid to the left, in pixels (decor and pick: My room)
 const myRows = {};                               // where each row is on screen, for dragging it (main.js)
@@ -311,7 +331,7 @@ function pickCat(k) {
   // each cat keeps her own outfit: put away the one this cat wears, dress the new one in hers
   if (!S.wear || typeof S.wear !== "object") S.wear = {};
   if (S.hat || S.neck) S.wear[S.hero] = [S.hat, S.neck]; else delete S.wear[S.hero];
-  tryOn = null;
+  tryOn = null; wiggleT = -9;
   S.hero = k; [S.hat, S.neck] = S.wear[k] || ["", ""]; delete S.wear[k]; save();
   nameInput.value = S.names[k] || "";
   nameInput.placeholder = CATS[k].name;
@@ -321,7 +341,8 @@ function pickCat(k) {
 function pickWear(slot, id) {
   const hat = slot === "hat", owned = hat ? S.hats : S.necks, worn = hat ? S.hat : S.neck;
   const wear = v => { if (hat) S.hat = v; else S.neck = v; save(); };
-  if (!id || id === worn) { tryOn = null; wear(""); return; }
+  if (!id || id === worn) { tryOn = null; wiggleT = -9; wear(""); return; }
+  if (!S.calm && (!tryOn || tryOn.slot !== slot || tryOn.id !== id)) wiggleT = time;
   if (owned.includes(id)) { tryOn = null; wear(id); return; }
   if (!tryOn || tryOn.slot !== slot || tryOn.id !== id) { tryOn = { slot, id }; sfx.peek(); return; }   // the line under the rows says: tap again to buy
   const name = t((hat ? "hat_" : "neck_") + id), price = (hat ? HATS : NECKS).find(q => q.id === id).price;
@@ -400,7 +421,10 @@ function drawMyCat() {
   const height = tryHat === "party" || tryHat === "wizard" ? 1.29 : tryHat ? 1.18 : 1.06;
   const base = y + preview, ps = Math.min(preview, (base - topY - 50) / height);
   cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
-  drawCat(W / 2, base - ps * 0.52, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true, seed: 3, still: true, breath: S.calm ? 0 : 1 });
+  const age = time - wiggleT, wiggle = S.calm ? 0 : catPulse(age, 0.56);
+  drawCat(W / 2, base - ps * 0.52, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true,
+    seed: 3, still: true, breath: 1, wag: S.calm ? 0 : 0.045 * Math.sin((time + 3) * 1.5),
+    lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, happy: wiggle > 0.8 });
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
@@ -416,7 +440,8 @@ function drawMyCat() {
     const k = HEROES[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
     cellBox(cx, yy, cw, cellH, on, false, locked);
     ctx.globalAlpha = locked ? 0.5 : 1;
-    drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k, { seed: i * 1.7, wake: on ? 1 : 0, still: true, noShadow: true });
+    drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k,
+      { seed: i * 1.7, wake: on ? 1 : 0, still: true, noShadow: true, wag: 0 });
     ctx.globalAlpha = 1;
     if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 12, cw - 8, INK, 700);
     return () => pickCat(k);
@@ -432,7 +457,7 @@ function drawMyCat() {
     const on = (hat ? S.hat : S.neck) === q.id, owned = (hat ? S.hats : S.necks).includes(q.id);
     const trying = !!tryOn && tryOn.slot === q.slot && tryOn.id === q.id;
     cellBox(cx, yy, cw, cellH, on, trying, false);
-    drawCat(cx, yy + cellH * 0.46, Math.min(cw * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5,
+    drawCat(cx, yy + cellH * 0.46, Math.min(cw * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5, wag: 0,
       hat: hat ? q.id : "", neck: hat ? "" : q.id });
     if (owned) fitLabel(t((hat ? "hat_" : "neck_") + q.id), cx, ly, 12, cw - 8, INK, 700); else cellPrice(cx, ly, String(q.price), false);
     return () => pickWear(q.slot, q.id);
@@ -799,12 +824,13 @@ function drawFloorCat(r, c, cat, sc) {
   if (cat.hidden) { ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); drawBlanket(0, 0, cell * 0.95, cat.seed); ctx.restore(); }
   else {
     if (drag && drag.bed.color === cat.color) {                      // the held bed can take this one: soft glow
-      ctx.fillStyle = CATS[key].bed; ctx.globalAlpha = 0.28 + Math.sin(time * 7) * 0.1;
+      ctx.fillStyle = CATS[key].bed; ctx.globalAlpha = S.calm ? 0.28 : 0.28 + Math.sin(time * 7) * 0.1;
       rr(cx - cell / 2 + 3, cy - cell / 2 + 3, cell - 6, cell - 6, cell * 0.16); ctx.fill(); ctx.globalAlpha = 1;
     }
-    const peek = cat.peek < 1 ? 0.6 + 0.4 * easeOutBack(cat.peek) : 1;
+    const peek = !S.calm && cat.peek < 1 ? 0.6 + 0.4 * easeOutBack(cat.peek) : 1;
+    const lost = overlay && overlay.kind === "lose";
     drawCat(cx, cy, cell * 0.95, key, { seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      wake: overlay && overlay.kind === "lose" ? clamp01(overlay.t * 3) : 0 });
+      nap: !lost, wake: lost ? (S.calm ? 1 : clamp01(overlay.t * 3)) : 0, wag: 0, breath: 1 });
     if (S.shapes) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
       ctx.fillStyle = CATS[key].dark; oval(sx, sy, sr + 1.5, sr + 1.5); ctx.fill();
@@ -828,6 +854,15 @@ function drawPopups() {
     label(p.text, p.x, y + 1, fs, "#C2456E", 900);
     ctx.globalAlpha = 1;
   }
+}
+
+// Move toward the current spot in the bed, even if she keeps dragging it.
+function drawTuck(fl) {
+  const p = fl.f.t, e = catEase(p, 1), arc = catPulse(p, 1);
+  const x = lerp(gx + (fl.f.fc + 0.5) * cell, fl.tx, e);
+  const y = lerp(gy + (fl.f.fr + 0.5) * cell, fl.ty, e) - arc * cell * 0.23;
+  drawCat(x, y, cell * lerp(0.95, 0.84, e), fl.key, { seed: fl.seed, noShadow: true,
+    hat: hatFor(fl.key), neck: neckFor(fl.key), sx: lerp(1, fl.sx, e) - arc * 0.04, sy: lerp(1, fl.sy, e) + arc * 0.055 });
 }
 
 function drawGame() {
@@ -903,12 +938,7 @@ function drawGame() {
   for (const b of leaving) drawBed(b, false);                          // under the others, so nothing hides a live bed
   for (const b of beds) if (!drag || drag.bed !== b) drawBed(b, false, bedIn(b.id));
   if (drag) drawBed(drag.bed, true);
-  for (const fl of flying) {                                           // cats hopping into bed
-    const p = clamp01(fl.f.t), e = p * p * (3 - 2 * p);
-    const x = lerp(gx + (fl.f.fc + 0.5) * cell, fl.tx, e);
-    const y = lerp(gy + (fl.f.fr + 0.5) * cell, fl.ty, e) - Math.sin(p * Math.PI) * cell * 0.55;
-    drawCat(x, y, cell * lerp(0.95, 0.84, e), fl.key, { seed: fl.seed, noShadow: true, hat: hatFor(fl.key), neck: neckFor(fl.key), sx: 1 - Math.sin(p * Math.PI) * 0.08, sy: 1 + Math.sin(p * Math.PI) * 0.1 });
-  }
+  for (const fl of flying) drawTuck(fl);
 
   // An arrow under a bed peeks out at the bottom left, away from sleepy faces.
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -1096,8 +1126,20 @@ function drawOverlay() {
   const middle = win ? Math.ceil(kinds.length / 2) : (kinds.length - 1) / 2;
   if (win) kinds.splice(middle, 0, S.hero);
   const step = Math.min(62, (cw - 40) / (middle * 2 + 1));
-  kinds.forEach((k, i) => drawCat(W / 2 + (i - middle) * step, y - 22, 64, k,
-    { seed: i * 0.7, wake: win ? clamp01(o.t * 3 - i * 0.2) : 0, noShadow: true, hat: hatFor(k), neck: neckFor(k) }));
+  kinds.forEach((k, i) => {
+    let hop = 0, lean = 0;
+    if (win && i === middle && !S.calm) {
+      for (let j = 0; j < o.stars; j++) {
+        // The crest meets the chime at STAR_AT + 0.18 (main.js).
+        const beat = catPulse(o.t - STAR_AT[j] - 0.04, 0.28);
+        hop += beat * (7 + j); lean += beat * (j === 1 ? -0.075 : 0.075);
+      }
+    }
+    const wake = !win ? 0 : S.calm ? 1 : catEase(o.t - i * 0.035, 0.3);
+    drawCat(W / 2 + (i - middle) * step, y - 22, 64, k,
+      { seed: i * 0.7, wake, noShadow: true, hat: hatFor(k), neck: neckFor(k), still: true, breath: 1,
+        hop, lean, wag: S.calm ? 0 : Math.sin(time * 1.8 + i) * 0.045 });
+  });
   card(x, y, cw, ch);
   label(win ? t("win") : t("lose"), W / 2, y + 44, 29, INK, 900);
 
