@@ -281,6 +281,7 @@ function doStep(bed, dr, dc) {
   if (memo && memo.at < memo.path.length && memo.path[memo.at][0] === bed.id && memo.path[memo.at][1] === dr && memo.path[memo.at][2] === dc) memo.at++;
   else memo = null;
   bed.r += dr; bed.c += dc; slides++;
+  bed.arriving = true;                                   // wait for the drawn bed to catch up before it settles
   timerOn = true;                                         // a touch or a blocked slide leaves the clock waiting
   for (const [k, r, c] of got.balls) { balls[k].r = r; balls[k].c = c; }        // yarn balls roll on ahead of the bed
   if (got.balls.length) { lastPushT = time; sfx.yarn(); }
@@ -316,7 +317,7 @@ function completeBed(bed) {
   beds = beds.filter(b => b !== bed);
   bed.leaveT = 0;
   leaving.push(bed);
-  if (drag && drag.bed === bed) drag = null;
+  if (drag && drag.bed === bed) { bed.dropT = time; drag = null; }
   burst(gx + (bed.c + 0.5) * cell, gy + (bed.r + 0.5) * cell, "heart", "#FF5C8A", 3);
   const C = CATS[skin(bed.color)];                          // a small, short sparkle in the cat's own color
   for (const [r, c] of bedCells(bed)) burst(gx + (c + 0.5) * cell, gy + (r + 0.5) * cell, "glint", C.fur === "#FFFFFF" ? C.dark : C.fur, 2);
@@ -353,6 +354,11 @@ function comboStep(bed) {
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
 function playExtras(dt) {
   const ease = Math.min(1, dt * 26);
+  for (const group of [beds, leaving]) for (const b of group) {
+    if (b.arriving && Math.abs(b.x - b.c) + Math.abs(b.y - b.r) < 0.075) {
+      b.arriving = false; b.stopT = time;
+    }
+  }
   for (const b of balls) {
     const px = b.x, py = b.y;
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
