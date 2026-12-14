@@ -405,17 +405,17 @@ const CAT_SHAPES = {
 // the same cat is drawn at different sizes or facing the other way.
 function catPaint(C) {
   const fur = ctx.createRadialGradient(-13, -18, 1, -10, -13, 48);
-  fur.addColorStop(0, mix(C.fur, "#FFF1D7", 0.25));
+  fur.addColorStop(0, mix(C.fur, "#FFF1D7", 0.1));
   fur.addColorStop(0.48, C.fur);
-  fur.addColorStop(1, mix(C.fur, C.dark, 0.36));
+  fur.addColorStop(1, mix(C.fur, C.dark, 0.1));
   const body = ctx.createRadialGradient(-15, 7, 0, -11, 3, 38);
-  body.addColorStop(0, mix(C.fur, "#FFF1D7", 0.12));
-  body.addColorStop(0.62, mix(C.fur, C.dark, 0.14));
-  body.addColorStop(1, mix(C.fur, C.dark, 0.37));
+  body.addColorStop(0, mix(C.fur, "#FFF1D7", 0.05));
+  body.addColorStop(0.62, C.fur);
+  body.addColorStop(1, mix(C.fur, C.dark, 0.1));
   const bib = ctx.createRadialGradient(-3, 8, 1, -2, 8, 17);
   bib.addColorStop(0, C.light);
   bib.addColorStop(0.39, C.light);
-  bib.addColorStop(1, mix(C.light, C.dark, 0.18));
+  bib.addColorStop(1, mix(C.light, C.dark, 0.06));
   const iris = ctx.createLinearGradient(0, -7, 0, 7);
   const hue = C.eye || C.face;
   iris.addColorStop(0, mix(hue, C.face, 0.54));
@@ -426,16 +426,16 @@ function catPaint(C) {
   blush.addColorStop(0.48, "rgba(255,112,140,0.35)");
   blush.addColorStop(1, "rgba(255,97,138,0)");
   const tail = ctx.createLinearGradient(12, -6, 59, -12);
-  tail.addColorStop(0, C.tail || C.fur); tail.addColorStop(1, mix(C.fur, C.dark, 0.31));
+  tail.addColorStop(0, C.tail || C.fur); tail.addColorStop(1, mix(C.fur, C.dark, 0.1));
   const muzzle = ctx.createLinearGradient(0, 8, 0, 25);
   muzzle.addColorStop(0.4, C.light); muzzle.addColorStop(1, mix(C.light, C.dark, 0.09));
   const plume = ctx.createLinearGradient(-7, 4, 8, 30);
-  plume.addColorStop(0, mix(C.tail || C.fur, "#FFEDD9", 0.14));
-  plume.addColorStop(0.42, C.tail || C.fur); plume.addColorStop(1, mix(C.tail || C.fur, C.dark, 0.31));
+  plume.addColorStop(0, C.tail || C.fur);
+  plume.addColorStop(0.42, C.tail || C.fur); plume.addColorStop(1, mix(C.tail || C.fur, C.dark, 0.1));
   const socks = C.mark === "tux" || C.mark === "tabbytux" ? C.light : C.fur;
   const paw = ctx.createLinearGradient(0, 30, 0, 41);
   paw.addColorStop(0, mix(socks, "#FFF7EA", 0.15)); paw.addColorStop(0.6, socks);
-  paw.addColorStop(1, mix(socks, C.dark, 0.18));
+  paw.addColorStop(1, mix(socks, C.dark, 0.06));
   return { fur, body, bib, iris, blush, tail, muzzle, plume, paw, socks };
 }
 
@@ -619,8 +619,8 @@ function catHead(x, h, r, sad, fluffy) {
     ctx.bezierCurveTo(25, -23, 36, -18, 37, -8);
     ctx.quadraticCurveTo(37, -3, r - 1, -5);
   } else {
-    ctx.bezierCurveTo(15, -28, x - 3, -h, x, -h);
-    ctx.bezierCurveTo(x + 5, -h, r - 3, -20, r - 3, -10);
+    ctx.bezierCurveTo(14, -28, x - 6, -h, x, -h);
+    ctx.bezierCurveTo(x + 7, -h, r - 2, -21, r - 3, -10);
   }
   ctx.bezierCurveTo(r - 1, -5, r, -2, r, 4);
   if (fluffy) {
@@ -670,12 +670,6 @@ function catEars(C, x, h, r, sad, detail) {
       ctx.beginPath(); ctx.moveTo(d * 15, -23);
       ctx.quadraticCurveTo(d * (x - 2), 5 - h, d * x, 5 - h);
       ctx.quadraticCurveTo(d * (x + 1), 10 - h, d * 15, -23); ctx.fill();
-      // A little tuft of fur at the base of each inner ear.
-      ctx.fillStyle = patch ? "#FFCB7A" : C.ear || C.fur;
-      ctx.beginPath(); ctx.moveTo(d * 18, -20);
-      ctx.quadraticCurveTo(d * 18, -22, d * 20.5, -23.5);
-      ctx.lineTo(d * 21, -21); ctx.lineTo(d * 23.5, -22);
-      ctx.quadraticCurveTo(d * 22, -20, d * 22.5, -17); ctx.fill();
     }
   }
 }
@@ -842,7 +836,8 @@ function drawCat(cx, cy, s, key, o) {
   ctx.rotate(-0.1 * (1 - w));
   const k = lerp(0.92, 1, w);
   ctx.scale(k, k);
-  const r = shape.cheek, x = shape.spread + 2 * (1 - w), h = shape.ear - 5 * (1 - w);
+  // Short, soft ears: each cat keeps a little of her own ear height, but none stand tall.
+  const r = shape.cheek, x = shape.spread + 1 + 2 * (1 - w), h = 27 + (shape.ear - 27) * 0.55 - 4 * (1 - w);
   const fluffy = C.mark === "patch";
   if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
   if (C.sprout) {
