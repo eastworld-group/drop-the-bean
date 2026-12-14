@@ -255,7 +255,7 @@ const statsBlockH = () => 4 * STATS_ROW + 14;
 // The Stickers tab: the twists she has met, the stickers, and her stats. When it all fits it is
 // one page; on a smaller screen the stickers are paged and the stats get the last page.
 function drawAlbumStickers(top, bottom) {
-  const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i)), ts = Math.max(20, Math.min(44, (W - 32) / 7 - 6));
+  const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i)), ts = Math.max(20, Math.min(44, (W - 32) / Math.max(7, met.length) - 6));
   fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
   met.forEach((i, j) => {
     const tx = W / 2 + (j - (met.length - 1) / 2) * (ts + 6);

@@ -260,6 +260,7 @@
     // hat, neck thing and room thing, and most notes and chests.
     fullSave() {
       const f = freshSave(), chapters = Math.ceil(LEVELS.length / CHAPTER_SIZE);
+      f.twists = TWISTS.map((_, i) => i);
       f.setup = true; f.player = "Liza";
       for (let i = 0; i < LEVELS.length; i++) { f.stars[i] = 3; f.perfect[i] = 1; }
       f.coins = 54321;
@@ -536,10 +537,47 @@
       this.step("win card, relaxed mode", () => { S.timer = false; overlay = Object.assign({}, base, { delay: 0, t: 0, rang: true }); this.frames(2); S.timer = true; });
       this.step("win card, daily nap", () => { isDaily = true; overlay = Object.assign({}, base, { delay: 0, t: 0, rang: true, daily: true }); this.frames(2); isDaily = false; });
     },
+    rugLesson() {
+      S.twists = [];
+      startLevel(1100);
+      if (!overlay || overlay.kind !== "twist" || TWISTS[overlay.tw][1] !== "rug") throw new Error("missing rug card");
+      this.frames(2);
+      this.closeStartCard();
+      const [run] = L.guide, b = beds[run.bed], [dr, dc] = run.path[0];
+      const k = rugs.findIndex(Boolean), r = Math.floor(k / cols), c = k % cols;
+      if (rugs[k] !== b.color || floorCats[r][c] || ballCanGo(r, c, b, dr, dc)) throw new Error("rug is not reserved");
+      const color = b.color;
+      b.color = beds.find(other => other !== b).color;
+      const wrong = canStep(b, dr, dc);
+      b.color = color;
+      if (wrong) throw new Error("wrong bed can enter the rug");
+      const search = boardForSearch(undefined, true, STUCK_CAP);
+      if (!makeSearch(search).run(Infinity).path) throw new Error("hint cannot finish the lesson");
+      // A corridor isolates the rule from beds, gates and alternative paths.
+      const corridor = { rows: 1, cols: 4, colors: ["k"], shapes: [[[0, 0]]], axis: [""], lock: [-1],
+        gate: [-1, -1, -1, -1], ow: [-1, -1, -1, -1], pos: [0], cats: "...k", cap: 100 };
+      for (const whole of [false, true]) {
+        const searchLane = color => makeSearch({ ...corridor, whole, rugs: [null, null, color, null] }).run(Infinity);
+        // Push right, then tuck the cat below. A rug blocks the push.
+        const push = rug => makeSearch({ ...corridor, rows: 2, cols: 3, whole, cats: ".y.#k#",
+          gate: Array(6).fill(-1), ow: Array(6).fill(-1), rugs: [null, null, rug, null, null, null] }).run(Infinity);
+        if (!searchLane("k").path || !searchLane("g").none || !push(null).path || !push("k").none)
+          throw new Error("rug search allowed a wrong crossing");
+      }
+      undoStack.push(snapshot());
+      if (!doStep(b, dr, dc) || !bedAtCell(r, c)) throw new Error("guide did not cross the rug");
+      this.frames(2);
+      undo();
+      if (rugs[k] !== b.color || bedAtCell(r, c) || slides !== 0) throw new Error("undo lost the rug");
+    },
     // A level in all its moments: starting, a toast, a bed held, half done, undo, the finger,
     // each powerup being aimed, a hint thinking, stuck, paused, time's up, and the win card.
     gameStates(i, steps) {
       this.step("start", () => { startLevel(i); this.frames(2); this.frames(1, 2); this.closeStartCard(); this.frames(1); });
+      if (rugs.some(Boolean)) this.step("matching rugs with color shapes", () => {
+        const before = S.shapes;
+        S.shapes = true; this.frames(2); S.shapes = before;
+      });
       this.step("a message showing", () => { toast(t("bed_wait")); this.frames(1); });
       this.step("holding a bed", () => {
         const b = beds[0];
@@ -756,8 +794,7 @@
     const LEVELS = JSON.parse(JSON.stringify(g.win.LEVELS || []));
     const N = LEVELS.length, CH = g.ev("CHAPTER_SIZE") || 25;
     const CAST = g.ev("CAST.join('')");
-    const floorMatch = (sources["js/play.js"] || code).match(/"(\.#[^"]*)"\.indexOf\(ch\)/);
-    const floorTiles = floorMatch ? floorMatch[1] : null;
+    const floorTiles = g.ev('".#cy" + ARROWS + RUGS');
 
     /* ----- plan, so the progress bar knows how far it is ----- */
     const picks = pickLevels(LEVELS, CAST, g);
@@ -879,6 +916,8 @@
     };
     const firstWhere = test => LEVELS.findIndex(test);
     add(firstWhere(l => !l.hint && !l.blankets && !l.gates && l.beds.every(b => !b.axis && b.lock === undefined) && /^[.#]*$/.test(l.map.join("").replace(new RegExp("[" + CAST + "]", "g"), ""))), "plain");
+    for (const picture of ["heart", "moon"]) add(firstWhere(l => l.picture === picture), picture + " picture");
+    add(firstWhere(l => /[A-Z]/.test(l.map.join("")) && l.map.join("").includes("y")), "rugs with yarn");
     const tiles = new Set(LEVELS.flatMap(l => l.map.join("").split("")));
     for (const ch of tiles) if (ch !== "." && ch !== "#" && !CAST.includes(ch)) add(firstWhere(l => l.map.join("").includes(ch)), `tile "${ch}"`);
     const axes = new Set(LEVELS.flatMap(l => l.beds.map(b => b.axis).filter(Boolean)));
@@ -919,6 +958,7 @@
 
     const cards = new Set(["win", "lose", "pause"]);          // drawn in the level tests
     const card = (key, name, run) => { cards.add(key); list.push({ name, run }); };
+    card("twist", "Matching rugs card, search and undo", g => g.lib.rugLesson());
     card("settings", "Settings card", g => g.lib.settings());
     card("choose", "Music list card", g => g.lib.choose("music"));
     card("choose", "Meow list card", g => g.lib.choose("meow"));
@@ -958,7 +998,7 @@
         for (const [dr, dc] of b.cells || []) {
           const r = b.r + dr, c = b.c + dc, ch = l.map[r] && l.map[r][c];
           if (ch === undefined) starts.push(`level ${n} bed ${bi} starts off the board`);
-          else if (ch === "#" || CAST.includes(ch)) starts.push(`level ${n} bed ${bi} starts on "${ch}"`);
+          else if (ch === "#" || CAST.includes(ch) || /[A-Z]/.test(ch)) starts.push(`level ${n} bed ${bi} starts on "${ch}"`);
           else if (taken.has(r * 99 + c)) starts.push(`level ${n} bed ${bi} starts on top of another bed`);
           taken.add(r * 99 + c);
         }

@@ -913,6 +913,22 @@ function drawGame() {
     } else {
       rr(x + 1.5, y + 1.5, cell - 3, cell - 3, cell * 0.16);
       ctx.fillStyle = TH.tiles[(r + c) % 2]; ctx.fill();
+      const rug = rugs[r * cols + c];
+      if (rug) drawRug(x + cell / 2, y + cell / 2, cell, skin(rug));
+      // Let the picture stay behind as its cats are tucked in. These
+      // pastel prints are just floor, with no effect on a slide.
+      if (L.picture && CAST.includes(L.map[r][c])) {
+        const heart = L.picture === "heart", star = !heart && c === cols - 1;
+        ctx.fillStyle = heart ? "#FFD5E3" : star ? "#FFE9A5" : "#D7D4FF";
+        ctx.fill();
+        if (!floorCats[r][c]) {
+          ctx.save();
+          ctx.translate(x + cell / 2, y + cell / 2);
+          ctx.fillStyle = heart ? "#ED91AD" : star ? "#E3B342" : "#9B98D9";
+          drawMotif(star ? "star" : L.picture, cell * 0.23);
+          ctx.restore();
+        }
+      }
     }
   }
 
@@ -1017,6 +1033,9 @@ function drawGame() {
     label(think ? t("thinking") : t("pu_" + p.id), x + 27, by + 70, 12, INK, 700);
   });
 
+  if (rugLesson() && !slides && !overlay && gy + bh + 36 < by) {
+    fitLabel(t("rug_hint"), W / 2, by - 32, 15, W - 28, INK, 700);
+  }
   if (hintWordsShown() && !overlay) {                                  // words for the first two teaching levels
     const lines = t(L.hint), hy = by - 52;
     if (Array.isArray(lines)) lines.forEach((line, i) => fitLabel(line, W / 2, hy + i * 22, 15, W - 28, INK, 700));
@@ -1031,6 +1050,7 @@ function drawTwistPic(kind, cx, cy, s) {
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (kind === "creaky") drawPlank(x, y, s);
   else if (kind === "oneway") drawArrowTile(x, y, s, 3, TH, 0, 0, 0);
+  else if (kind === "rug") drawRug(cx, cy, s, skin("p"));
   else if (kind === "yarn") drawYarn(cx, cy - s * 0.04, s, 0.5);
   else if (kind === "blanket") drawBlanket(cx, cy, s * 0.95, 1);
   else if (kind === "gate") { drawCat(cx, cy, s * 0.9, "o", { still: true, noShadow: true, seed: 1 }); drawGate(cx, cy, s, "b"); }

@@ -1054,6 +1054,28 @@ function drawArrowTile(x, y, s, way, TH, flash, r, c) {
   chevron(x + s / 2 + [0, 0, -1, 1][way] * s * 0.06, y + s / 2 + [-1, 1, 0, 0][way] * s * 0.06, s * 0.26 * k, way, flash > 0 ? "#C22B3F" : TH.tray);
 }
 
+// A flat, round mat with a stitched border and short fringe. Its symbol
+// matches Color shapes on the beds, and stays visible in either mode.
+function drawRug(cx, cy, s, key) {
+  const C = CATS[key];
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineCap = "round";
+  ctx.strokeStyle = C.dark; ctx.lineWidth = s * 0.035;
+  for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
+    const x = i * s * 0.095, y = side * s * (0.35 - 0.014 * i * i);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x * 1.12, y + side * s * 0.075); ctx.stroke();
+  }
+  ctx.fillStyle = C.bed;
+  oval(0, 0, s * 0.39, s * 0.36); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = "#FFFAEC"; ctx.lineWidth = s * 0.026;
+  ctx.setLineDash([s * 0.055, s * 0.052]);
+  oval(0, 0, s * 0.32, s * 0.29); ctx.stroke();
+  ctx.fillStyle = contrast(C.bed, "#FFFFFF") > contrast(C.bed, INK) ? "#FFFFFF" : INK;
+  drawShape(key, 0, 0, s * (S.shapes ? 0.185 : 0.155));
+  ctx.restore();
+}
+
 /* ---------- yarn balls ----------
    A round ball of soft rose yarn on the floor: no rim and no corners like a bed, no face like a
    cat, never raised like a wall block. Wound lines cross it, and a little loose strand trails
