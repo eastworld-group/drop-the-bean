@@ -27,11 +27,12 @@ function wakeSound() {
 }
 cv.addEventListener("pointerdown", e => {
   if (press && e.pointerId !== press.id && !e.isPrimary) return;      // a second finger: not now
+  if (typeof strokeAt !== "undefined") strokeAt = null;
   wakeSound();
   if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();   // tapping the game closes the keyboard
   lastInput = time;
   drag = null;
-  press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+  press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
   if (overlay) { if (overlay.kind === "roompick") rowDrag = rowAt(e.clientX, e.clientY, ["pick"]); return; }   // the picker's tiles slide too
   if (screen === "chapters") { chapDrag = { y0: e.clientY, s0: chapScroll, y: e.clientY, t: time }; chapVel = 0; }
   if (screen === "mycat") rowDrag = rowAt(e.clientX, e.clientY, ["cats", "outfits"]);   // a row of cats or outfits can slide sideways
@@ -61,11 +62,13 @@ cv.addEventListener("pointermove", e => {
   }
 });
 function release() {
+  if (typeof strokeAt !== "undefined") strokeAt = null;
   wakeSound();                                        // an iPhone only lets sound start as a finger lifts
   if (drag && beds.includes(drag.bed)) { drag.bed.dropT = time; sfx.drop(); }   // put down: a little squish and a soft thud
   drag = null; rowDrag = null;
   if (chapDrag) { if (!press || !press.moved || time - chapDrag.t > 0.12) chapVel = 0; chapDrag = null; }
-  if (press && !press.moved) {
+  // A card that opened under her finger needs a tap of its own.
+  if (press && !press.moved && press.overlay === overlay) {
     const wasAim = aim;
     let hit = null;
     for (let i = buttons.length - 1; i >= 0 && !hit; i--) {            // the last one drawn is on top
@@ -81,7 +84,13 @@ function release() {
   press = null;
 }
 cv.addEventListener("pointerup", e => { if (ours(e)) release(); });
-cv.addEventListener("pointercancel", e => { if (ours(e)) { drag = null; press = null; chapDrag = null; rowDrag = null; } });
+cv.addEventListener("pointercancel", e => {
+  if (!ours(e)) return;
+  drag = null; press = null; chapDrag = null; rowDrag = null;
+  if (typeof chapVel !== "undefined") chapVel = 0;
+  if (typeof strokeAt !== "undefined") strokeAt = null;
+  if (typeof pet !== "undefined" && pet) pet.rub = 0;
+});
 
 // The cat's name is typed into a real text box, so the phone keyboard works.
 nameInput.addEventListener("input", () => {
@@ -180,19 +189,24 @@ function render() {
 
 let last = performance.now(), frameNo = 0, frameError = false;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now; time += dt; frameNo++;
-  // One bad frame must never freeze the game: note it once and carry on.
-  try { update(dt); } catch (e) { if (!frameError) { frameError = true; console.error(e); } }
-  musicTick();
-  // When nothing is moving and nobody is touching, draw less often to save battery.
-  const busy = drag || aim || thinking || stuckJob || fade > 0 || effects.length || popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || toastMsg ||
-    (overlay && overlay.t < 2) || (screen === "game" && introT < 2) || time - lastInput < 2.5 ||
-    (screen === "room" && roomBusy()) || (screen === "home" && homeBusy()) || (screen === "chapters" && chapVel);
-  if (busy || frameNo % 3 === 0) {
-    try { render(); } catch (e) { resize(); if (!frameError) { frameError = true; console.error(e); } }   // resize() also resets the drawing state
-  }
-  requestAnimationFrame(frame);
+  // One bad frame must never freeze the game. Note it once and carry on.
+  try {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now; time += dt; frameNo++;
+    // Give a save warning its own turn, even if a reminder came up too.
+    if (typeof saveNotice !== "undefined" && saveNotice && !toastMsg) { toast(saveNotice); saveNotice = ""; }
+    update(dt);
+    musicTick();
+    // When nothing is moving and nobody is touching, draw less often to save battery.
+    const busy = drag || aim || thinking || stuckJob || fade > 0 || effects.length || popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || toastMsg ||
+      (overlay && overlay.t < 2) || (screen === "game" && introT < 2) || time - lastInput < 2.5 ||
+      (screen === "room" && roomBusy()) || (screen === "home" && homeBusy()) || (screen === "chapters" && chapVel);
+    if (busy || frameNo % 3 === 0) {
+      try { render(); } catch (e) { resize(); throw e; }   // resize() resets the drawing state
+    }
+  } catch (e) {
+    if (!frameError) { frameError = true; console.error(e); }
+  } finally { requestAnimationFrame(frame); }
 }
 
 /* ---------- start ---------- */

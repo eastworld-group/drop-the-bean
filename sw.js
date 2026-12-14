@@ -19,23 +19,31 @@ const WAIT = 3000;                 // how long the network gets before the saved
 
 // A phone asks for music in pieces ("ranges"). Keep the whole file and hand out the piece asked for.
 async function music(req) {
-  const cache = await caches.open(MUSIC_CACHE);
-  let full = await cache.match(req.url);
+  let cache, full;
+  try {
+    cache = await caches.open(MUSIC_CACHE);
+    full = await cache.match(req.url);
+  } catch (e) { /* the song can still play online */ }
   if (!full) {
-    try {
-      const res = await fetch(req.url);
-      if (!good(res)) return res;
-      await cache.put(req.url, res.clone());
-      full = res;
-    } catch (e) { return new Response("", { status: 503 }); }
+    try { full = await fetch(req.url); } catch (e) { return new Response("", { status: 503 }); }
+    if (!good(full)) return full;
+    if (cache) {
+      try { await cache.put(req.url, full.clone()); } catch (e) { /* no room to keep this song */ }
+    }
   }
-  const range = /bytes=(\d+)-(\d*)/.exec(req.headers.get("range") || "");
-  if (!range) return full;
-  const buf = await full.arrayBuffer();
-  const start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), buf.byteLength - 1) : buf.byteLength - 1;
+  const header = req.headers.get("range");
+  if (header === null) return full;
+  const buf = await full.arrayBuffer(), len = buf.byteLength;
+  const range = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  const invalid = () => new Response(null, { status: 416, headers: { "Content-Range": `bytes */${len}` } });
+  if (!range || (!range[1] && !range[2])) return invalid();
+  // With no start, the phone wants the last few bytes of the song.
+  const start = range[1] ? Number(range[1]) : Math.max(0, len - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), len - 1) : len - 1;
+  if (start >= len || end < start) return invalid();
   return new Response(buf.slice(start, end + 1), { status: 206, headers: {
     "Content-Type": full.headers.get("Content-Type") || "audio/mp4", "Accept-Ranges": "bytes",
-    "Content-Range": `bytes ${start}-${end}/${buf.byteLength}`, "Content-Length": String(end - start + 1) } });
+    "Content-Range": `bytes ${start}-${end}/${len}`, "Content-Length": String(end - start + 1) } });
 }
 
 // Everything else: ask the network, and keep the answer if it is a good one. If the network
@@ -54,7 +62,7 @@ async function fresh(event) {
   try {
     const first = await Promise.race([net, slow]);
     if (first !== "slow") {
-      if (first.status >= 500) { const copy = await saved(); if (copy) return copy; }    // the server is unwell: the saved copy is better
+      if (!first.ok) { const copy = await saved(); if (copy) return copy; }
       return first;
     }
     const copy = await saved();
@@ -66,7 +74,14 @@ async function fresh(event) {
 }
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(async cache => {
+    // Get the whole game fresh before switching over. A missing sound can wait.
+    const core = FILES.filter(path => !path.startsWith("sounds/"));
+    await cache.addAll(core.map(path => new Request(path, { cache: "reload" })));
+    const sounds = FILES.filter(path => path.startsWith("sounds/"));
+    await Promise.all(sounds.map(path => cache.add(path).catch(() => { /* try again when played */ })));
+    return self.skipWaiting();
+  }));
 });
 // A new version clears out the old game files. Music found in an old store is moved into
 // the music store first, so nothing she already downloaded has to be fetched again.

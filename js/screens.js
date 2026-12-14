@@ -307,6 +307,7 @@ function dragRow(x) {
 function pickCat(k) {
   if (!catOpen(k)) { toast(t("cat_locked", CATS[k].name, CAT_STARS[k])); sfx.no(); return; }     // not enough stars yet
   // each cat keeps her own outfit: put away the one this cat wears, dress the new one in hers
+  if (!S.wear || typeof S.wear !== "object") S.wear = {};
   if (S.hat || S.neck) S.wear[S.hero] = [S.hat, S.neck]; else delete S.wear[S.hero];
   tryOn = null;
   S.hero = k; [S.hat, S.neck] = S.wear[k] || ["", ""]; delete S.wear[k]; save();
@@ -485,10 +486,10 @@ function downloadFile(text, name, done) {
     const a = document.createElement("a");
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    done();
   } catch (e) {                                              // last resort: copy the code itself
-    copyCode(); markSaved();
+    return copyCode();
   }
+  done();
 }
 // Load: she picks the saved file; if it holds a good save, a card asks before replacing anything.
 function loadFromFile() { fileInput.value = ""; fileInput.click(); }
@@ -497,14 +498,17 @@ function gotFile(file) {
   const reader = new FileReader();
   reader.onload = () => {
     const got = readCode(String(reader.result || ""));
-    if (!got) { toast(t("bad_file")); sfx.no(); return; }
+    if (!got) { if (LEVELS.length) toast(t("bad_file")); sfx.no(); return; }
     overlay = { kind: "loadsave", t: 0, delay: 0, at: time, got };
   };
   reader.onerror = () => { toast(t("bad_file")); sfx.no(); };
   reader.readAsText(file);
 }
 function useSave(got) {
-  S = got; markSaved();                                      // a save she just loaded is, by definition, saved
+  // Keep her current game until the phone has saved the one she chose.
+  got.saved.at = Date.now(); got.saved.levels = Object.keys(got.stars).length;
+  if (!save(got)) return;
+  S = got;
   nameInput.value = S.names[S.hero] || ""; nameInput.placeholder = CATS[S.hero].name;
   page = -1; restoreArmed = 0; overlay = null;
   go("home");
@@ -525,16 +529,24 @@ function drawLoadCard() {
   if (time - o.at < 0.3) buttons = [];                       // no accidental double tap
 }
 
-function copyCode() {
+async function copyCode() {
   const code = makeCode();
   codeBox.value = code;
-  const done = () => { markSaved(); toast(t("saved_copy")); };
-  const oldWay = () => { codeBox.focus(); codeBox.select(); try { document.execCommand("copy"); } catch (e) { /* she can still long-press to copy */ } codeBox.blur(); done(); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, oldWay); else oldWay();
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(code); copied = true; }
+  } catch (e) { /* try the older way below */ }
+  if (!copied) {
+    codeBox.focus(); codeBox.select();
+    try { copied = document.execCommand("copy"); } catch (e) { /* she can still copy by hand */ }
+    codeBox.blur();
+  }
+  if (!copied) { showCode = true; toast("Press and hold your code to copy it."); return; }
+  markSaved(); toast(t("saved_copy"));
 }
 function restoreFromCode() {
   const got = readCode(restoreBox.value);
-  if (!got) { toast(t("bad_code")); sfx.no(); restoreArmed = 0; return; }
+  if (!got) { if (LEVELS.length) toast(t("bad_code")); sfx.no(); restoreArmed = 0; return; }
   overlay = { kind: "loadsave", t: 0, delay: 0, at: time, got };
 }
 

@@ -316,12 +316,15 @@ function cleanWear(w, s) {
   }
   return out;
 }
+let saveBlocked = false, saveWarned = false, saveNotice = "";
 function loadSave() {
   const base = freshSave();
+  let raw = null;
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw) {
+    raw = localStorage.getItem(SAVE_KEY);
+    if (raw !== null) {
       const got = JSON.parse(raw);
+      if (!got || typeof got !== "object" || Array.isArray(got)) throw new Error("Not a saved game");
       Object.assign(base, got);
       base.pu = Object.assign(freshSave().pu, got.pu || {});
       base.daily = Object.assign(freshSave().daily, got.daily || {});
@@ -329,7 +332,16 @@ function loadSave() {
       base.stats = Object.assign(freshSave().stats, got.stats || {});
       base.saved = Object.assign(freshSave().saved, got.saved || {});
     }
-  } catch (e) { /* private mode or damaged data: start fresh */ }
+    saveBlocked = false;
+  } catch (e) {
+    // Leave her save alone. Open Home so she can go straight to Name and saving.
+    saveBlocked = true;
+    if (raw !== null) {
+      try { localStorage.setItem(SAVE_KEY + ".broken", raw); } catch (err) { /* the original is still there */ }
+    }
+    saveNotice = "Could not open your save. Restore in Name and saving.";
+    return { ...freshSave(), setup: true };
+  }
   base.meow = fixMeow(base.meow);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
@@ -356,7 +368,28 @@ function loadSave() {
   return base;
 }
 let S = loadSave();
-function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* play on without saving */ } }
+function save(restored = null) {
+  // If we couldn't open her save, wait for a confirmed restore or her first new win.
+  if (saveBlocked) {
+    if (!restored && !Object.keys(S.stars).length) return false;
+    // The phone may let us read the original now, even if it couldn't at first.
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw !== null) localStorage.setItem(SAVE_KEY + ".broken", raw);
+    } catch (e) { /* there may only be room for one save */ }
+  }
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(restored || S));
+    saveBlocked = false;
+    return true;
+  } catch (e) {
+    if (!saveWarned) {
+      saveWarned = true;
+      saveNotice = "Could not save on this phone. Save a backup in Name and saving.";
+    }
+    return false;
+  }
+}
 
 /* ---------- backup code ----------
    Everything a player has earned, packed into one line of text that starts with
@@ -427,6 +460,7 @@ function findCode(text) {
 
 // Returns a full save made from the code, or null if the code is damaged or not one of ours.
 function readCode(text) {
+  if (!LEVELS.length) { toast("Levels could not load. Please reopen the game to restore."); return null; }
   const body = findCode(text);
   if (!body) return null;
   let d;
@@ -436,13 +470,15 @@ function readCode(text) {
   const out = freshSave();
   out.setup = true;
   out.player = String(d.p || "").slice(0, 16);
+  // A newer game may have more levels than this phone has yet.
+  const limit = 5000;
   try {
     const stars = unb64(String(d.s || ""));
-    for (let i = 0; i < stars.length * 4 && i < LEVELS.length; i++) { const v = (stars[i >> 2] >> ((i & 3) * 2)) & 3; if (v) out.stars[i] = v; }
+    for (let i = 0; i < stars.length * 4 && i < limit; i++) { const v = (stars[i >> 2] >> ((i & 3) * 2)) & 3; if (v) out.stars[i] = v; }
   } catch (e) { return null; }
   try {                                               // older codes have no "pf": no paw stamps, nothing else lost
     const perfect = unb64(String(d.pf || ""));
-    for (let i = 0; i < perfect.length * 8 && i < LEVELS.length; i++) if (out.stars[i] && (perfect[i >> 3] >> (i & 7)) & 1) out.perfect[i] = 1;
+    for (let i = 0; i < perfect.length * 8 && i < limit; i++) if (out.stars[i] && (perfect[i >> 3] >> (i & 7)) & 1) out.perfect[i] = 1;
   } catch (e) { out.perfect = {}; }
   out.coins = count(d.c, 999999);
   const u = Array.isArray(d.u) ? d.u : [];
