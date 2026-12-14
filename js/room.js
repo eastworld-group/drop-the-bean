@@ -1427,12 +1427,12 @@ function roomStroke(x, y) {
 // A reaching paw in her own colours. Coordinates run from her belly to
 // the contact point, so her paw stays on the rope while her body stretches.
 function petPaw(x, y, tx, ty, size) {
-  const C = CATS[S.hero], white = C.mark === "tux" || C.mark === "tabbytux";
+  const C = CATS[S.hero];
   ctx.beginPath(); ctx.moveTo(x, y);
   ctx.quadraticCurveTo(lerp(x, tx, 0.63), (y + ty) / 2 + size * 0.42, tx, ty);
-  fs(null, C.dark, size); fs(null, C.fur, size * 0.64);
+  fs(null, C.dark, size); fs(null, C.mark === "bean" ? C.light : C.fur, size * 0.64);
   oval(tx, ty, size * 0.51, size * 0.45, Math.atan2(ty - y, tx - x));
-  fs(white ? C.light : C.fur, C.dark, size * 0.17);
+  fs(catSocks(C), C.dark, size * 0.17);
 }
 // Art's seated paws share one transform. During travel give each sock a
 // stance and a swing, countering body lift and pitch on the planted side.
@@ -1507,6 +1507,7 @@ function drawPetCoat(p, m, C) {
   }
   ctx.save(); ctx.scale(-1, 1);
   catBody(C, hip, paint, w, 1 + m.breath, lw, true);
+  if (S.neck === "sweater") catSweater(shape, w, true);
   if (w < 0.5 && !m.perch) catTail(C, hip, paint, w, 0, 1, lw, true);
   ctx.restore();
   if (w < 0.5 && m.perch) shelfTail(p, m, C, lw);
@@ -1523,7 +1524,7 @@ function drawPetCoat(p, m, C) {
   ctx.scale(-1, 1); catHeadPose(ctx, shape, w, -m.tilt);
   if (S.neck) drawNeck(S.neck, 0, 0, 27, false);
   paintHead(ctx, C, shape, paint, lw, true, w,
-    { blink: m.blink, happy: m.smile > 0.8, look: -m.look, mood: m.watch || m.lick ? "content" : "" }, false, m.flick);
+    { mirrored: true, blink: m.blink, happy: m.smile > 0.8, look: -m.look, mood: m.watch || m.lick ? "content" : "" }, false, m.flick);
   if (m.chatter > 0) {
     oval(0, 12 + 3.2 * m.chatter, 3.6, 4 * m.chatter); fs("#88314B", C.face, 1.4);
     oval(0, 12 + 5.1 * m.chatter, 2.5, 1.6 * m.chatter); fs("#FF96A9");

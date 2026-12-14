@@ -40,7 +40,7 @@ function safeArea() {
 /* ---------- the cast ----------
    Bean and Meowsy are the two stars. "mark" picks the fur pattern. */
 const CATS = {
-  k: { name: "Bean",   mark: "tux",      fur: "#2C2C3A", dark: "#0B0B12", light: "#FFFFFF", bed: "#4A4A63", bedIn: "#D4D4E6", face: "#1B1B28", lid: "#F2F2FA", eye: "#FFE35A", tip: "#FFFFFF" },
+  k: { name: "Bean",   mark: "bean",     fur: "#2C2C3A", dark: "#0B0B12", light: "#FFFFFF", bed: "#4A4A63", bedIn: "#D4D4E6", face: "#1B1B28", lid: "#F2F2FA", eye: "#B6CC72" },
   g: { name: "Meowsy", mark: "tabbytux", fur: "#A6ABBB", dark: "#474D61", light: "#FFFFFF", bed: "#7E869F", bedIn: "#ECEEF4", face: "#2E3345", eye: "#8FDD5F", tip: "#FFFFFF", stripe: "#6A7086" },
   o: { name: "Pinto",  mark: "tabby",    fur: "#FFA63D", dark: "#B9590A", light: "#FFE3B8", bed: "#FF8A1F", face: "#4A2A12" },
   b: { name: "Navy",   mark: "belly",    fur: "#5AA9FF", dark: "#1F57B0", light: "#DCEBFF", bed: "#3B8BEF", face: "#16335F" },
@@ -64,10 +64,12 @@ const HATS = [
   { id: "bow", price: 60 }, { id: "cap", price: 90 }, { id: "flower", price: 120 },
   { id: "party", price: 160 }, { id: "beanie", price: 200 }, { id: "crown", price: 250 },
   { id: "tophat", price: 350 }, { id: "wizard", price: 500 },
+  { id: "santa", price: 120, season: "xmas" },
 ];
 // A second thing to wear, at the neck.
 const NECKS = [
   { id: "collar", price: 80 }, { id: "bowtie", price: 150 }, { id: "scarf", price: 240 },
+  { id: "sweater", price: 200, season: "xmas" },
 ];
 const POWERUPS = [
   { id: "hint", price: 30 }, { id: "snooze", price: 25 }, { id: "treat", price: 45 },
@@ -726,8 +728,8 @@ const WORDS = {
     tab_cats: "Cats", tab_hats: "Hats", tab_neck: "Neck", wear_tip: "Tap one to try it on or wear it.", buy_tip: "Tap it again to buy it.", outfits: "Outfits",
     shop_outfits: "Hats and bow ties are in My cat",
     hat_bow: "Bow", hat_cap: "Nightcap", hat_flower: "Flower", hat_party: "Party hat", hat_crown: "Crown",
-    hat_beanie: "Beanie", hat_tophat: "Top hat", hat_wizard: "Wizard hat",
-    neck_collar: "Bell collar", neck_bowtie: "Bow tie", neck_scarf: "Scarf",
+    hat_beanie: "Beanie", hat_tophat: "Top hat", hat_wizard: "Wizard hat", hat_santa: "Santa hat",
+    neck_collar: "Bell collar", neck_bowtie: "Bow tie", neck_scarf: "Scarf", neck_sweater: "Christmas sweater",
     backup: "Name and saving", your_name: "Your name", your_code: "Your backup code", copy: "Copy code",
     copied: "Copied! Send it to yourself to keep it safe.", code_note: "It holds your stars, coins, cats, outfits and room.",
     code_note2: "Copy a fresh one now and then.", have_code: "New phone? Paste your code here", restore: "Restore",

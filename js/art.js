@@ -286,6 +286,40 @@ function drawHat(id, hx, hy, hr) {
   }
   if (id === "bow") {
     catBow(-0.69, -0.87, 1, true);
+  } else if (id === "santa") {
+    // The folded tip falls outside the ear, clear of the eye on every coat.
+    ctx.fillStyle = "#ED3544"; ctx.strokeStyle = "#842039"; ctx.lineWidth = 0.085;
+    ctx.beginPath(); ctx.moveTo(-0.72, -0.89);
+    ctx.bezierCurveTo(-0.55, -1.55, 0.02, -1.85, 0.66, -1.59);
+    ctx.bezierCurveTo(1.17, -1.41, 1.42, -0.85, 1.34, -0.37);
+    ctx.quadraticCurveTo(1.02, -0.93, 0.71, -0.97);
+    ctx.lineTo(0.77, -0.74); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#B71E38";
+    ctx.beginPath(); ctx.moveTo(0.71, -0.95);
+    ctx.quadraticCurveTo(0.66, -1.23, 0.38, -1.39);
+    ctx.quadraticCurveTo(1.02, -1.13, 1.26, -0.57); ctx.fill();
+
+    // Scalloped fleece, with a matching puff at the end.
+    ctx.fillStyle = "#FFFCF1"; ctx.strokeStyle = "#743444";
+    ctx.beginPath(); ctx.moveTo(-0.78, -0.97);
+    ctx.quadraticCurveTo(-0.64, -1.18, -0.41, -1.1);
+    ctx.quadraticCurveTo(-0.22, -1.21, -0.04, -1.12);
+    ctx.quadraticCurveTo(0.22, -1.18, 0.39, -1.04);
+    ctx.quadraticCurveTo(0.6, -1.07, 0.73, -0.89);
+    ctx.bezierCurveTo(1, -0.83, 0.89, -0.42, 0.61, -0.56);
+    ctx.quadraticCurveTo(0.42, -0.51, 0.29, -0.65);
+    ctx.quadraticCurveTo(0.07, -0.59, -0.08, -0.71);
+    ctx.quadraticCurveTo(-0.26, -0.63, -0.46, -0.72);
+    ctx.quadraticCurveTo(-0.64, -0.62, -0.76, -0.7);
+    ctx.bezierCurveTo(-0.99, -0.65, -1.01, -0.94, -0.78, -0.97);
+    ctx.fill(); ctx.stroke();
+    ctx.translate(1.33, -0.36);
+    ctx.beginPath(); ctx.moveTo(0, -0.25);
+    for (let i = 1; i <= 8; i++) {
+      const a = i * Math.PI / 4, b = a - Math.PI / 8;
+      ctx.quadraticCurveTo(0.35 * Math.sin(b), -0.35 * Math.cos(b), 0.25 * Math.sin(a), -0.25 * Math.cos(a));
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
   } else if (id === "cap" || id === "beanie") {
     const knit = id === "beanie";
     ctx.fillStyle = knit ? "#F76258" : "#7693FF"; ctx.strokeStyle = knit ? "#A8313D" : "#3347AC";
@@ -358,6 +392,7 @@ function drawHat(id, hx, hy, hr) {
 
 // The strap sits behind the chin. The knot or bell hangs in front.
 function drawNeck(id, hx, hy, hr, front) {
+  if (id === "sweater") return; // Worn on the body, below the paws and chin.
   ctx.save();
   ctx.translate(hx, hy); ctx.scale(hr, hr);
   ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.lineWidth = 0.085;
@@ -384,6 +419,64 @@ function drawNeck(id, hx, hy, hr, front) {
   ctx.restore();
 }
 
+// In cat units. As she curls up, turn the knit around her exposed shoulder.
+function catSweater(shape, w, detail) {
+  const red = "#E32B41", seam = "#8A2039", wool = "#FFF7E5";
+  ctx.save();
+  ctx.translate(22 * (1 - w), lerp(1, 23 + (10 - shape.lift) * 0.65, w) + 19 * w * (1 - w));
+  ctx.rotate(-1.32 * (1 - w));
+  ctx.scale(lerp(0.72, shape.hip / 25, w), lerp(0.9, Math.min(1, 0.7 + shape.lift * 0.03), w));
+  ctx.strokeStyle = seam; ctx.lineWidth = 2;
+  ctx.fillStyle = red;
+  ctx.beginPath(); ctx.moveTo(-18, -15);
+  ctx.bezierCurveTo(-26, -12, -26, 0, -22, 5);
+  ctx.quadraticCurveTo(0, 16, 22, 5);
+  ctx.bezierCurveTo(26, 0, 26, -12, 18, -15);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  // The neckband dips below the chin, with fine ribbing on larger cats.
+  ctx.beginPath(); ctx.moveTo(-21, -14);
+  ctx.bezierCurveTo(-18, -2.5, 18, -2.5, 21, -14);
+  ctx.lineWidth = 5.3; ctx.stroke();
+  ctx.lineWidth = 3.3; ctx.strokeStyle = wool; ctx.stroke();
+  if (detail) {
+    ctx.lineWidth = 0.95; ctx.strokeStyle = "#E7B9A1";
+    ctx.beginPath();
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 3.3, y = -5.4 - x * x * 0.014;
+      ctx.moveTo(x - x * 0.04, y - 1.1); ctx.lineTo(x + x * 0.04, y + 1.1);
+    }
+    ctx.stroke();
+  }
+  for (let d = -1; d <= 1; d += 2) {
+    ctx.save(); ctx.scale(d, 1);
+    ctx.translate(18.5, 4); ctx.rotate(-0.28);
+    ctx.lineWidth = 1.5; ctx.strokeStyle = seam; ctx.fillStyle = wool;
+    rr(-6, -2.5, 12, 5.5, 2); ctx.fill(); ctx.stroke();
+    if (detail) {
+      ctx.strokeStyle = "#E7B9A1"; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = -3; i <= 3; i += 3) { ctx.moveTo(i, -1); ctx.lineTo(i, 1.5); }
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.save(); ctx.translate(d * 8.3, 0.65);
+    ctx.strokeStyle = wool; ctx.lineWidth = detail ? 1.05 : 1.9;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath(); ctx.moveTo(0, 3.5); ctx.lineTo(0, -3.5);
+      if (detail) {
+        ctx.moveTo(-0.88, -2.9); ctx.lineTo(0, -2); ctx.lineTo(0.88, -2.9);
+        ctx.moveTo(-0.88, 2.9); ctx.lineTo(0, 2); ctx.lineTo(0.88, 2.9);
+      }
+      ctx.stroke(); ctx.rotate(Math.PI / 3);
+    }
+    ctx.restore();
+  }
+  ctx.strokeStyle = wool; ctx.lineWidth = 1.5; ctx.beginPath();
+  for (let i = -3; i <= 3; i++) ctx.lineTo(i * 2.65, (i % 2 ? 7.8 : 5.3) - i * i * 0.08);
+  ctx.stroke(); ctx.restore();
+}
+
 /* ---------- cats ----------
    Work in a 100-unit square, so all ten coats can share the same poses.
    Ear height and spread are measured from the face centre. Cheek and hip
@@ -400,6 +493,10 @@ const CAT_SHAPES = {
   c: { ear: 37, spread: 28, cheek: 33, hip: 25, lift:  8 },
   z: { ear: 42, spread: 24, cheek: 32, hip: 23, lift: 11 },
 };
+
+function catSocks(C) {
+  return C.mark === "bean" || C.mark === "tux" || C.mark === "tabbytux" ? C.light : C.fur;
+}
 
 // Gradients use local coordinates. Make these just once per coat, even when
 // the same cat is drawn at different sizes or facing the other way.
@@ -432,11 +529,21 @@ function catPaint(C) {
   const plume = ctx.createLinearGradient(-7, 4, 8, 30);
   plume.addColorStop(0, C.tail || C.fur);
   plume.addColorStop(0.42, C.tail || C.fur); plume.addColorStop(1, mix(C.tail || C.fur, C.dark, 0.1));
-  const socks = C.mark === "tux" || C.mark === "tabbytux" ? C.light : C.fur;
+  const socks = catSocks(C);
   const paw = ctx.createLinearGradient(0, 30, 0, 41);
   paw.addColorStop(0, mix(socks, "#FFF7EA", 0.15)); paw.addColorStop(0.6, socks);
   paw.addColorStop(1, mix(socks, C.dark, 0.06));
   return { fur, body, bib, iris, blush, tail, muzzle, plume, paw, socks };
+}
+
+function catBodyPath(x, y, shoulder) {
+  ctx.beginPath();
+  ctx.moveTo(0, -y);
+  ctx.bezierCurveTo(shoulder, -y, x, 0, x, y * 0.32);
+  ctx.bezierCurveTo(x, y * 0.93, x * 0.65, y, 0, y);
+  ctx.bezierCurveTo(-x * 0.65, y, -x, y * 0.93, -x, y * 0.32);
+  ctx.bezierCurveTo(-x, 0, -shoulder, -y, 0, -y);
+  ctx.closePath();
 }
 
 function catBody(C, x, paint, w, breathe, lw, detail) {
@@ -445,14 +552,15 @@ function catBody(C, x, paint, w, breathe, lw, detail) {
   ctx.save();
   ctx.translate(6 * (1 - w), lerp(6, 17, w));
   ctx.scale(breathe, breathe);
-  ctx.beginPath();
-  ctx.moveTo(0, -y);
-  ctx.bezierCurveTo(shoulder, -y, x, 0, x, y * 0.32);
-  ctx.bezierCurveTo(x, y * 0.93, x * 0.65, y, 0, y);
-  ctx.bezierCurveTo(-x * 0.65, y, -x, y * 0.93, -x, y * 0.32);
-  ctx.bezierCurveTo(-x, 0, -shoulder, -y, 0, -y);
-  ctx.closePath();
+  catBodyPath(x, y, shoulder);
   ctx.fillStyle = paint.body; ctx.fill();
+  if (C.mark === "bean") {
+    // Her white chest continues down both legs, leaving the outer hips black.
+    ctx.save(); ctx.clip(); ctx.fillStyle = C.light;
+    oval(-10 * (1 - w), 5, x * lerp(0.6, 0.78, w), y * 1.06); ctx.fill();
+    ctx.restore();
+    catBodyPath(x, y, shoulder);
+  }
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
 
   const mk = C.mark;
@@ -469,7 +577,7 @@ function catBody(C, x, paint, w, breathe, lw, detail) {
   } else if (mk === "sparkle") {
     ctx.fillStyle = C.light; twinkle(x * 0.67, 3, 4); twinkle(-x * 0.68, 5, 3);
   }
-  if (mk !== "patch" && mk !== "tabby") {
+  if (mk !== "patch" && mk !== "tabby" && mk !== "bean") {
     const bib = mk === "tux" || mk === "tabbytux";
     ctx.fillStyle = paint.bib;
     oval(-9 * (1 - w), bib ? 1 : 4, x * (bib ? 0.52 : 0.59), y * (bib ? 0.9 : 0.73)); ctx.fill();
@@ -698,8 +806,16 @@ function catMarkings(ctx, C, r, muzzle) {
   }
   ctx.fillStyle = muzzle;
   ctx.beginPath();
-  if (mk === "tux") {
-    // Bean's narrow blaze opens into the two soft sides of her muzzle.
+  if (mk === "bean") {
+    // The cap dips under each eye. A rounded blaze joins the two white cheeks.
+    ctx.moveTo(-r - 1, -0.5);
+    ctx.bezierCurveTo(-22, 0.5, -19, 8, -12, 7);
+    ctx.bezierCurveTo(-4, 6, -7, -16, 0.5, -16);
+    ctx.bezierCurveTo(7, -16, 4, 6, 12, 7);
+    ctx.bezierCurveTo(19, 8, 23, 0.5, r + 1, -0.5);
+    ctx.lineTo(r + 1, 27); ctx.lineTo(-r - 1, 27); ctx.closePath(); ctx.fill();
+    return;
+  } else if (mk === "tux") {
     ctx.moveTo(-9, 8.8);
     ctx.bezierCurveTo(-3.4, 9.6, -3.9, -18, -0.5, -18);
     ctx.bezierCurveTo(3, -18, 3.4, 9.6, 9, 8.8);
@@ -719,6 +835,7 @@ function catMarkings(ctx, C, r, muzzle) {
 }
 
 function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
+  const bean = C.mark === "bean";
   const happy = !sad && o.happy && w > 0.4;
   const blink = clamp01(o.blink || 0);
   const awake = clamp01((w - 0.4) / 0.4);
@@ -753,7 +870,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; ctx.stroke();
       if (C.eye) {
-        oval(-d * 0.25 + look * 1.3, -0.45, 3.65, 5); ctx.fillStyle = C.mark === "tux" ? C.dark : C.face; ctx.fill();
+        oval(-d * 0.25 + look * 1.3, -0.45, 3.65, 5); ctx.fillStyle = bean || C.mark === "tux" ? C.dark : C.face; ctx.fill();
       }
       if (open > 0.6) {
         ctx.fillStyle = "#FFFFFF";
@@ -765,6 +882,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   }
 
   // A quiet contented smile stays closed. Blinking leaves the mouth alone.
+  if (bean) { ctx.save(); ctx.translate(0, 2.5); }
   ctx.lineWidth = lw * 0.63; ctx.strokeStyle = C.face;
   if (sad) {
     ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); ctx.stroke();
@@ -782,6 +900,23 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
     ctx.beginPath(); ctx.moveTo(-6.3, 10.8); ctx.quadraticCurveTo(-4, 14.8, 0, 10.3);
     ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8); ctx.stroke();
   }
+  if (bean) {
+    ctx.restore();
+    // Black nose and a little off-centre ink spot on the upper lip.
+    ctx.fillStyle = C.dark;
+    ctx.beginPath(); ctx.moveTo(0, 8.5);
+    ctx.bezierCurveTo(-1.3, 8.5, -5.3, 4.3, -2, 4.2);
+    ctx.quadraticCurveTo(0, 3.8, 2, 4.2);
+    ctx.bezierCurveTo(5.3, 4.3, 1.3, 8.5, 0, 8.5); ctx.fill();
+    const side = o.mirrored ? -1 : 1;
+    ctx.beginPath(); ctx.moveTo(0, 9.3);
+    ctx.bezierCurveTo(side * 2.3, 6.7, side * 5.6, 9.4, side * 7, 9.1);
+    ctx.bezierCurveTo(side * 7.5, 12.9, side * 1.3, 12.4, 0, 9.3); ctx.fill();
+    if (detail) {
+      ctx.fillStyle = "#737182"; oval(-1.2, 5.3, 0.85, 0.4, -0.2); ctx.fill();
+    }
+    return;
+  }
   ctx.fillStyle = "#EE7589";
   ctx.beginPath(); ctx.moveTo(0, 10.7);
   ctx.bezierCurveTo(-1, 10.7, -4.4, 7, -1.8, 7);
@@ -793,7 +928,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
 }
 
 // Distance from the face centre to the top of the tallest hats, including trim.
-const CAT_HAT_HEIGHT = { party: 53, wizard: 52, tophat: 48, beanie: 45 };
+const CAT_HAT_HEIGHT = { party: 53, wizard: 52, tophat: 48, beanie: 45, santa: 47 };
 
 // Ease from rest to rest, or out and back, over a fixed number of seconds.
 function catEase(t, duration) {
@@ -855,11 +990,13 @@ function drawCat(cx, cy, s, key, o) {
     }
   }
   const hip = lerp(35 + (shape.hip - 25) * 0.45, shape.hip, w);
-  if (!detail && w === 0) {
+  // A sweater needs the tail on a separate layer, even in the smallest curl.
+  if (!detail && w === 0 && o.neck !== "sweater") {
     catNap(C, hip, breathe, lw, tip);
   } else {
     if (w >= 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail);
     catBody(C, hip, paint, w, breathe, lw, detail);
+    if (o.neck === "sweater") catSweater(shape, w, detail);
     if (w < 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail, tip);
     catPaws(C, paint, w, lw, detail);
   }
