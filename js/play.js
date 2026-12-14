@@ -6,16 +6,15 @@
 let screen = "home", fade = 0;
 let L = null, levelIndex = 0, rows = 0, cols = 0;
 let walls = [], floorCats = [], beds = [], leaving = [], effects = [], confetti = [], flying = [], undoStack = [], buttons = [];
-let catsLeft = 0, timeLeft = 0, timerOn = false, overlay = null, drag = null, touched = false, lastTick = 0;
+let catsLeft = 0, timeLeft = 0, timerOn = false, overlay = null, drag = null, touched = false;
 let slides = 0, isDaily = false, guideRuns = [], guideIdx = 0, hinting = false, paused = false, introT = 9;
 let cell = 60, gx = 0, gy = 0, topY = 0;
 let toastMsg = null, press = null;
-let aim = null;                     // "treat", "hint" or "hammer" while she is choosing what to use the powerup on
+let aim = null;                     // "treat" or "hint" while she is choosing what to use the powerup on
 let snoozed = false, usedPowerup = false;   // this level: was a Snooze used, was any powerup used
 let meterStars = 3, meterJump = -9; // the slide meter remembers the last star count, to jump when one is lost
 let creaky = [];                    // per cell: 0 plain floor, 1 a creaky board, 2 a board that broke (a hole)
 let holeT = {};                     // when each hole opened (r * cols + c), so it can open with a little give
-let fixT = {};                      // when each hole was fixed with a Hammer, for a little pop
 let oneway = [];                    // per cell: -1, or the only way a bed on it may slide (0 up, 1 down, 2 left, 3 right)
 let arrowT = {};                    // when each arrow last refused a bed, so it can flash
 let stuck = false;                  // a broken board or an arrow left no bed a way to any of its cats
@@ -23,6 +22,7 @@ let stuckJob = null;                // the search that checks for that, a little
 let thinking = null;                // a hint being worked out, a little each frame (see hintTick)
 let memo = null;                    // the last whole solution found, and how far along it she is
 let combo = 0, lastTuckT = -9;      // cats tucked in one after another, and when the last one was
+let nextTuckT = 0;                 // leave a little space between notes, even in one quick drag
 let chorusDone = false;             // the cat chorus (six cats in a row) has sung this level
 let popups = [];                    // the small "x3" bubbles, floating over the board
 // Yarn balls: "y" in a level's map. Each is { r, c, x, y, rot }: x and y follow r and c
@@ -70,7 +70,6 @@ function closeTwist() {
   if (!o || o.kind !== "twist") return;
   if (!S.twists.includes(o.tw)) { S.twists.push(o.tw); save(); }
   overlay = null;
-  if (o.after) toast(o.after);                       // news that waited for the card (the first Hammers)
 }
 
 /* ---------- starting a level ---------- */
@@ -85,7 +84,7 @@ function makeBed(id, r, c, need) {
 function startLevel(i, asDaily) {
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
-  walls = []; floorCats = []; creaky = []; oneway = []; holeT = {}; fixT = {}; arrowT = {}; catsLeft = 0; balls = []; lastPushT = -9;
+  walls = []; floorCats = []; creaky = []; oneway = []; holeT = {}; arrowT = {}; catsLeft = 0; balls = []; lastPushT = -9;
   for (let r = 0; r < rows; r++) {
     walls[r] = []; floorCats[r] = []; creaky[r] = []; oneway[r] = [];
     for (let c = 0; c < cols; c++) {
@@ -103,7 +102,7 @@ function startLevel(i, asDaily) {
   beds = L.beds.map((b, id) => makeBed(id, b.r, b.c, b.need));
   leaving = []; effects = []; confetti = []; undoStack = [];
   drag = null; touched = false; hinting = false;
-  timeLeft = L.time; timerOn = false; lastTick = 0; introT = 0;
+  timeLeft = L.time; timerOn = false; introT = 0;
   meterStars = 3; meterJump = -9; snoozed = false; usedPowerup = false;
   stuck = false; stuckJob = null; memo = null; combo = 0; lastTuckT = -9;
   chorusDone = false; popups = [];
@@ -113,10 +112,6 @@ function startLevel(i, asDaily) {
   // the first time she meets a twist: a small card that shows it, before she plays
   const tw = TWISTS.findIndex(x => x[0] === L.hint);
   if (tw >= 0 && !S.twists.includes(tw)) overlay = { kind: "twist", tw, t: 1, delay: 0, at: time };
-  if (i >= HAMMER_AT && !S.hammerGot) {                    // she reached level 501: the Hammer shows up, with 2 to start
-    S.hammerGot = true; S.pu.hammer = (S.pu.hammer || 0) + 2; save();
-    if (overlay && overlay.kind === "twist") overlay.after = t("hammer_new"); else toast(t("hammer_new"));   // after the twist card, so it can be read
-  }
 }
 
 /* ---------- the finger demo (teaching levels and hints) ---------- */
@@ -160,7 +155,6 @@ function undo() {
   combo = 0; lastTuckT = -9; popups = [];                              // a step back ends a chain of cats
   stuck = false; stuckJob = null; thinking = null; memo = null;
   if (s.treat) { S.pu.treat++; save(); }                               // undoing a Treat hands the Treat back (its count goes up)
-  if (s.hammer) { S.pu.hammer++; save(); }                             // and undoing a Hammer hands the Hammer back
   leaving = []; drag = null; aim = null;
   if (hinting) { hinting = false; guideRuns = []; }
   sfx.undo();
@@ -287,14 +281,20 @@ function doStep(bed, dr, dc) {
   if (memo && memo.at < memo.path.length && memo.path[memo.at][0] === bed.id && memo.path[memo.at][1] === dr && memo.path[memo.at][2] === dc) memo.at++;
   else memo = null;
   bed.r += dr; bed.c += dc; slides++;
+  timerOn = true;                                         // a touch or a blocked slide leaves the clock waiting
   for (const [k, r, c] of got.balls) { balls[k].r = r; balls[k].c = c; }        // yarn balls roll on ahead of the bed
   if (got.balls.length) { lastPushT = time; sfx.yarn(); }
   if (got.length) {
-    const goingOn = time - lastTuckT < 1.5;
-    combo = goingOn ? combo + 1 : 0;                       // one cat right after another: each note a step higher
+    const first = time - lastTuckT < 1.5 ? combo + 1 : 0;
+    nextTuckT = first ? Math.max(time, nextTuckT) : time;
+    for (let i = 0; i < got.length; i++) {
+      sfx.tuck(first + i, nextTuckT - time);
+      nextTuckT += 0.09;
+    }
+    combo = first + got.length - 1;
     lastTuckT = time;
-    sfx.tuck(combo); bed.squash = 1;
-    comboStep(bed);
+    bed.squash = 1;
+    comboStep(bed);                                       // one bubble for the whole slide
   } else sfx.slide();
   for (const [r, c] of got) tuck(bed, r, c);
   if (bed.need === 0) completeBed(bed);
@@ -421,7 +421,7 @@ function finish(kind, delay) {
   if (first && isGolden(levelIndex)) { coins *= 2; overlay.golden = true; }  // a golden finale: double coins
   if (isDaily && markDaily()) { coins += 40; overlay.daily = true; }        // and her cat brings today's gift (home screen)
   if (first && (levelIndex + 1) % 10 === 0) {                              // a gift every tenth level
-    const open = POWERUPS.filter(p => puOpen(p.id));       // no Hammer as a gift before she has met it
+    const open = POWERUPS.filter(p => puOpen(p.id));
     const pu = open[Math.floor(Math.random() * open.length)].id;
     S.pu[pu]++; overlay.gift = pu;
   }
@@ -828,7 +828,7 @@ function useSnooze() {
   if (!S.timer || !overlay || overlay.kind !== "lose") return;
   needPowerup("snooze", () => {
     S.pu.snooze--; save();
-    timeLeft += 30; lastTick = 0; snoozed = true; usedPowerup = true;
+    timeLeft += 30; snoozed = true; usedPowerup = true;
     overlay = null; timerOn = true;                          // time was up: back into the level
     sfx.magic();
     burst(W / 2, topY + 85, "spark", "#3B8BEF", 14);
@@ -849,35 +849,13 @@ function treatCat(r, c) {
   undoStack.push(Object.assign(snapshot(), { treat: true }));
   thinking = null; memo = null;
   slides += 4;                                             // a Treat skips real moves, so it counts as four slides
-  timerOn = true; touched = true;
+  touched = true;
   cat.hidden = false;
   tuck(bed, r, c);
   sfx.magic(); sfx.meow(0.15, VOICE[skin(cat.color)]);
   if (hinting) { hinting = false; guideRuns = []; }
   if (bed.need === 0) { completeBed(bed); if (breakUncovered(bedCells(bed)) || creaky.some(row => row.includes(2))) checkStuck(); }
   if (catsLeft === 0 && !overlay) finish("win", LEAVE + 0.1);
-}
-
-// Hammer: she taps Hammer, then a hole. The hole becomes a creaky board again.
-const hasHoles = () => creaky.some(row => row.includes(2));
-function useHammer() {
-  if (overlay) return;
-  if (aim === "hammer") { cancelAim(); return; }
-  if (!hasHoles()) { toast(t("no_holes")); sfx.no(); return; }      // nothing to fix, so nothing is used or bought
-  needPowerup("hammer", () => { aim = "hammer"; });
-}
-function fixHole(r, c) {
-  aim = null;
-  if (overlay || S.pu.hammer <= 0 || !creaky[r] || creaky[r][c] !== 2) return;
-  S.pu.hammer--; save(); usedPowerup = true;               // used up only now, when a hole was really fixed
-  undoStack.push(Object.assign(snapshot(), { hammer: true }));
-  creaky[r][c] = 1; fixT[r * cols + c] = time;
-  thinking = null; memo = null;
-  if (hinting) { hinting = false; guideRuns = []; }
-  timerOn = true; touched = true;
-  burst(gx + (c + 0.5) * cell, gy + (r + 0.5) * cell, "spark", "#D9A86C", 12);
-  sfx.place(); sfx.magic();
-  stuck = false; checkStuck();                             // a fixed board may open the way again
 }
 
 /* ---------- dragging a bed ---------- */

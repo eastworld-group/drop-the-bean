@@ -904,7 +904,9 @@ function roomStroke(x, y) {
    the home screen; tapping it opens it. Each Daily nap won is one day of the gift week
    (markDaily in core.js counts it); day 7 is a bigger present. Missing a day takes nothing
    away: the week just carries on from where she is. The gift week card opens from Home. */
-const giftReady = () => dailyDone() && S.gift.last !== todayKey();
+const giftReady = () => S.gift.waiting > 0;
+// Open the oldest first. Even if a new week has begun, her golden day 7 still waits.
+const giftDay = () => 1 + (S.gift.day + 7 - S.gift.waiting % 7) % 7;
 const giftCatKey = () => S.hero;                              // her own cat brings it
 const pickOne = list => list[Math.floor(Math.random() * list.length)];
 // What is in the box. Days 1 to 6: usually coins (20 to 60), sometimes a powerup (22 in 100),
@@ -928,11 +930,11 @@ function rollGift(day) {
 }
 function openGift() {
   if (!giftReady() || overlay) return;
-  const day = Math.max(1, S.gift.day), key = giftCatKey(), got = rollGift(day);   // the week day was counted when she won
+  const day = giftDay(), key = giftCatKey(), got = rollGift(day);
   S.coins += got.coins;
   if (got.pu) S.pu[got.pu]++;
   if (got.item && !S.room.own.includes(got.item)) S.room.own.push(got.item);
-  S.gift = Object.assign({}, S.gift, { last: todayKey() });
+  S.gift = Object.assign({}, S.gift, { last: todayKey(), waiting: S.gift.waiting - 1 });
   S.stats.gifts++;
   save();
   sfx.magic(); if (got.coins) sfx.coin();
