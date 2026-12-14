@@ -794,6 +794,7 @@ function audio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     try { actx = new AC(); } catch (e) { return null; }
+    makeBuses();
     loadMeows();
     loadSfx();
   }
@@ -803,6 +804,35 @@ function audio() {
   return actx;
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && actx && (S.sound || S.music)) audio(); recordedMusic(false); });
+
+/* Two mixing buses. Every sound effect goes through a soft limiter, so a full bed's tuck note,
+   chime, meow and purr can land together without crackling on a phone speaker. All music goes
+   through its own volume, which dips for a moment under a meow or the win tune, then comes back. */
+let sfxBus = null, musicBus = null;
+// Web Audio's compressor adds its own make-up gain. This trim takes it back off, so sounds
+// below the limit play exactly as loud as before (measured with OfflineAudioContext).
+const LIMIT_TRIM = 0.816;
+function makeBuses() {
+  try {
+    const lim = actx.createDynamicsCompressor();
+    lim.threshold.value = -4; lim.knee.value = 3; lim.ratio.value = 20;
+    lim.attack.value = 0.003; lim.release.value = 0.15;
+    const trim = actx.createGain(); trim.gain.value = LIMIT_TRIM;
+    lim.connect(trim); trim.connect(actx.destination);
+    sfxBus = lim;
+    musicBus = actx.createGain(); musicBus.connect(actx.destination);
+  } catch (e) { sfxBus = musicBus = null; }
+}
+const sfxOut = () => sfxBus || actx.destination;
+const musicOut = () => musicBus || actx.destination;
+// Lower the music to "level" (0 to 1) for "hold" seconds, then let it ease back.
+function duckMusic(level, hold) {
+  if (!musicBus || !S.music) return;
+  const g = musicBus.gain, t0 = actx.currentTime;
+  g.cancelScheduledValues(t0);
+  g.setTargetAtTime(level, t0, 0.04);
+  g.setTargetAtTime(1, t0 + hold, 0.3);
+}
 
 function tone(freq, dur, o) {
   o = o || {};
@@ -815,7 +845,7 @@ function tone(freq, dur, o) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(o.vol || 0.15, t0 + (o.attack || 0.012));
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g); g.connect(a.destination);
+  osc.connect(g); g.connect(o.music ? musicOut() : sfxOut());
   osc.start(t0); osc.stop(t0 + dur + 0.03);
 }
 // Each cat has its own voice: higher or lower.
@@ -825,7 +855,9 @@ const VOICE = { k: 1.0, g: 1.18, o: 0.86, b: 0.95, w: 1.3, p: 1.42, m: 1.1, a: 1
 // pushed through a filter that slides from a bright "e" sound to a round "o" sound.
 // Three recordings to choose from in Settings (see CREDITS.md). The first is the owner's own pick: it is the default.
 const MEOW_FILES = ["sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav"];
-const MEOW_GAIN = [0.8, 0.6, 0.45];
+// Levelled by ear-weighted loudness: Mrow sits a touch lower than before (the music now dips
+// under every meow, so it still stands out), and the soft meow is brought up nearer the others.
+const MEOW_GAIN = [0.66, 1.0, 0.5];
 const MEOW_SPREAD = [0.1, 0.4, 0.4];      // how much each cat's voice shifts the pitch (the default stays close to the original)
 const meowBuffers = [];
 function loadMeows() {
@@ -849,8 +881,9 @@ function meow(delay, pitch, o) {
     const spread = MEOW_SPREAD[S.meow] || 0.4;
     src.playbackRate.value = (1 - spread * 0.2 + ((pitch || 1) - 0.86) * spread) * rate;
     g.gain.value = (MEOW_GAIN[S.meow] || 0.6) * vol;
-    src.connect(g); g.connect(a.destination);
+    src.connect(g); g.connect(sfxOut());
     src.start(a.currentTime + (delay || 0));
+    duckMusic(0.55, (delay || 0) + 0.7);
     return;
   }
   const t0 = a.currentTime + (delay || 0), dur = 0.5 + Math.random() * 0.12;
@@ -873,8 +906,8 @@ function meow(delay, pitch, o) {
   g2.gain.setValueAtTime(0.0001, t0);
   g2.gain.exponentialRampToValueAtTime(Math.max(0.001, 0.07 * vol), t0 + 0.07);
   g2.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(mouth); mouth.connect(g); g.connect(a.destination);
-  osc.connect(body); body.connect(g2); g2.connect(a.destination);
+  osc.connect(mouth); mouth.connect(g); g.connect(sfxOut());
+  osc.connect(body); body.connect(g2); g2.connect(sfxOut());
   osc.start(t0); osc.stop(t0 + dur + 0.05);
 }
 
@@ -886,7 +919,7 @@ function meow(delay, pitch, o) {
    first pick would get shrill. */
 const SFX_FILES = {
   pickup: ["sounds/sfx-pickup.wav", 0.28], drop: ["sounds/sfx-drop.wav", 0.28], bump: ["sounds/sfx-bump.wav", 0.35],   // sliding sounds kept soft: she asked for quieter
-  crack: ["sounds/sfx-crack.wav", 0.7], tuck: ["sounds/sfx-tuck.wav", 0.7], tuck2: ["sounds/sfx-tuck-2.wav", 0.7],
+  crack: ["sounds/sfx-crack.wav", 0.5], tuck: ["sounds/sfx-tuck.wav", 0.7], tuck2: ["sounds/sfx-tuck-2.wav", 0.7],
   star: ["sounds/sfx-star.wav", 0.35], win: ["sounds/sfx-win.wav", 0.6], coin: ["sounds/sfx-coin.wav", 0.35],
   tap: ["sounds/sfx-tap.wav", 0.35], purr: ["sounds/sfx-purr.wav", 0.55],
 };
@@ -909,7 +942,7 @@ function playRec(name, o) {
   const src = a.createBufferSource(), g = a.createGain();
   src.buffer = buf; src.playbackRate.value = o.rate || 1;
   g.gain.value = SFX_FILES[name][1] * (o.vol === undefined ? 1 : o.vol);
-  src.connect(g); g.connect(a.destination);
+  src.connect(g); g.connect(sfxOut());
   src.start(a.currentTime + (o.delay || 0));
   return true;
 }
@@ -930,11 +963,11 @@ const sfx = {
   purr:   () => playRec("purr") || sfx.purrTone(),
   purrTone: () => { for (let i = 0; i < 12; i++) tone(52 + (i % 2) * 6, 0.05, { type: "sawtooth", vol: 0.045, delay: 0.15 + i * 0.045 }); },
   meow:   (d, pitch) => meow(d, pitch),
-  win:    () => playRec("win") || sfx.winTone(),
+  win:    () => { duckMusic(0.35, 2.4); playRec("win") || sfx.winTone(); },
   winTone: () => { [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.26, { vol: 0.14, delay: 0.1 + i * 0.11, type: "triangle" }); tone(f * 1.5, 0.2, { vol: 0.04, delay: 0.1 + i * 0.11 }); }); },
-  lose:   () => [392, 330, 262].forEach((f, i) => tone(f, 0.3, { vol: 0.13, delay: i * 0.16, type: "triangle" })),
+  lose:   () => { duckMusic(0.5, 1); [523, 392].forEach((f, i) => tone(f, 0.42, { vol: 0.08, delay: i * 0.2, attack: 0.03 })); },
   bump:   () => { if (time - lastBump > 0.25) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
-  tap:    () => playRec("tap", { vol: 0.7 }) || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
+  tap:    () => playRec("tap") || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
   undo:   () => tone(500, 0.1, { to: 300, vol: 0.1, type: "triangle" }),
   unlock: () => { tone(659, 0.14, { vol: 0.04, type: "triangle", delay: 0.2 }); tone(988, 0.2, { vol: 0.035, type: "triangle", delay: 0.28 }); },
   coin:   () => playRec("coin") || sfx.coinTone(),
@@ -1015,7 +1048,7 @@ function recordedMusic(fromTouch) {
     try {
       const gain = actx.createGain();
       gain.gain.value = trackVol(want);
-      gain.connect(actx.destination);
+      gain.connect(musicOut());
       actx.createMediaElementSource(el).connect(gain);
     } catch (e) { el.volume = trackVol(want); }           // direct playback without Web Audio
     // The file could not be fetched (first play with no internet): throw this player away so a
