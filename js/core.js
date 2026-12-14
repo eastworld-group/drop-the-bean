@@ -287,7 +287,7 @@ function freshSave() {
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
-    notes: [], chests: [], gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
+    notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
     // roll: perfect levels in a row now (3 stars, no powerups). rollBest: the most ever in a row.
@@ -313,6 +313,74 @@ function cleanWear(w, s) {
     if (hat || neck) out[k] = [hat, neck];
   }
   return out;
+}
+// Chapter pictures keep the name and outfit she finished with, even after a change.
+function cleanMem(mem) {
+  const out = {};
+  if (!mem || typeof mem !== "object" || Array.isArray(mem)) return out;
+  for (let n = 0; n < MAX_CHAPTERS; n++) {
+    const pic = mem[n];
+    if (!Array.isArray(pic) || pic.length !== 4) continue;
+    const [cat, name, hat, neck] = pic;
+    if (!HEROES.includes(cat) || typeof name !== "string" || !name.trim()) continue;
+    out[n] = [cat, name.trim().slice(0, 12), HATS.some(h => h.id === hat) ? hat : "", NECKS.some(q => q.id === neck) ? neck : ""];
+  }
+  return out;
+}
+
+// A spot belongs to this phone only. Check the board and each undo against the
+// level before offering Continue. A bad spot should never cost her the whole save.
+const SPOT_UNDO = 60;
+function cleanSpot(p) {
+  if (!p || !Number.isInteger(p.level) || !LEVELS[p.level] || typeof p.daily !== "boolean" ||
+      !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
+      typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
+  const l = LEVELS[p.level], yarn = l.map.join("").split("y").length - 1;
+  const grid = a => Array.isArray(a) && a.length === l.rows && a.every(row => Array.isArray(row) && row.length === l.cols);
+  const inside = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < l.rows && c >= 0 && c < l.cols;
+  function valid(s) {
+    if (!s || !Number.isSafeInteger(s.slides) || s.slides < 0 || !grid(s.cats) || !grid(s.boards) ||
+        !Array.isArray(s.beds) || !s.beds.length || s.beds.length > l.beds.length ||
+        !Array.isArray(s.balls) || s.balls.length !== yarn) return false;
+    const left = {}, taken = new Set();
+    let count = 0;
+    for (let r = 0; r < l.rows; r++) for (let c = 0; c < l.cols; c++) {
+      const ch = l.map[r][c], cat = s.cats[r][c], board = s.boards[r][c];
+      if (ch === "c" ? board !== 1 && board !== 2 : board !== 0) return false;
+      if (cat === null) continue;
+      if (!cat || !CAST.includes(ch) || cat.color !== ch || !Number.isFinite(cat.seed) ||
+          typeof cat.hidden !== "boolean" || cat.peek !== 1 || !(cat.gate === null || CAST.includes(cat.gate))) return false;
+      left[ch] = (left[ch] || 0) + 1;
+      count++;
+    }
+    function occupy(r, c) {
+      if (!inside(r, c)) return false;
+      const k = r * l.cols + c;
+      if (taken.has(k) || l.map[r][c] === "#" || s.cats[r][c] || s.boards[r][c] === 2) return false;
+      taken.add(k);
+      return true;
+    }
+    for (const b of s.beds) {
+      if (!b || !Number.isInteger(b.id) || !l.beds[b.id] || !inside(b.r, b.c)) return false;
+      const src = l.beds[b.id];
+      if (!left[src.color] || b.need !== left[src.color] || b.need > src.need) return false;
+      delete left[src.color];
+      for (const [dr, dc] of src.cells) if (!occupy(b.r + dr, b.c + dc)) return false;
+    }
+    return count === s.catsLeft && !Object.keys(left).length && s.balls.every(a =>
+      Array.isArray(a) && a.length === 2 && occupy(a[0], a[1]) && !"c^v<>".includes(l.map[a[0]][a[1]]));
+  }
+  if (!valid(p.board)) return null;
+  p.undo = p.undo.slice(-SPOT_UNDO);
+  if (!p.undo.every(valid)) p.undo = [];
+  // A paid finger demo can still be showing when she puts the phone down.
+  const point = a => Array.isArray(a) && a.length === 2 && inside(a[0], a[1]);
+  if (!Array.isArray(p.hint) || !p.hint.length || p.hint.length > 256 || !p.hint.every(g =>
+    g && Number.isInteger(g.bed) && l.beds[g.bed] && point(g.start) && point(g.end) &&
+    Array.isArray(g.path) && g.path.length && g.path.length <= 256 && g.path.every(d =>
+      Array.isArray(d) && d.length === 2 && d.every(Number.isInteger) && Math.abs(d[0]) + Math.abs(d[1]) === 1))) p.hint = null;
+  if (!Number.isSafeInteger(p.guideIdx) || p.guideIdx < 0) p.guideIdx = 0;
+  return p;
 }
 let saveBlocked = false, saveWarned = false, saveNotice = "";
 // Give back what each Hammer cost. Keep the message with the save she is looking at,
@@ -357,6 +425,8 @@ function loadSave() {
   }
   base.meow = fixMeow(base.meow);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
+  base.mem = cleanMem(base.mem);
+  base.spot = cleanSpot(base.spot);
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
   base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
   base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
@@ -449,6 +519,7 @@ function makeCode() {
   data.rg = spotNums(GARDEN_SPOTS);
   data.nr = packBits(S.notes);                                       // love notes read, one bit per chapter
   data.cs = packBits(S.chests);                                      // chapter chests opened
+  if (S.mem && Object.keys(S.mem).length) data.mem = cleanMem(S.mem);
   data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
   if (S.gift.waiting) data.gf.push(S.gift.waiting);
   data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts];
@@ -533,6 +604,7 @@ function readCode(text) {
   // Older codes have none of these: no notes read, no chests opened, a fresh gift week, zero counts.
   out.notes = unpackBits(d.nr, MAX_CHAPTERS);
   out.chests = unpackBits(d.cs, MAX_CHAPTERS);
+  out.mem = cleanMem(d.mem);
   const gf = Array.isArray(d.gf) ? d.gf : [];
   out.gift = { last: /^\d{4}-\d\d-\d\d$/.test(String(gf[0] || "")) ? String(gf[0]) : "", day: count(gf[1], 7), weeks: count(gf[2], 99999) };
   out.gift.waiting = count(gf[3], 99999);
@@ -607,7 +679,7 @@ function markDaily() {
 /* ---------- words ---------- */
 const WORDS = {
   en: {
-    play: "Play level {0}", daily: "Daily nap", daily_done: "Daily nap done", streak: "Streak: {0}",
+    play: "Play level {0}", continue_level: "Continue level {0}", daily: "Daily nap", daily_done: "Daily nap done", streak: "Streak: {0}",
     mycat: "My cat", shop: "Shop", settings: "Settings", level: "Level {0}",
     left: "{0} left", slides: "{0} slides", slides_of: "{0} / {1} slides",
     win: "All tucked in!", lose: "Time's up!", paused: "Paused",

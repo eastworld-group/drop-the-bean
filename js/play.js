@@ -12,6 +12,7 @@ let cell = 60, gx = 0, gy = 0, topY = 0;
 let toastMsg = null, press = null;
 let aim = null;                     // "treat" or "hint" while she is choosing what to use the powerup on
 let snoozed = false, usedPowerup = false;   // this level: was a Snooze used, was any powerup used
+let finished = false;                        // a result card ends the attempt unless she uses a Snooze
 let meterStars = 3, meterJump = -9; // the slide meter remembers the last star count, to jump when one is lost
 let creaky = [];                    // per cell: 0 plain floor, 1 a creaky board, 2 a board that broke (a hole)
 let holeT = {};                     // when each hole opened (r * cols + c), so it can open with a little give
@@ -31,7 +32,8 @@ let balls = [], lastPushT = -9;
 
 function go(where) {
   if (where === "home" && screen !== "home" && typeof maybeRemindSave === "function") setTimeout(maybeRemindSave, 600);
-  save();                                             // keeps the time played and anything else that changed
+  if (where === "home") saveProgress();
+  else save();                                        // keeps the time played and anything else that changed
   screen = where;
   fade = S.calm ? 0 : 1;
   overlay = null; paused = false; aim = null; thinking = null;
@@ -81,7 +83,9 @@ function makeBed(id, r, c, need) {
     r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0 };
 }
 
-function startLevel(i, asDaily) {
+function startLevel(i, asDaily, resume = false) {
+  if (!resume) delete S.spot;
+  finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
   walls = []; floorCats = []; creaky = []; oneway = []; holeT = {}; arrowT = {}; catsLeft = 0; balls = []; lastPushT = -9;
@@ -145,20 +149,47 @@ function snapshot() {
     catsLeft, slides,
   };
 }
-function undo() {
-  if (!undoStack.length || overlay) return;
-  const s = undoStack.pop();
+// A full bed is gone. The remaining bed ids and the cats' gate colors tell
+// isLocked and gateShut which locks and gates are still closed.
+function restoreBoard(s) {
   beds = s.beds.map(b => makeBed(b.id, b.r, b.c, b.need));
   floorCats = s.cats; catsLeft = s.catsLeft; slides = s.slides;        // a Treat's 4 extra slides go back with it
-  if (s.boards) creaky = s.boards;
-  if (s.balls) balls = s.balls.map(([r, c]) => newBall(r, c));
+  creaky = s.boards;
+  balls = s.balls.map(([r, c]) => newBall(r, c));
+}
+function undo() {
+  if (!undoStack.length || overlay) return;
+  restoreBoard(undoStack.pop());
   combo = 0; lastTuckT = -9; popups = [];                              // a step back ends a chain of cats
   stuck = false; stuckJob = null; thinking = null; memo = null;
-  if (s.treat) { S.pu.treat++; save(); }                               // undoing a Treat hands the Treat back (its count goes up)
   leaving = []; drag = null; aim = null;
   if (hinting) { hinting = false; guideRuns = []; }
   sfx.undo();
   if (tricky()) checkStuck();                                          // a step back can still be a trap from an earlier move
+}
+
+/* ---------- Save My Spot ---------- */
+// Save the board with each powerup spent, too. The spot never owns the inventory.
+// S.timer keeps the clock setting. Only a successful slide starts it again.
+function saveProgress() {
+  if (screen === "game" && !finished && catsLeft) {
+    S.spot = { level: levelIndex, daily: isDaily, board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
+      timeLeft, snoozed, usedPowerup, guideIdx, hint: hinting ? guideRuns : null };
+  }
+  save();
+}
+function resumeSpot() {
+  const p = S.spot;
+  if (!p) return;
+  startLevel(p.level, p.daily, true);           // static map, rails, teaching guide and fresh animation state
+  delete S.spot;                               // the live board now owns these arrays, the phone keeps its saved copy
+  restoreBoard(p.board);
+  undoStack = p.undo;
+  timeLeft = p.timeLeft; snoozed = p.snoozed; usedPowerup = p.usedPowerup;
+  if (p.hint) { guideRuns = p.hint; hinting = true; }
+  guideIdx = p.guideIdx;
+  touched = slides > 0; introT = 9; meterStars = starsNow();
+  if (tricky()) checkStuck();
 }
 
 /* ---------- rules ---------- */
@@ -393,19 +424,26 @@ function starsNow() {
 }
 
 function finish(kind, delay) {
+  if (finished) return;
+  finished = true;
+  delete S.spot;                               // clear it in the same save as the reward
   timerOn = false; drag = null; aim = null;
   const stars = starsNow();
   overlay = { kind, stars, delay, t: 0, left: timeLeft, rang: false, coins: 0, gift: null, unlocked: null, daily: false, perfect: false,
     party: false, golden: false, note: -1, room: 0 };
-  if (kind === "lose" && S.timer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; save(); }   // offered once: play without the clock
-  if (kind !== "win") return;
+  if (kind === "lose" && S.timer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; }   // offered once: play without the clock
+  if (kind !== "win") { save(); return; }
   const first = !S.stars[levelIndex], before = totalStars();
   const chapterEnd = (levelIndex + 1) % CHAPTER_SIZE === 0;
   // Confetti only when a chapter is finished for the first time (season finales are chapter ends too).
   // Every other win gets a few soft sparkles.
   overlay.party = first && chapterEnd;
   // the first time she finishes a chapter, a love note waits for her (shown as she leaves the card)
-  if (first && chapterEnd && pageOf(levelIndex) < MAX_CHAPTERS && !S.notes.includes(pageOf(levelIndex))) overlay.note = pageOf(levelIndex);
+  if (first && chapterEnd && pageOf(levelIndex) < MAX_CHAPTERS) {
+    const n = pageOf(levelIndex);
+    if (!S.notes.includes(n)) overlay.note = n;
+    if (!S.mem[n]) S.mem[n] = [S.hero, catName(S.hero), S.hat, S.neck];
+  }
   const chestBefore = chestReady(pageOf(levelIndex));
   S.stats.cats += L.map.join("").replace(/[.#c^v<>y]/g, "").length;      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
@@ -763,8 +801,9 @@ function hintDone(path, wait) {
   thinking = null;
   if (!path || !path.length) { toast(t(safe ? "hint_lost" : "no_hint")); sfx.no(); return; }   // nothing to show: the hint is not used up
   if (S.pu.hint <= 0) return;
-  S.pu.hint--; save(); usedPowerup = true;
+  S.pu.hint--; usedPowerup = true;
   setGuide(runsOf(path)); hinting = true;
+  saveProgress();
   if (wait) toast(t("bed_wait"));
   sfx.magic();
 }
@@ -827,9 +866,10 @@ function hintBed(bed) {
 function useSnooze() {
   if (!S.timer || !overlay || overlay.kind !== "lose") return;
   needPowerup("snooze", () => {
-    S.pu.snooze--; save();
+    S.pu.snooze--;
     timeLeft += 30; snoozed = true; usedPowerup = true;
-    overlay = null; timerOn = true;                          // time was up: back into the level
+    finished = false; overlay = null; timerOn = true;        // time was up: back into the level
+    saveProgress();
     sfx.magic();
     burst(W / 2, topY + 85, "spark", "#3B8BEF", 14);
   });
@@ -845,8 +885,8 @@ function treatCat(r, c) {
   const cat = floorCats[r] && floorCats[r][c];
   const bed = cat && beds.find(b => b.color === cat.color);
   if (overlay || !bed || S.pu.treat <= 0) return;
-  S.pu.treat--; save(); usedPowerup = true;                // used up only now, when a cat was really chosen
-  undoStack.push(Object.assign(snapshot(), { treat: true }));
+  S.pu.treat--; usedPowerup = true;                        // used up only now, when a cat was really chosen
+  undoStack.push(snapshot());                              // undo restores the board, never the spent powerup
   thinking = null; memo = null;
   slides += 4;                                             // a Treat skips real moves, so it counts as four slides
   touched = true;
@@ -856,6 +896,7 @@ function treatCat(r, c) {
   if (hinting) { hinting = false; guideRuns = []; }
   if (bed.need === 0) { completeBed(bed); if (breakUncovered(bedCells(bed)) || creaky.some(row => row.includes(2))) checkStuck(); }
   if (catsLeft === 0 && !overlay) finish("win", LEAVE + 0.1);
+  else saveProgress();
 }
 
 /* ---------- dragging a bed ---------- */

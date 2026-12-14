@@ -194,7 +194,8 @@ function drawHome() {
   rr(W / 2 - bw / 2, lineY + 24, Math.max(6, bw * done / CHAPTER_SIZE), 6, 3); ctx.fillStyle = "#5C9E6E"; ctx.fill();
   buttons.push({ x: W / 2 - bw / 2 - 20, y: lineY - 6, w: bw + 40, h: 44, onTap: () => goTab("levels") });
   // the one big button
-  pillButton(W / 2 - 130, playY, 260, playH, t("play", next + 1), () => startLevel(next), true, { text: 0.36 });
+  const play = S.spot ? t("continue_level", S.spot.level + 1) : t("play", next + 1);
+  pillButton(W / 2 - 130, playY, 260, playH, play, S.spot ? resumeSpot : () => startLevel(next), true, { text: 0.36 });
 }
 
 /* ---------- the Levels tab: the chapter banner and its 25 beds ---------- */

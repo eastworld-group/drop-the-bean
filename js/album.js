@@ -9,7 +9,7 @@ Object.assign(WORDS.en, {
   open_chest: "Open me", chest_coins: "+{0} coins", chest_extra: "Every outfit is yours, so: extra coins!",
   st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "Perfect levels", st_chapters: "Chapters done",
   st_streak: "Best daily streak", st_gifts: "Gifts opened", st_time: "Time played", stats_title: "My stats",
-  time_hm: "{0} h {1} min", time_m: "{0} min",
+  time_hm: "{0} h {1} min", time_m: "{0} min", finished_with: "Finished with {0}",
 });
 
 /* ---------- wrapping words into lines ---------- */
@@ -184,7 +184,8 @@ function drawChapterCard(n, x, y, w, h, done) {
   for (const [u, v, k] of [[0.16, 0.22, 0.09], [0.84, 0.3, 0.07], [0.68, 0.12, 0.05]]) { ctx.save(); ctx.translate(x + w * u, y + h * v); drawMotif(lk.motif, m * k); ctx.restore(); }
   oval(x + w / 2, y + h * 0.8, m * 0.4, h * 0.13); ctx.fillStyle = lk.trayDark; ctx.fill();         // a cushion in the chapter's colors
   oval(x + w / 2, y + h * 0.77, m * 0.36, h * 0.11); ctx.fillStyle = lk.tray; ctx.fill();
-  drawCat(x + w / 2, y + h * 0.6, m * 0.6, S.hero, { wake: 0, still: true, noShadow: true, seed: n, hat: S.hat, neck: S.neck });
+  const [cat, , hat, neck] = S.mem[n] || [S.hero, "", S.hat, S.neck];
+  drawCat(x + w / 2, y + h * 0.6, m * 0.6, cat, { wake: 0, still: true, noShadow: true, seed: n, hat, neck });
   ctx.restore();
   rr(x, y, w, h, 14); ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 3; ctx.stroke();
   if (!S.notes.includes(n)) { ctx.fillStyle = "#FF5C8A"; drawHeart(x + w - 13, y + 15, 16); }     // a note not read yet
@@ -217,7 +218,8 @@ function drawAlbumChapters(top, bottom) {
   let open = 0; for (let n = 0; n < count; n++) if (chapterDone(n)) open++;
   fitLabel(open ? t("notes_count", open, count) : t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
   const gap = 10, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
-  const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.round(cw * 0.46), chh = ph + 38;
+  const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.round(cw * 0.46);
+  const chh = ph + 38 + (Object.keys(S.mem).length ? 16 : 0);
   albumGrid(count, colsN, cw, chh, gap, top + 22, bottom, (n, x, y) => {
     const done = chapterDone(n);
     drawChapterCard(n, x, y, cw, ph, done);
@@ -225,6 +227,7 @@ function drawAlbumChapters(top, bottom) {
     if (done) {
       const lines = wrapLines(noteText(n), cw - 6, 13, 700);
       fitLabel(lines.length > 1 ? lines[0].replace(/[.,!?;:]+$/, "") + "..." : lines[0],x + cw / 2, y + ph + 28, 13, cw - 4, INK, 700);
+      if (S.mem[n]) fitLabel(t("finished_with", S.mem[n][1]), x + cw / 2, y + ph + 44, 12, cw - 4, INK, 700);
     }
     buttons.push({ x, y, w: cw, h: chh, onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", n + 1)); sfx.no(); } } });
   });

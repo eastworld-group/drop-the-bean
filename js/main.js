@@ -224,7 +224,15 @@ layout();
 const refund = refundMessage();
 if (refund) toast(refund);
 requestAnimationFrame(frame);
-document.addEventListener("visibilitychange", () => { if (document.hidden) save(); });   // keeps the time played
+function saveOnHide() {
+  if (screen === "game") {
+    timerOn = false;
+    drag = null; press = null; thinking = null;
+  }
+  saveProgress();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); });
+window.addEventListener("pagehide", saveOnHide);
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
 
 // Ask the phone to keep this game's saved data even when space runs low.
