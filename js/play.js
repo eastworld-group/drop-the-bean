@@ -43,7 +43,8 @@ function layout() {
   const s = safeArea();
   topY = s.t + 8;
   if (screen !== "game" || !L) return;
-  const top = topY + 120, bottom = 104 + (hintWordsShown() ? 56 : 0) + s.b;
+  // Leave room for the bottom lip of the board and the little counts on the powerups.
+  const top = topY + 124, bottom = 120 + (hintWordsShown() ? 56 : 0) + s.b;
   const availW = W - 44, availH = H - top - bottom;
   cell = Math.max(24, Math.floor(Math.min(availW / cols, availH / rows, 86)));   // never collapses on a very short screen
   gx = Math.round((W - cols * cell) / 2);

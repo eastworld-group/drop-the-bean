@@ -136,23 +136,20 @@ function roundButton(x, y, size, icon, onTap, o) {
 
 // One button system: "primary" is orange and filled (the main thing to do), the rest are cream
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
-function pillButton(x, y, w, h, label, onTap, primary, o) {
+function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || {};
   const down = !o.dim && !o.quiet && pressedIn(x, y, w, h) ? 4 : 0;
-  ctx.globalAlpha = o.dim ? 0.5 : 1;
+  ctx.save();
+  if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
   if (!o.quiet) {
-    if (!down) { rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#D4620A" : "#E2C9A2"; ctx.fill(); }
-    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? "#FF8A1F" : (o.fill || "#FFF8EC"); ctx.fill();
-    if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.fill(); }
+    if (!down) { rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#B94D08" : "#E2C9A2"; ctx.fill(); }
+    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? "#E5660A" : (o.fill || "#FFF8EC"); ctx.fill();
+    if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill(); }
     else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
   }
-  ctx.fillStyle = primary ? "#FFFFFF" : o.quiet ? SOFT : INK;
-  let size = Math.round(h * (o.text || 0.38));
-  ctx.font = `800 ${size}px ${FONT}`;
-  while (size > 10 && ctx.measureText(label).width > w - 20) { size--; ctx.font = `800 ${size}px ${FONT}`; }   // long words shrink to fit
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(label, x + w / 2, y + h / 2 + 1 + down);
-  ctx.globalAlpha = 1;
+  label(text, x + w / 2, y + h / 2 + 1 + down, Math.round(h * (o.text || 0.38)),
+    primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20);
+  ctx.restore();
   if (!o.dim) buttons.push({ x, y, w, h: h + 5, onTap });
 }
 
@@ -166,10 +163,18 @@ function card(x, y, w, h) {
   rr(x, y, w, h, 28); ctx.fillStyle = "#FFFFFF"; ctx.fill();
 }
 
-function label(text, x, y, size, color, weight, align) {
+function label(text, x, y, size, color, weight, align, maxW) {
+  ctx.save();
+  size = Math.max(12, size);
   ctx.fillStyle = color || INK; ctx.font = `${weight || 800} ${size}px ${FONT}`;
+  while (maxW && size > 12 && ctx.measureText(text).width > maxW) {
+    size = Math.max(12, size - 1);
+    ctx.font = `${weight || 800} ${size}px ${FONT}`;
+  }
   ctx.textAlign = align || "center"; ctx.textBaseline = "middle";
-  ctx.fillText(text, x, y);
+  if (maxW) ctx.fillText(text, x, y, maxW);
+  else ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 function logo(text, x, y, size) {
@@ -585,7 +590,7 @@ function drawBlanket(cx, cy, s, seed) {
   ctx.restore();
   shape(); ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = Math.max(1.6, s * 0.042); ctx.lineJoin = "round"; ctx.stroke();
   ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = s * 0.05;
-  ctx.font = `900 ${Math.round(s * 0.32)}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `900 ${Math.max(12, Math.round(s * 0.32))}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.strokeText("?", s * 0.02, s * 0.02); ctx.fillText("?", s * 0.02, s * 0.02);
   ctx.restore();
 }
@@ -602,11 +607,12 @@ function drawGate(cx, cy, s, key) {
     ctx.lineWidth = lwFrame;
     rr(x, y, wd, wd, s * 0.2); ctx.stroke();
   }
-  const r = Math.max(8, s * 0.15);
-  ctx.fillStyle = C.dark; oval(cx, y + 1.5, r + 2, r + 2); ctx.fill();
-  ctx.fillStyle = C.bed; oval(cx, y, r, r); ctx.fill();
+  // Keep the gate's badge in its own square, clear of the bed just above it.
+  const r = s * 0.15, by = y + r;
+  ctx.fillStyle = C.dark; oval(cx, by, r + s * 0.035, r + s * 0.035); ctx.fill();
+  ctx.fillStyle = C.bed; oval(cx, by, r, r); ctx.fill();
   ctx.fillStyle = key === "w" ? INK : "#FFFFFF";
-  if (S.shapes) drawShape(key, cx, y, r * 0.55); else paw(cx, y, r * 0.75);
+  if (S.shapes) drawShape(key, cx, by, r * 0.55); else paw(cx, by, r * 0.75);
 }
 
 /* ---------- creaky boards ----------
@@ -695,6 +701,16 @@ function drawYarn(cx, cy, s, rot) {
 }
 
 /* ---------- beds ---------- */
+// Mix the colors once. Even Butter's white cushion gets a clear little paw.
+const bedding = {};
+for (const [key, C] of Object.entries(CATS)) {
+  const inside = C.bedIn || C.light;
+  bedding[key] = {
+    inside, shine: mix(C.bed, "#FFFFFF", 0.46), seam: mix(C.bed, C.dark, 0.55),
+    shade: mix(inside, C.dark, 0.21), print: mix(mix(inside, C.bed, 0.25), INK, 0.42),
+  };
+}
+
 function bedPath(ox, oy, cells, inset, radius) {
   const s = cell, has = (r, c) => cells.some(([a, b]) => a === r && b === c);
   ctx.beginPath();
@@ -741,15 +757,22 @@ function drawBed(bed, lifted, intro) {
     const [cx, cy] = bedCenter(bed, ox, oy);
     ctx.translate(cx, cy); ctx.scale(grow * sx, grow * sy); ctx.translate(-cx, -cy);
   }
-  const alpha = 1 - fade;
-  ctx.globalAlpha = alpha;
-  const pad = s * 0.05, rim = Math.max(2.5, s * 0.06);
+  ctx.globalAlpha *= 1 - fade;
+  const cloth = bedding[key];
   ctx.fillStyle = "rgba(20, 28, 90, 0.3)";
-  bedPath(ox, oy + (lifted ? 9 : 4), bed.cells, pad, s * 0.26); ctx.fill();
+  bedPath(ox, oy + (lifted ? 9 : 4), bed.cells, s * 0.05, s * 0.26); ctx.fill();
   if (lifted) oy -= 3;
-  ctx.fillStyle = C.dark; bedPath(ox, oy, bed.cells, pad, s * 0.26); ctx.fill();
-  ctx.fillStyle = C.bed; bedPath(ox, oy, bed.cells, pad + rim, s * 0.21); ctx.fill();
-  ctx.fillStyle = C.bedIn || C.light; bedPath(ox, oy, bed.cells, pad + rim + s * 0.1, s * 0.15); ctx.fill();
+  // The top of the rim catches the light. Just inside it the cushion dips into shade.
+  // Fill the whole bed each time so the joins between squares stay soft.
+  const layer = (color, inset, radius, drop = 0) => {
+    ctx.fillStyle = color; bedPath(ox, oy + s * drop, bed.cells, s * inset, s * radius); ctx.fill();
+  };
+  layer(C.dark, 0.05, 0.26);
+  layer(cloth.shine, 0.105, 0.21);
+  layer(C.bed, 0.12, 0.2, 0.015);
+  layer(cloth.seam, 0.18, 0.16);
+  layer(cloth.shade, 0.205, 0.14);
+  layer(cloth.inside, 0.225, 0.13, 0.02);
 
   // one spot per cat this bed holds
   const done = bed.total - bed.need;
@@ -757,39 +780,43 @@ function drawBed(bed, lifted, intro) {
     if (j >= bed.total) return;
     const cx = ox + (c + 0.5) * s, cy = oy + (r + 0.5) * s;
     const f = j < done ? bed.fills[j] : null;
+    // Let the first cat snuggle up beside the rail, with both eyes showing.
+    const rail = j === 0 && bed.axis;
+    const x = cx + (rail === "v" ? s * 0.08 : 0), y = cy + (rail === "h" ? s * 0.06 : 0);
     if (f && f.t >= 1) {
       const land = f.t < 1.3 ? Math.sin((f.t - 1) / 0.3 * Math.PI) * 0.14 : 0;        // squash as it lands
-      drawCat(cx, cy + land * s * 0.2, s * 0.84, key, { seed: bed.id * 3 + j, wake, noShadow: true, sx: 1 + land, sy: 1 - land, hat: hatFor(key), neck: neckFor(key) });
+      drawCat(x, y + land * s * 0.2, s * 0.84, key, { seed: bed.id * 3 + j, wake, noShadow: true, sx: 1 + land, sy: 1 - land, hat: hatFor(key), neck: neckFor(key) });
     } else {
-      ctx.globalAlpha = alpha * (S.shapes ? 0.75 : 0.45); ctx.fillStyle = C.bed;
-      if (S.shapes) drawShape(key, cx, cy, s * 0.15); else paw(cx, cy, s * 0.24);
-      ctx.globalAlpha = alpha;
-      if (f) flying.push({ key, f, tx: cx, ty: cy, seed: bed.id * 3 + j });         // still hopping over: drawn above all beds
+      ctx.fillStyle = cloth.print;
+      const px = cx - (j === bed.cells.length - 1 ? s * 0.05 : 0);
+      if (S.shapes) drawShape(key, px, cy, s * 0.14); else paw(px, cy, s * 0.24);
+      if (f) flying.push({ key, f, tx: x, ty: y, seed: bed.id * 3 + j });         // still hopping over: drawn above all beds
     }
   });
 
   if (!going) {
+    // Even a single square has four spots: rail and key above, floor arrow and count below.
     const [r0, c0] = bed.cells[0];
-    const rad = Math.max(10, s * 0.185);
+    const locked = isLocked(bed), child = beds.find(b => b.lock === bed.id);
+    if (locked) layer("rgba(24, 30, 90, 0.38)", 0.05, 0.26);
     if (bed.axis) {                        // rails: arrows show the only way this bed slides
-      const q = Math.max(5.5, s * 0.105);
+      const vertical = bed.axis === "v", q = s * 0.103;
       ctx.save();
-      ctx.translate(ox + c0 * s + s * 0.3, oy + r0 * s + s * 0.24);
-      if (bed.axis === "v") ctx.rotate(Math.PI / 2);
+      ctx.translate(ox + (c0 + (vertical ? 0.16 : 0.26)) * s, oy + (r0 + (vertical ? 0.26 : 0.16)) * s);
+      if (vertical) ctx.rotate(Math.PI / 2);
       rr(-q * 2.2, -q * 1.15, q * 4.4, q * 2.3, q * 1.15);
-      ctx.fillStyle = "#FFFFFF"; ctx.fill(); ctx.strokeStyle = C.dark; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = "#FFFFFF"; ctx.fill(); ctx.strokeStyle = C.dark; ctx.lineWidth = s * 0.04; ctx.stroke();
       ctx.fillStyle = key === "w" ? INK : C.dark;
       for (const d of [-1, 1]) {
         ctx.beginPath(); ctx.moveTo(d * q * 1.6, 0); ctx.lineTo(d * q * 0.45, -q * 0.7); ctx.lineTo(d * q * 0.45, q * 0.7); ctx.closePath(); ctx.fill();
       }
       ctx.restore();
     }
-    const bx2 = ox + (c0 + 1) * s - s * 0.25, by2 = oy + r0 * s + s * 0.25;
-    const locked = isLocked(bed), child = beds.find(b => b.lock === bed.id);
     if (locked || child) {
+      const right = bed.cells.reduce((end, [r, c]) => r === r0 ? Math.max(end, c) : end, c0);
+      const bx2 = ox + (right + 0.77) * s, by2 = oy + (r0 + 0.22) * s, rad = s * 0.18;
       const [pc, pd] = pairOf(locked ? bed.id : child.id);
-      if (locked) { ctx.fillStyle = "rgba(24, 30, 90, 0.38)"; bedPath(ox, oy, bed.cells, pad, s * 0.26); ctx.fill(); }
-      ctx.fillStyle = pd; oval(bx2, by2 + 1.5, rad + 2, rad + 2); ctx.fill();
+      ctx.fillStyle = pd; oval(bx2, by2, s * 0.215, s * 0.215); ctx.fill();
       ctx.fillStyle = pc; oval(bx2, by2, rad, rad); ctx.fill();
       ctx.strokeStyle = "#FFFFFF"; ctx.fillStyle = "#FFFFFF"; ctx.lineWidth = rad * 0.22; ctx.lineCap = "round";
       if (locked) {                        // padlock
@@ -802,14 +829,12 @@ function drawBed(bed, lifted, intro) {
         ctx.moveTo(bx2 + rad * 0.55, by2); ctx.lineTo(bx2 + rad * 0.55, by2 + rad * 0.3); ctx.stroke();
       }
     }
-  }
-
-  if (bed.need > 0) {                      // tag: how many cats it still needs
+    // how many cats it still needs
     const [tr, tc] = bed.cells[bed.cells.length - 1];
-    const tx = ox + (tc + 1) * s - s * 0.2, ty = oy + (tr + 1) * s - s * 0.2, rad = Math.max(10, s * 0.19);
-    ctx.fillStyle = C.dark; oval(tx, ty + 1.5, rad + 2.5, rad + 2.5); ctx.fill();
+    const tx = ox + (tc + 0.76) * s, ty = oy + (tr + 0.76) * s, rad = Math.max(5.8, s * 0.2);
+    ctx.fillStyle = C.dark; oval(tx, ty, rad + s * 0.04, rad + s * 0.04); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; oval(tx, ty, rad, rad); ctx.fill();
-    label(String(bed.need), tx, ty + 1, Math.round(rad * 1.4), key === "w" ? INK : C.dark);
+    label(String(bed.need), tx, ty - 0.5, Math.round(rad * 1.4), key === "w" ? INK : C.dark);
   }
   ctx.restore();
 }
