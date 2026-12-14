@@ -306,7 +306,7 @@ function freshSave() {
     roll: 0, rollBest: 0,
     // twists: the twist cards she has seen (numbers into TWISTS in play.js). relaxSeen: the
     // "Play without the clock?" offer was shown once.
-    twists: [], relaxSeen: false };
+    twists: [], relaxSeen: false, feather: false };
 }
 // Only the three meows that are kept. A save or code that chose one of the old ones gets Mrow.
 const fixMeow = v => (Number.isInteger(v) && v >= 0 && v < MEOW_COUNT ? v : 0);
@@ -450,6 +450,7 @@ function loadSave() {
   base.rollBest = Math.max(base.roll, Math.floor(Number(base.rollBest) || 0));
   base.twists = (Array.isArray(base.twists) ? base.twists : []).map(Number).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < 32 && all.indexOf(n) === i);
   base.relaxSeen = !!base.relaxSeen;
+  base.feather = base.feather === true;
   base.saved = { at: Math.max(0, Number(base.saved.at) || 0), levels: Math.max(0, Math.floor(Number(base.saved.levels) || 0)), reminded: String(base.saved.reminded || "") };
   delete base.theme;                                  // boards used to be chosen by hand: now each chapter has its own look
   for (const k of ["cats", "hats", "necks"]) if (!Array.isArray(base[k])) base[k] = [];
@@ -540,6 +541,7 @@ function makeCode() {
   data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(S.twists);                                      // twist cards seen
   data.rx = S.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
+  if (S.feather) data.ft = 1;
   const body = b64(new TextEncoder().encode(JSON.stringify(data)));
   return "BEAN-" + body + "-" + codeSum(body);
 }
@@ -628,6 +630,7 @@ function readCode(text) {
   out.roll = count(ro[0], 99999); out.rollBest = Math.max(out.roll, count(ro[1], 99999));
   out.twists = unpackBits(d.tw, 32);                                  // older codes: no twist cards seen yet
   out.relaxSeen = d.rx === 1;
+  out.feather = d.ft === 1;
   return out;
 }
 
