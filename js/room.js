@@ -1294,7 +1294,7 @@ function openGift() {
   S.gift = Object.assign({}, S.gift, { last: todayKey(), waiting: S.gift.waiting - 1 });
   S.stats.gifts++;
   save();
-  sfx.magic(); if (got.coins) sfx.coin();
+  sfx.magic();
   homeCat.squishT = time;                                       // her cat on the home screen gives a little happy squish
   overlay = { kind: "gift", t: 0, delay: 0, at: time, day, key, got };
 }
@@ -1399,42 +1399,21 @@ function drawRoomScreen() {
   const petBounds = drawRoomPet(p, order);
   ctx.restore();
 
-  // Decorating: each spot can be tapped (the smaller ones are on top, so a thing in front of a big
-  // one can still be reached), and each empty spot (and the one being picked) has its name under it.
+  // Put smaller tap targets on top so overlapping spots stay reachable.
   if (show) {
     const taps = R.spots.filter(sp => SPOT_AT[sp].layer > 0 || WINDOW_SPOTS[sp]).map(sp => [sp, spotRect(sp)])
       .sort((a, b) => b[1][2] * b[1][3] - a[1][2] * a[1][3]);
     for (const [sp, r] of taps) buttons.push({ x: ox + r[0] * k, y: oy + r[1] * k, w: r[2] * k, h: r[3] * k, onTap: () => openPicker(sp), spotTap: true });
-    const names = [], h = 20, roomy = k >= 0.6;               // a small room shows only the name being picked
-    ctx.font = `800 12px ${FONT}`;
-    for (const sp of order) {
-      if ((roomShow(sp) || !roomy) && sp !== lit) continue;
-      const at = SPOT_AT[sp], [bx, by, bw, bh] = boxFor(sp, roomShow(sp)), text = t("rs_" + sp), w = ctx.measureText(text).width + 16;
-      let x = ox + (at.x + (at.lab ? at.lab[0] : bx + bw / 2)) * k, y = oy + (at.y + (at.lab ? at.lab[1] : by + bh + 10)) * k;
-      x = Math.max(ox + w / 2 + 4, Math.min(ox + RW * k - w / 2 - 4, x));
-      y = Math.max(oy + h / 2 + 4, Math.min(oy + RH * k - h / 2 - 4, y));
-      const free = dy => !names.some(q => Math.abs(q.x - x) < (q.w + w) / 2 + 3 && Math.abs(q.y - y - dy) < h + 2);
-      const dy = [0, 20, -20, 40, -40].find(free);              // never on top of another name
-      names.push({ sp, text, x, y: y + (dy || 0), w });
-    }
-    for (const q of names) {
-      const on = q.sp === lit;
-      rr(q.x - q.w / 2, q.y - h / 2, q.w, h, h / 2); ctx.fillStyle = on ? "#FFF0B3" : "rgba(255, 255, 255, 0.92)"; ctx.fill();
-      ctx.strokeStyle = on ? "#FF8A1F" : "rgba(70, 82, 156, 0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
-      label(q.text, q.x, q.y + 1, 12, on ? "#9C3A00" : SOFT, 800);
-      buttons.push({ x: q.x - q.w / 2, y: q.y - 13, w: q.w, h: 26, onTap: () => openPicker(q.sp), spotTap: true });
-    }
   }
   petButtons(p, petBounds);
 
   // One calm button under the room: Decorate. While decorating: a row of the room's spots, and Done.
-  const by = tb - 56, roomEnd = oy + RH * k + 5;
+  const by = tb - 56;
   if (!decorating) {
     const bw = Math.min(200, W - 64);
     pillButton(W / 2 - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
     return;
   }
-  if (by - roomEnd >= 30) fitLabel(t("room_tip"), W / 2, (roomEnd + by) / 2, 13, W - 40, SOFT, 700);
   drawDecorChips(R, by);
 }
 // The row of names under the room while decorating: the Style first, then every spot. Too many to

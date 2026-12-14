@@ -76,7 +76,13 @@ function release() {
       if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y && press.y <= b.y + b.h) hit = b;
     }
     press = null;
-    if (hit) { sfx.tap(); hit.onTap(); }
+    if (hit) {
+      // Keep the plain click for navigation. Actions and previews have their own sounds.
+      const from = screen, card = overlay;
+      hit.onTap();
+      if ((screen !== from && !(card && card.kind === "loadsave")) ||
+          (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
+    }
     // Aiming a Treat or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
     if (wasAim && aim === wasAim) cancelAim();
     return;
@@ -105,6 +111,7 @@ playerInput.addEventListener("keydown", e => { if (e.key === "Enter") playerInpu
 /* ---------- one step of time ---------- */
 function update(dt) {
   if (fade > 0) fade = Math.max(0, fade - dt * 4);
+  if (toastMsg && toastMsg.homeOnly && (screen !== "home" || overlay)) toastMsg = null;
   if (toastMsg) { toastMsg.t += dt; if (toastMsg.t > 2) toastMsg = null; }
   if (screen === "room") roomUpdate(dt);
   if (screen === "chapters") chaptersUpdate(dt);
@@ -144,7 +151,7 @@ function update(dt) {
       if (!overlay.rang && (overlay.kind === "win" || overlay.kind === "lose")) {
         overlay.rang = true;
         if (overlay.kind === "win") {
-          if (overlay.party || overlay.golden) { sfx.win(); if (overlay.coins) sfx.coin(); }
+          if (overlay.party || overlay.golden) sfx.win();
           if (overlay.party) throwConfetti(); else softSparkle();
         } else sfx.lose();
       }
@@ -233,10 +240,14 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 // A gentle nudge, at most once a day on the home screen, when she has played a fair
 // amount since her last save (25 levels or more, or a week with any new levels).
 function maybeRemindSave() {
+  if (screen !== "home" || overlay || toastMsg || saveNotice) return;
   const done = Object.keys(S.stars).length, since = done - (S.saved.levels || 0);
   if (!S.setup || S.saved.reminded === todayKey() || since < 1) return;
   const week = !S.saved.at || Date.now() - S.saved.at > 7 * 86400000;
-  if (since >= 25 || (week && since >= 5)) { S.saved.reminded = todayKey(); save(); toast(t("save_remind")); }
+  if (since >= 25 || (week && since >= 5)) {
+    S.saved.reminded = todayKey(); save();
+    toast(t("save_remind")); toastMsg.homeOnly = true;
+  }
 }
 setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 

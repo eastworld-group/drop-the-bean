@@ -836,8 +836,7 @@ function drawGame() {
     if (overlay) return;                                // the level is over and its card is on the way: nothing to pause
     paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
   });
-  coinPill(W - 16 - 86, topY + 11);
-  fitLabel(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, W - 220, INK, 900);
+  fitLabel(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, W - 144, INK, 900);
 
   // second row: undo, the clock with its stars, restart (or what to tap, while a powerup is being aimed).
   // Each bed shows how many cats it still needs, so there is no "cats left" count.
@@ -1193,7 +1192,12 @@ function drawChoose() {
   const o = overlay, music = o.what === "music";
   buttons = [];
   ctx.fillStyle = "rgba(20, 26, 80, 0.5)"; ctx.fillRect(0, 0, W, H);
-  const opts = music ? [-1].concat(TRACK_FILES.map((_, i) => i)) : MEOW_FILES.map((_, i) => i);
+  // Only the display order changes. Keep a selected extra visible on the next visit.
+  const opts = music ? [-1, 0, 3, 8, 10, 7, 5, 9, 1, 6] : MEOW_FILES.map((_, i) => i);
+  if (music) {
+    for (const id of [2, 4]) if (o.more || S.track === id) opts.push(id);
+    if (!o.more) opts.push("more");
+  }
   const colsN = music ? 2 : 1, rowsN = Math.ceil(opts.length / colsN);
   const cw = Math.max(220, Math.min(340, W - 32));
   const rowH = Math.max(30, Math.min(48, (H - topY - 12 - 60 - 76) / rowsN));
@@ -1204,6 +1208,11 @@ function drawChoose() {
   const bw = (cw - 40 - (colsN - 1) * 8) / colsN;
   opts.forEach((id, i) => {
     const bx = x + 20 + (i % colsN) * (bw + 8), by = y + 58 + Math.floor(i / colsN) * rowH;
+    if (id === "more") {
+      const cx = i % colsN ? bx + bw / 2 : W / 2;
+      pillButton(cx - 48, by, 96, rowH - 8, "More", () => { o.more = true; }, false, { text: 0.38 });
+      return;
+    }
     const on = music ? (id < 0 ? !S.music : S.music && S.track === id) : (S.meow || 0) === id;
     const text = music ? (id < 0 ? t("off") : t("m_" + id)) : t("w_" + id);
     pillButton(bx, by, bw, rowH - 8, text, () => {

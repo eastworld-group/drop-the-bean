@@ -735,7 +735,6 @@ const VOICE = { k: 1.0, g: 1.18, o: 0.86, b: 0.95, w: 1.3, p: 1.42, m: 1.1, a: 1
 // A meow, built from scratch: a buzzy note that rises ("me") then falls ("ow"),
 // pushed through a filter that slides from a bright "e" sound to a round "o" sound.
 // Three recordings to choose from in Settings (see CREDITS.md). The first is the owner's own pick: it is the default.
-// (Three more recordings are still in the sounds folder, but no longer offered.)
 const MEOW_FILES = ["sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav"];
 const MEOW_GAIN = [0.8, 0.6, 0.45];
 const MEOW_SPREAD = [0.1, 0.4, 0.4];      // how much each cat's voice shifts the pitch (the default stays close to the original)
@@ -848,7 +847,7 @@ const sfx = {
   bump:   () => { if (time - lastBump > 0.25) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
   tap:    () => playRec("tap", { vol: 0.7 }) || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
   undo:   () => tone(500, 0.1, { to: 300, vol: 0.1, type: "triangle" }),
-  unlock: () => { tone(700, 0.08, { vol: 0.12, type: "square", delay: 0.2 }); tone(1100, 0.16, { vol: 0.12, type: "triangle", delay: 0.28 }); },
+  unlock: () => { tone(659, 0.14, { vol: 0.04, type: "triangle", delay: 0.2 }); tone(988, 0.2, { vol: 0.035, type: "triangle", delay: 0.28 }); },
   coin:   () => playRec("coin") || sfx.coinTone(),
   coinTone: () => { tone(1319, 0.07, { vol: 0.1 }); tone(1760, 0.16, { vol: 0.1, delay: 0.06 }); },
   peek:   () => tone(600, 0.1, { to: 1000, vol: 0.08, type: "triangle" }),
@@ -895,16 +894,18 @@ const SONGS = [
     bass: [98, 98, 110, 110, 87.3, 87.3, 98, 98] },
 ];
 let songAt = 0, songStep = 0, songId = -1;
-// Tracks 6 to 8 are recordings (see CREDITS.md). They play through a normal
+// Tracks 6 to 11 are recordings (see CREDITS.md). They play through a normal
 // audio player, which is the most reliable way on an iPhone.
 const TRACK_FILES = [null, null, null, null, null,
   "sounds/music-hot-springs.m4a", "sounds/music-happy-adventure.m4a", "sounds/music-flowerbed-fields.m4a",
   "sounds/music-catmint.m4a", "sounds/music-cozy-puzzle.m4a", "sounds/music-hush-hamlet.m4a"];
-// The recordings are not all equally loud (see sounds/manifest.json): Catmint is about 3.5 dB
-// softer than the rest and Cozy Puzzle about 3 dB louder. These volumes even them out.
-// (An iPhone ignores a player's volume, so there they play as recorded.)
-const TRACK_VOL = { 8: 1, 9: 0.47 };
-const trackVol = id => TRACK_VOL[id] === undefined ? 0.67 : TRACK_VOL[id];
+// Match the recordings at -25 LUFS before applying the usual playback volume.
+const trackGain = lufs => 0.67 * 10 ** ((-25 - lufs) / 20);
+const TRACK_VOL = {
+  5: trackGain(-22.8), 6: trackGain(-25.8), 7: trackGain(-22.7),
+  8: trackGain(-25.4), 9: trackGain(-19.2), 10: trackGain(-24.3),
+};
+const trackVol = id => TRACK_VOL[id] ?? 0.67;
 const players = {};
 const brokenAt = {};                // recorded tracks that would not load (no internet yet), and when that happened
 let playingTrack = -1;
@@ -920,7 +921,14 @@ function recordedMusic(fromTouch) {
     if (!fromTouch) return;
     if (trackBroken(want) && Date.now() - brokenAt[want] < 20000) return;     // it just failed: wait a little before trying again
     el = players[want] = new Audio(TRACK_FILES[want]);
-    el.loop = true; el.preload = "auto"; el.volume = trackVol(want);
+    el.loop = true; el.preload = "auto";
+    // iPhones can ignore media element volume. Route each player through one gain node.
+    try {
+      const gain = actx.createGain();
+      gain.gain.value = trackVol(want);
+      gain.connect(actx.destination);
+      actx.createMediaElementSource(el).connect(gain);
+    } catch (e) { el.volume = trackVol(want); }           // direct playback without Web Audio
     // The file could not be fetched (first play with no internet): throw this player away so a
     // later touch can try again. Until one works, musicTick plays a built-in tune instead.
     el.addEventListener("error", () => {

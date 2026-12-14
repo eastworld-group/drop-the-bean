@@ -81,6 +81,9 @@ function makeBed(id, r, c, need) {
     r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0 };
 }
 
+// Remember even an unfinished lesson on this phone, separately from the saved game.
+const learnedGuides = new Set();
+const guideKey = i => "dropthebean.guide." + i;
 function startLevel(i, asDaily) {
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
@@ -107,7 +110,10 @@ function startLevel(i, asDaily) {
   stuck = false; stuckJob = null; memo = null; combo = 0; lastTuckT = -9;
   chorusDone = false; popups = [];
   go("game");
-  setGuide(L.guide || []);
+  if (L.guide && !learnedGuides.has(i)) {
+    try { if (localStorage.getItem(guideKey(i))) learnedGuides.add(i); } catch (e) { /* session only */ }
+  }
+  setGuide(L.guide && !S.stars[i] && !learnedGuides.has(i) ? L.guide : []);
   peekAround(true);
   // the first time she meets a twist: a small card that shows it, before she plays
   const tw = TWISTS.findIndex(x => x[0] === L.hint);
@@ -281,6 +287,11 @@ function doStep(bed, dr, dc) {
   if (memo && memo.at < memo.path.length && memo.path[memo.at][0] === bed.id && memo.path[memo.at][1] === dr && memo.path[memo.at][2] === dc) memo.at++;
   else memo = null;
   bed.r += dr; bed.c += dc; slides++;
+  if (L.guide && !S.stars[levelIndex] && !learnedGuides.has(levelIndex)) {
+    learnedGuides.add(levelIndex);
+    try { localStorage.setItem(guideKey(levelIndex), "1"); } catch (e) { /* session only */ }
+    if (!hinting) setGuide([]);                           // undo must not bring the demo back
+  }
   timerOn = true;                                         // a touch or a blocked slide leaves the clock waiting
   for (const [k, r, c] of got.balls) { balls[k].r = r; balls[k].c = c; }        // yarn balls roll on ahead of the bed
   if (got.balls.length) { lastPushT = time; sfx.yarn(); }
@@ -295,7 +306,7 @@ function doStep(bed, dr, dc) {
     lastTuckT = time;
     bed.squash = 1;
     comboStep(bed);                                       // one bubble for the whole slide
-  } else sfx.slide();
+  }
   for (const [r, c] of got) tuck(bed, r, c);
   if (bed.need === 0) completeBed(bed);
   // the boards it slid off break; a bed that just filled up leaves its boards too
@@ -741,13 +752,18 @@ function hintTick() {
   if (!r && th.spent > THINK_MAX) { hintDone(null); return; }            // a very slow phone: give up rather than make her wait
   if (!r) return;                                                         // still thinking
   th.job = null;
+  if (th.step === "any" && r.none) {
+    thinking = null; stuckJob = null;                     // the banner replaces the hint toast and any pending check
+    if (!stuck) sfx.no();
+    stuck = true;
+    return;
+  }
   if (!th.safe) {
     if (r.path) { hintDone(r.path.map(m => m.slice(0, 3)), th.step === "any"); return; }
     if (th.step === "bed") { th.step = "any"; return; }
     hintDone(null); return;
   }
   if (th.step === "any") {
-    if (r.none) { stuck = true; sfx.no(); }                               // no way to win from here at all
     if (!r.path) { hintDone(null); return; }
     memo = { path: r.path, at: 0 };
     th.any = r.path;
@@ -761,7 +777,10 @@ function hintTick() {
 function hintDone(path, wait) {
   const safe = thinking && thinking.safe;
   thinking = null;
-  if (!path || !path.length) { toast(t(safe ? "hint_lost" : "no_hint")); sfx.no(); return; }   // nothing to show: the hint is not used up
+  if (!path || !path.length) {
+    if (!stuck) { toast(t(safe ? "hint_lost" : "no_hint")); sfx.no(); }
+    return;                                                 // nothing to show: the hint is not used up
+  }
   if (S.pu.hint <= 0) return;
   S.pu.hint--; save(); usedPowerup = true;
   setGuide(runsOf(path)); hinting = true;
@@ -852,9 +871,13 @@ function treatCat(r, c) {
   touched = true;
   cat.hidden = false;
   tuck(bed, r, c);
-  sfx.magic(); sfx.meow(0.15, VOICE[skin(cat.color)]);
   if (hinting) { hinting = false; guideRuns = []; }
-  if (bed.need === 0) { completeBed(bed); if (breakUncovered(bedCells(bed)) || creaky.some(row => row.includes(2))) checkStuck(); }
+  if (bed.need === 0) {
+    completeBed(bed);
+    if (breakUncovered(bedCells(bed)) || creaky.some(row => row.includes(2))) checkStuck();
+  } else {
+    sfx.magic(); sfx.meow(0.15, VOICE[skin(cat.color)]);
+  }
   if (catsLeft === 0 && !overlay) finish("win", LEAVE + 0.1);
 }
 

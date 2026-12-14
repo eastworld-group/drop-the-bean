@@ -99,7 +99,7 @@
     ["data", "Level data"],
     ["screens", "Screens and cards drawn"],
     ["codes", "Backup codes"],
-    ["sounds", "Sound files"],
+    ["sounds", "Sound files and playback"],
     ["safety", "Hidden and safe"],
   ];
   let results = [], planned = 0, done = 0, failed = 0, running = false, startedAt = 0, finishedIn = 0, foundNote = "";
@@ -312,6 +312,7 @@
     // The finger demo on a teaching level must only show moves the game allows.
     guide(i) {
       startLevel(i); this.closeStartCard();
+      if (!guideRuns.length) return "missing demo before the first slide";
       const runs = LEVELS[i].guide || [];
       let n = 0;
       for (const g of runs) for (const [dr, dc] of g.path) {
@@ -319,10 +320,74 @@
         const bed = beds.find(b => b.id === g.bed);
         if (!bed) return `move ${n}: bed ${g.bed} is not on the board`;
         if (!doStep(bed, dr, dc)) return `move ${n}: bed ${g.bed} can't slide that way`;
+        if (guideRuns.length) return "automatic guide continued after a slide";
       }
+      startLevel(i);
+      if (guideRuns.length) return "automatic guide returned on restart";
       return null;
     },
     hintWords(key) { const v = t(key); return Array.isArray(v) ? v.length : typeof v === "string" && v !== key ? 1 : 0; },
+
+    // Record the game's sound requests without playing anything on the phone.
+    quietPlay() {
+      this.reset(this.emptySave(), false);
+      const original = { ...sfx }, calls = [], pill = coinPill;
+      const expect = (action, expected) => {
+        const got = calls.splice(0).join(" ");
+        if (got !== expected) throw new Error(action + " played [" + got + "], expected [" + expected + "]");
+      };
+      const tap = onTap => {
+        buttons = [{ x: 0, y: 0, w: 40, h: 40, onTap }];
+        press = { x: 20, y: 20, overlay, moved: false }; release();
+      };
+      try {
+        for (const name of Object.keys(sfx)) sfx[name] = () => calls.push(name);
+        startLevel(0);
+        coinPill = () => { throw new Error("coin pill on puzzle screen"); };
+        render();
+        coinPill = pill;
+        undoStack.push(snapshot());
+        doStep(beds[0], 1, 0); expect("slide", "");
+        tap(undo); expect("undo", "undo");
+        if (guideRuns.length) throw new Error("undo brought back the demo");
+        hintBed(beds[0]);
+        for (let i = 0; thinking && i < 20; i++) hintTick();
+        expect("requested hint", "magic");
+        if (!hinting || !guideRuns.length) throw new Error("missing requested hint");
+        S.pu.treat = 2;
+        tap(() => treatCat(3, 1)); expect("partial Treat", "magic meow");
+        tap(() => treatCat(3, 2)); expect("last Treat", "done tuckIn");
+        for (const special of ["plain", "party", "golden"]) {
+          overlay = { kind: "win", stars: 3, coins: 30, delay: 0, t: 0, [special]: true };
+          update(2); update(1);
+          expect(special, (special === "plain" ? "" : "win ") + "star star star");
+        }
+        startLevel(0);
+        const none = { run: () => ({ none: true }) };
+        thinking = { step: "any", safe: true, job: none, spent: 0 }; stuckJob = none;
+        searchTick(); searchTick();
+        if (!stuck || toastMsg || thinking) throw new Error("dead end needs just the stuck banner");
+        expect("dead end", "no");
+        for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
+        tap(() => openChest(0)); expect("chest", "magic");
+        go("home"); S.gift.day = 7; S.gift.waiting = 1;
+        tap(openGift); expect("gift", "magic");
+        S.setup = true; maybeRemindSave();
+        startLevel(0); maybeRemindSave();
+        if (toastMsg || S.saved.reminded) throw new Error("backup reminder outside unobstructed Home");
+        go("home"); maybeRemindSave();
+        if (!toastMsg || toastMsg.text !== t("save_remind")) throw new Error("no reminder on Home");
+        overlay = { kind: "settings" }; update(0);
+        if (toastMsg) throw new Error("backup reminder lingered over settings");
+      } finally { Object.assign(sfx, original); coinPill = pill; }
+    },
+    musicBalance() {
+      const measured = [-22.8, -25.8, -22.7, -25.4, -19.2, -24.3];
+      measured.forEach((lufs, i) => {
+        const adjusted = lufs + 20 * Math.log10(trackVol(i + 5) / 0.67);
+        if (!(Math.abs(adjusted + 25) < 0.05)) throw new Error(t("m_" + (i + 5)) + " is out of balance");
+      });
+    },
 
     /* ----- screens ----- */
     home() {
@@ -359,6 +424,22 @@
       go("home");
       overlay = { kind: "choose", what, t: 1, delay: 0, at: time - 1, prev: { kind: "settings", t: 1, delay: 0 } };
       this.frames(2);
+      if (what === "music") {
+        const labels = [], original = pillButton;
+        try {
+          pillButton = (...args) => { labels.push(args[4]); original(...args); };
+          const list = () => { labels.length = 0; drawChoose(); };
+          list();
+          if (labels.includes(t("m_2")) || labels.includes(t("m_4"))) throw new Error("extra track before More");
+          buttons[labels.indexOf("More")].onTap(); list();
+          TRACK_FILES.forEach((_, i) => { if (!labels.includes(t("m_" + i))) throw new Error("missing track " + i); });
+          overlay.more = false;
+          for (const id of [2, 4]) {
+            S.track = id; list();
+            if (!labels.includes(t("m_" + id))) throw new Error("hidden selected track " + id);
+          }
+        } finally { pillButton = original; }
+      }
     },
     buy() {
       go("shop");
@@ -412,6 +493,25 @@
       });
     },
     roompick() {
+      // Scroll through the bottom selector without using any targets over the furniture.
+      for (const R of ROOMS) {
+        const reached = new Set();
+        for (let offset = 0; ; offset += 60) {
+          buttons = []; rowScroll.decor = offset; drawDecorChips(R, 0);
+          const row = myRows.decor;
+          for (let x = row.x + 6; x < row.x + row.w; x += 12) {
+            const hit = buttons.slice().reverse().find(b => x >= b.x && x < b.x + b.w);
+            if (!hit) continue;
+            hit.onTap();
+            if (overlay && overlay.kind === "roompick") {
+              for (const sp of decorOf(overlay.spot).spots) reached.add(sp);
+              closePicker();
+            }
+          }
+          if (offset >= row.max) break;
+        }
+        for (const sp of R.spots) if (!reached.has(sp)) throw new Error("missing selector for " + sp);
+      }
       for (const spot of ALL_SPOTS) this.step("picker for " + spot, () => {
         S.roomView = roomOfSpot(spot); roomSig = ""; go("room");
         openPicker(spot); this.frames(1);
@@ -572,7 +672,8 @@
     const found = (re, text) => Array.from(new Set(Array.from((text || code).matchAll(re), m => m[1])));
     const screens = found(/\bscreen\s*===\s*"(\w+)"/g).concat(found(/\bgo\("(\w+)"\)/g)).filter((v, i, a) => a.indexOf(v) === i);
     const kinds = found(/\b(?:o|overlay)\.kind\s*===\s*"(\w+)"/g).concat(found(/\boverlay\s*=\s*\{\s*kind:\s*"(\w+)"/g)).filter((v, i, a) => a.indexOf(v) === i);
-    const soundFiles = found(/["'`]((?:\.\/)?sounds\/[^"'`\s]+\.(?:wav|m4a|mp3|ogg|aac|caf))["'`]/g, code + "\n" + swText).map(f => f.replace(/^\.\//, ""));
+    const soundManifest = await getText("sounds/manifest.json");
+    const soundFiles = found(/["'`]((?:\.\/)?sounds\/[^"'`\s]+\.(?:wav|m4a|mp3|ogg|aac|caf))["'`]/g, code + "\n" + swText + "\n" + soundManifest).map(f => f.replace(/^\.\//, ""));
 
     /* ----- load the game once for the levels ----- */
     say("Loading the game");
@@ -588,7 +689,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 14 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 7 + soundFiles.length + 4;
+    planned = N + 13 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 7 + soundFiles.length + 2 + 5;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -607,6 +708,10 @@
       if (!why) why = attempt(g, () => g.lib.guide(i));
       record("guides", `Level ${i + 1}: hint "${l.hint}" with words and a finger guide that plays`, why);
     }
+
+    /* ----- feedback during play ----- */
+    record("sounds", "Puzzle, rewards, hints and Home reminder", attempt(g, () => g.lib.quietPlay()));
+    record("sounds", "Recorded music gain for each track", attempt(g, () => g.lib.musicBalance()));
 
     /* ----- every level, replayed ----- */
     g.lib.reset(g.lib.emptySave(), false);

@@ -46,7 +46,7 @@ function openChest(n) {
   S.coins += coins;
   S.chests = chapList(S.chests.concat([n]));
   save();
-  sfx.magic(); sfx.coin();
+  sfx.magic();
   overlay = { kind: "chest", t: 0, delay: 0, at: time, n, coins, item };
 }
 // A treasure chest standing on x, y (the middle of its bottom). Open shows the lid up and a glow.
