@@ -431,7 +431,7 @@ function peekAround(quiet) {
    3 stars with half the time or more left, 2 stars with a fifth or more, else 1.
    A Snooze gives more time, so a level that used one gives at most 2 stars.
    In relaxed mode (no clock) stars quietly come from how few slides she used. */
-const starMarks = best => [best + 2, Math.max(best + 6, Math.ceil(best * 1.5))];
+const starMarks = best => [best + Math.max(2, Math.ceil(best * 0.05)), Math.max(best + 6, Math.ceil(best * 1.5))];
 const starsFor = (n, best) => { const [three, two] = starMarks(best); return n <= three ? 3 : n <= two ? 2 : 1; };
 function starsNow() {
   if (!S.timer) return starsFor(slides, L.best);

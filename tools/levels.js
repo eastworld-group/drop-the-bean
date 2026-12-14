@@ -1503,7 +1503,9 @@ function squeezeOf(chapter) {
 const isBreather = slot => slot > 0 && slot < 25 && slot % 5 === 0;
 function timeFor(d, switches, chapter, slot = 0) {
   const breather = chapter >= 21 && isBreather(slot) ? 1.2 : 1;
-  return Math.max(30, Math.min(240, Math.ceil((22 + d * 1.9 + switches * 5) * squeezeOf(chapter) * breather / 5) * 5));
+  const t = Math.max(30, Math.min(240, Math.ceil((22 + d * 1.9 + switches * 5) * squeezeOf(chapter) * breather / 5) * 5));
+  // From chapter 41 on, three stars (half the clock left) always allows at least 1.15 s per slide.
+  return chapter >= 41 ? Math.min(240, Math.max(t, Math.ceil(d * 2.3 / 5) * 5)) : t;
 }
 // Put slides of the same bed next to each other where the order does not matter.
 // The solution keeps its length but reads as "this bed, then that bed" with as
