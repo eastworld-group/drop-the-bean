@@ -241,12 +241,10 @@ const PATTERNS = {
     ctx.fillStyle = roomShade(y, h, "#8FA3BF", "#C3CFDF"); ctx.fillRect(x, y, w, h);
     ctx.fillStyle = "#E3E8F0"; for (const [dx, dy, r] of [[-14, 2, 10], [0, -4, 13], [15, 2, 10]]) { oval(x + w * 0.5 + dx + wob(0.24) * 18, y + h * 0.2 + dy, r, r * 0.8); ctx.fill(); }
     oval(x + w * 0.5, y + h * 1.05, w * 0.7, h * 0.24); fs("#7FAF7A");
-    if (xmasYear) return; // the snowy window supplies flakes in place of raindrops
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.85)"; ctx.lineWidth = 2;
-    for (let i = 0; i < 14; i++) {
-      const fall = S.calm ? 0 : time * 70;
-      const rx = x + (i * 23.7) % w, ry = y + h * 0.3 + ((i * 41.3 + fall) % (h * 0.7));
-      ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 3, ry + 8); ctx.stroke();
+    if (S.calm || xmasYear) return; // the snowy window supplies flakes instead
+    for (let i = 0; i < 10; i++) {
+      const u = (time / 0.9 + i * 0.37) % 1;
+      particle("paper", x + (i * 23.7) % w, y + h * (0.3 + u * 0.7), 9, u, 1, 0.35, true);
     }
   },
   v_sunset: (x, y, w, h) => {
@@ -810,58 +808,36 @@ function drawVisitor(v) {
 
 // A foreshortened reflection of the panes, across the boards or the rug.
 const BEAM_X = 190, BEAM_Y = 363;
-function drawSunbeam() {
+function drawSunbeam(age = 0) {
   const view = roomShow("view");
   if (view === "v_rain") return;
   const night = view === "v_stars";
   ctx.save(); ctx.translate(BEAM_X, BEAM_Y); ctx.transform(1, 0, -0.64, 0.51, 0, 0);
-  glow(0, 0, 112, night ? "rgba(157,194,255,0.33)" : "rgba(255,243,157,0.61)");
+  const light = S.calm ? 0 : catPulse(age, 0.55);
+  if (light) {
+    ctx.save(); ctx.globalAlpha *= light;
+    glow(0, 0, 112, night ? "rgba(157,194,255,0.33)" : "rgba(255,243,157,0.61)");
+    ctx.restore();
+    animateUntil(screenAt + 0.55);
+  }
   ctx.fillStyle = night ? "rgba(201,230,255,0.17)" : "rgba(255,251,196,0.31)";
   for (const x of [-66, 3]) for (const y of [-57, 3]) {
     rr(x, y, 63, 54, 6); ctx.fill();
   }
   ctx.restore();
   if (S.calm) return;
-  ctx.save(); ctx.fillStyle = night ? "#DCF1FF" : "#FFFBDC";
-  for (let i = 0; i < 9; i++) {
-    const f = (pet.clock * 0.13 + i * 0.37) % 1;
-    ctx.globalAlpha = 0.72 * Math.sin(f * Math.PI);
-    oval(BEAM_X - 53 + (i * 47) % 110 + 23 * f + 6 * wob(1.5, i), BEAM_Y + 14 - f * 90, 1.3, 1.3);
-    ctx.fill();
+  for (let i = 0; i < 6; i++) {
+    const u = (pet.clock / 0.9 + i * 0.37) % 1;
+    particle("dot", BEAM_X - 53 + (i * 47) % 110 + 12 * u,
+      BEAM_Y + 14 - (i * 23) % 66 - u * 24, 4, u, 1, 0, true);
   }
-  ctx.restore();
 }
 
-// A few drifting flakes, with no particle list or random changes between frames.
-function drawSnow(x, y, w, h, count, scale) {
-  const t = S.calm ? 0 : time;
-  ctx.save();
-  ctx.lineCap = "round"; ctx.strokeStyle = ctx.fillStyle = "#FFFFFF";
-  for (let i = 0; i < count; i++) {
-    const f = (i * 0.41421 + 0.12 + t * (6 + i % 5) * scale / h) % 1;
-    const px = x + w * (0.05 + 0.9 * ((i * 0.61803 + 0.13) % 1)) + Math.sin(t * 0.64 + i * 3) * 5 * scale;
-    const py = y + h * f;
-    ctx.globalAlpha = (0.78 + (i % 3) * 0.1) * Math.min(1, f * 12, (1 - f) * 9);
-    if (i % 4 === 0) {
-      const r = 4.1 * scale;
-      ctx.lineWidth = 1.55 * scale;
-      ctx.beginPath();
-      ctx.moveTo(px, py - r); ctx.lineTo(px, py + r);
-      ctx.moveTo(px - r * 0.87, py - r / 2); ctx.lineTo(px + r * 0.87, py + r / 2);
-      ctx.moveTo(px - r * 0.87, py + r / 2); ctx.lineTo(px + r * 0.87, py - r / 2);
-      ctx.stroke();
-    } else {
-      const r = (1.2 + (i % 3) * 0.52) * scale;
-      oval(px, py, r, r); ctx.fill();
-    }
-  }
-  ctx.restore();
-}
 function snowyView(x, y, w, h) {
   oval(x + w * 0.27, y + h, w * 0.83, h * 0.29); fs("#D1E5F9");
   oval(x + w * 0.87, y + h * 1.07, w * 0.8, h * 0.29); fs("#FBFDFF");
   oval(x + w * 0.15, y + h * 1.08, w * 0.6, h * 0.2); fs("#E9F5FF");
-  drawSnow(x, y, w, h * 0.92, 19, 0.92);
+  weatherSnow(x, y, w, h * 0.92, 10, 0.92);
 }
 function christmasLights() {
   ctx.beginPath(); ctx.moveTo(0, 2);
@@ -1757,7 +1733,7 @@ function hearts(n) {
   if (S.calm) return;
   n = Math.min(n, 16 - roomFx.length);
   const s = PET_S * pet.k;
-  for (let i = 0; i < n; i++) roomFx.push({ x: pet.x + (i - (n - 1) / 2) * 22 * pet.k, y: pet.fy - s * 0.86, vx: (i - (n - 1) / 2) * 14, vy: -34 - i * 6, life: 1.1, max: 1.1 });
+  for (let i = 0; i < n; i++) roomFx.push({ x: pet.x + (i - (n - 1) / 2) * 22 * pet.k, y: pet.fy - s * 0.86, vx: (i - (n - 1) / 2) * 14, vy: -34 - i * 6, life: 0.9, max: 0.9 });
 }
 // Tapping her: she wakes up or looks up, gives a little squash and hop, squints happily, swishes
 // her tail, meows in her own voice and purrs (a soft rumble shows around her while she purrs).
@@ -2138,7 +2114,7 @@ function drawRoomPet(p, order, m) {
     label("z", x + s * 0.40 + zt * 8, y - s * 0.45 - zt * 22, Math.round(12 + p.k * 7 + zt * 6), INK, 900);
     ctx.globalAlpha = 1;
   }
-  for (const f of roomFx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 22); ctx.globalAlpha = 1; }
+  for (const f of roomFx) particle("heart", f.x, f.y, 22, 1 - f.life / f.max, 2);
   if (p.feather) drawFeather(p.feather);
   ctx.restore();
   return petBox(m);
@@ -2323,7 +2299,7 @@ function drawRoomScreen() {
       drawThing(sp, id, m);
       ctx.restore();
     } else if (show && GHOSTS[sp]) { ctx.save(); ctx.translate(at.x, at.y); GHOSTS[sp](); ctx.restore(); }
-    if (sp === "rug") drawSunbeam();
+    if (sp === "rug") drawSunbeam(time - screenAt);
   }
   // Leave all the dashed targets clear when decorating.
   if (xmasYear && !show) drawFir(firSite(R));
@@ -2339,12 +2315,15 @@ function drawRoomScreen() {
   const lit = !show || !roomFocus ? "" : roomFocus === "style" ? R.pieces.find(sp => WINDOW_SPOTS[sp]) || "" : roomFocus;
   if (lit) {
     const at = SPOT_AT[lit], [bx, by, bw, bh] = boxFor(lit, SWATCH[lit] ? "" : roomShow(lit));
-    const a = S.calm ? 0.9 : 0.7 + 0.25 * Math.sin(time * 3.2);
+    const a = !S.calm && overlay?.kind === "roompick" ? catPulse(cardAge(overlay), 0.52) : 0;
+    if (a) animateUntil(overlay.at + 0.52);
     ctx.save();
     rr(at.x + bx - 5, at.y + by - 5, bw + 10, bh + 10, 14);
     ctx.fillStyle = "rgba(255, 232, 160, 0.22)"; ctx.fill();
-    ctx.shadowColor = "rgba(255, 186, 60, 0.95)"; ctx.shadowBlur = 14;
-    ctx.strokeStyle = `rgba(255, 160, 40, ${a})`; ctx.lineWidth = 3.4; ctx.stroke();
+    if (a) for (const width of [13, 8]) {
+      ctx.strokeStyle = `rgba(255, 186, 60, ${a * 0.24})`; ctx.lineWidth = width; ctx.stroke();
+    }
+    ctx.strokeStyle = "#F9A03E"; ctx.lineWidth = 3.4; ctx.stroke();
     ctx.restore();
   }
   ctx.restore();
