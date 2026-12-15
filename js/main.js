@@ -31,9 +31,16 @@ cv.addEventListener("pointerdown", e => {
   wakeSound();
   if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();   // tapping the game closes the keyboard
   lastInput = time;
+  purchase = null; exitFrame = null;
   drag = null;
-  press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
-  if (overlay) { if (overlay.kind === "roompick") rowDrag = rowAt(e.clientX, e.clientY, ["pick"]); return; }   // the picker's tiles slide too
+  press = { at: time, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
+  if (overlay) {
+    // A finger that went down during the unwrap can only skip, even if
+    // it lifts over Wear it just after that button becomes active.
+    press.skip = !S.calm && (overlay.kind === "gift" || overlay.kind === "chest") && overlay.t < PARCEL_END;
+    if (overlay.kind === "roompick") rowDrag = rowAt(e.clientX, e.clientY, ["pick"]);
+    return;
+  }
   if (screen === "shop" && shopBox) {
     shopVel = 0;
     const b = shopBox;
@@ -85,6 +92,7 @@ function release() {
   if (chapDrag) { if (!press || !press.moved || time - chapDrag.t > 0.12) chapVel = 0; chapDrag = null; }
   // A card that opened under her finger needs a tap of its own.
   if (press && !press.moved && press.overlay === overlay) {
+    if (press.skip) { press = null; skipReward(overlay); return; }
     const wasAim = aim;
     let hit = null;
     for (let i = buttons.length - 1; i >= 0 && !hit; i--) {            // the last one drawn is on top
@@ -96,9 +104,11 @@ function release() {
       // Keep the plain click for navigation. Actions and previews have their own sounds.
       const from = screen, card = overlay;
       hit.onTap();
+      if (card !== overlay || from !== screen) buttons = [];
+      if (card && card !== overlay && from === screen && !fade) captureExit();
       if ((screen !== from && !(card && card.kind === "loadsave")) ||
           (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
-    }
+    } else if (overlay) skipReward(overlay);
     // Aiming a Helping Paw or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
     if (wasAim && aim === wasAim) cancelAim();
     return;
@@ -125,6 +135,33 @@ nameInput.addEventListener("keydown", e => { if (e.key === "Enter") nameInput.bl
 playerInput.addEventListener("input", () => { S.player = playerInput.value.trim().slice(0, 16); save(); codeBox.value = makeCode(); });
 playerInput.addEventListener("keydown", e => { if (e.key === "Enter") playerInput.blur(); });
 
+// Only keep pixels for the brief dissolve. Discard old controls immediately,
+// and never run a dismissed card's drawing code against a new game state.
+let exitFrame = null, exitSheet = null, screenAt = -9, purchase = null;
+function captureExit() {
+  const sheet = exitSheet || (exitSheet = document.createElement("canvas"));
+  const scale = Math.min(1, 760 / Math.max(W, H));
+  if (sheet.width !== Math.round(W * scale)) sheet.width = Math.round(W * scale);
+  if (sheet.height !== Math.round(H * scale)) sheet.height = Math.round(H * scale);
+  sheet.getContext("2d").drawImage(cv, 0, 0, sheet.width, sheet.height);
+  exitFrame = { sheet, at: time };
+}
+function skipReward(o) {
+  if (o.kind === "win" && o.delay > 0) { o.delay = 0; return; }
+  if (!["win", "gift", "chest", "note", "calendar"].includes(o.kind)) return;
+  o.t = Math.max(o.t, 1.25);
+  if (o.kind === "win") { o.starsRung = o.stars; confetti.length = 0; }
+}
+const cardDuration = { win: 1.2, gift: 1.2, chest: 1.2, calendar: 0.92 };
+function feedbackBusy() {
+  if (exitFrame || purchase || time < uiUntil || (toastMsg && (toastMsg.t < 0.25 || (!toastMsg.sticky && toastMsg.t > 1.6)))) return true;
+  if (!overlay) return false;
+  if (overlay.delay > 0) return true;
+  return overlay.t < (cardDuration[overlay.kind] || 0.6) || time - overlay.at < 0.3;
+}
+let uiUntil = 0;
+function animateUntil(end) { uiUntil = Math.max(uiUntil, end); }
+
 /* ---------- one step of time ---------- */
 // Preserve the fraction left after one of the original 60 Hz steps.
 const SLIDE_RATE = -60 * Math.log(1 - 26 / 60), NUDGE_RATE = -60 * Math.log(1 - 14 / 60);
@@ -139,6 +176,9 @@ function update(dt) {
   }
   if (fade > 0) fade = Math.max(0, fade - dt * 4);
   updateToast(dt);
+  if (purchase && time - purchase.at >= 0.9) purchase = null;
+  if (exitFrame && time - exitFrame.at >= 0.17) exitFrame = null;
+  if (S.calm) { effects.length = 0; confetti.length = 0; roomFx.length = 0; }
   if (screen === "room") roomUpdate(dt);
   if (screen === "chapters") chaptersUpdate(dt);
   if (screen === "shop") shopUpdate(dt);
@@ -178,11 +218,12 @@ function update(dt) {
   playExtras(dt, ease);                                                 // yarn balls rolling, combo bubbles and coins (play.js)
   leaving = leaving.filter(b => b.leaveT < LEAVE);
   for (const row of floorCats) for (const cat of row) if (cat && cat.peek < 1) cat.peek = Math.min(1, cat.peek + dt * 4);
-  for (const f of effects) { f.life -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 160 * dt; f.rot += dt * 5; }
-  effects = effects.filter(f => f.life > 0);
+  for (const f of effects) { f.life -= dt; f.x += f.vx * dt; f.y += (f.vy + 80 * dt) * dt; f.vy += 160 * dt; f.rot += dt * 5; }
+  if (effects.length) effects = effects.filter(f => f.life > 0);
   if (overlay) {
-    if (overlay.delay > 0) overlay.delay -= dt;
-    else {
+    const wait = Math.min(dt, Math.max(0, overlay.delay || 0));
+    if (wait) overlay.delay -= wait;
+    if (overlay.delay <= 0) {
       if (!overlay.rang && (overlay.kind === "win" || overlay.kind === "lose")) {
         overlay.rang = true;
         if (overlay.kind === "win") {
@@ -190,15 +231,15 @@ function update(dt) {
           if (overlay.party) throwConfetti(); else softSparkle();
         } else sfx.lose();
       }
-      overlay.t += dt;
+      overlay.t += dt - wait;
       if (overlay.kind === "win") {                   // each star makes a small sound as it lands
         overlay.starsRung = overlay.starsRung || 0;
         while (overlay.starsRung < overlay.stars && overlay.t >= STAR_AT[overlay.starsRung] + 0.18) sfx.star(overlay.starsRung++);
       }
     }
   }
-  for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.spin * dt; if (c.soft) c.life -= dt; }
-  confetti = confetti.filter(c => c.y < H + 30 && (!c.soft || c.life > 0));
+  for (const c of confetti) { c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.spin * dt; c.life -= dt; }
+  if (confetti.length) confetti = confetti.filter(c => c.y < H + 30 && c.life > 0);
 }
 
 /* ---------- one picture ---------- */
@@ -213,6 +254,8 @@ function render() {
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
   drawBackground();
+  ctx.save();
+  if (!S.calm && hasTabs()) ctx.translate(0, 7 * fade * fade);
   if (screen === "home") drawHome();
   else if (screen === "game") drawGame();
   else if (screen === "mycat") drawMyCat();
@@ -222,8 +265,16 @@ function render() {
   else if (screen === "album") drawAlbum();
   else if (screen === "levels") drawLevelsTab();
   else drawShop();
+  ctx.restore();
   if (hasTabs()) drawTabBar();                        // the five main screens share a tab bar at the bottom
+  if (purchase) drawPurchase();
   if (overlay && overlay.delay <= 0) drawOverlay();
+  if (exitFrame) {
+    ctx.save();
+    ctx.globalAlpha = 1 - catEase(time - exitFrame.at, 0.17);
+    ctx.drawImage(exitFrame.sheet, 0, 0, W, H);
+    ctx.restore();
+  }
   drawToast();
   if (fade > 0) { ctx.globalAlpha = fade * fade; ctx.fillStyle = look().bg[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
@@ -247,11 +298,10 @@ function frame(now) {
     // When nothing is moving and nobody is touching, draw less often to save battery.
     const boardBusy = screen === "game" && (drag || aim || assist || thinking || stuckJob || effects.length ||
       popups.length || time - lastPushT < 0.6 || (!S.calm && time - lastTuckT < 0.52) ||
-      leaving.length || confetti.length || introT < 2 ||
-      (overlay && (overlay.t < 2 || (!S.calm && overlay.kind === "win"))));
-    const stageBusy = overlay ? overlay.t < 0.6 : (screen === "home" && homeBusy()) ||
+      leaving.length || confetti.length || introT < 2 || (!S.calm && overlay && overlay.kind === "win"));
+    const stageBusy = overlay ? false : (screen === "home" && homeBusy()) ||
       (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel);
-    const busy = fade > 0 || (toastMsg && !toastMsg.sticky) || time - lastInput < 2.5 || time >= nextCatMotion ||
+    const busy = fade > 0 || feedbackBusy() || time - lastInput < 0.6 || (!overlay && time >= nextCatMotion) ||
       boardBusy || stageBusy || (screen === "room" && roomBusy());
     if (busy || screen !== drawnScreen || now - lastDraw >= IDLE_MS) {
       lastDraw = now; drawnScreen = screen;

@@ -5,10 +5,21 @@
 =================================================================== */
 
 /* ---------- shared pieces ---------- */
-function coinPill(x, y) {
+function coinPill(x, y, value = S.coins, bump = 0) {
+  if (purchase && screen !== "game") {
+    const age = time - purchase.at;
+    purchase.bank = [x + 19, y + 17];
+    if (!S.calm) {
+      value += Math.round(purchase.price * (1 - catEase(age, 0.4)));
+      bump = catPulse(age, 0.3);
+    }
+  }
+  ctx.save();
+  if (!S.calm && bump) scaleAt(x + 43, y + 17, 1 + bump * 0.09);
   pill(x, y, 86, 34);
   drawCoin(x + 19, y + 17, 11);
-  label(String(S.coins), x + 55, y + 18, 16);
+  fitLabel(String(value), x + 55, y + 18, 16, 53, INK, 800);
+  ctx.restore();
 }
 function starPill(x, y) {
   pill(x, y, 86, 34);
@@ -133,7 +144,7 @@ function topBar() {
   ctx.strokeStyle = SOFT; ctx.fillStyle = SOFT; ctx.lineWidth = 3.2; ctx.lineCap = "round";
   for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * 8, gy + Math.sin(a) * 8); ctx.lineTo(gx + Math.cos(a) * 12, gy + Math.sin(a) * 12); ctx.stroke(); }
   ctx.lineWidth = 3; oval(gx, gy, 8, 8); ctx.stroke();
-  buttons.push({ x: gx - 22, y: topY, w: 44, h: 44, onTap: () => { overlay = { kind: "settings", t: 1, delay: 0 }; } });
+  buttons.push({ x: gx - 22, y: topY, w: 44, h: 44, onTap: () => { overlay = { kind: "settings", t: 0, delay: 0 }; } });
 }
 
 /* ---------- the stage ---------- */
@@ -176,6 +187,7 @@ function purrHome() {
   // A second touch can arrive before the first update has raised purr.
   if (!h.purr && time >= h.purrUntil) h.squishT = time;
   h.purrUntil = time + 1.64;
+  if (h.fx.length > 9) h.fx.splice(0, h.fx.length - 9);
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 1.1, max: 1.1 });
 }
 function drawHomeCat(cx, cy, s, time = stageTime()) {
@@ -279,7 +291,7 @@ function drawHome() {
   ctx.fillStyle = "#FFF3D6"; oval(wx, py, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
   drawPresent(wx, py + wr * 0.5, wr * 0.9, false);
   fitLabel(t("gift_week"), wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
-  buttons.push({ x: wx - 36, y: py - ps * 0.5, w: 72, h: ps + 30, onTap: () => { overlay = { kind: "calendar", t: 1, delay: 0, at: time }; } });
+  buttons.push({ x: wx - 36, y: py - ps * 0.5, w: 72, h: ps + 30, onTap: () => { overlay = { kind: "calendar", t: 0, delay: 0, at: time }; } });
 
   readyChest(W - 58, stageTop + 8);
   const fav = homeFavorite;
@@ -390,6 +402,10 @@ function drawLevels(next, y0, y1) {
       nextCatMotion = beat < 2.6 ? time : time + 4.5 - beat;
     }
     levelBed(bx, by + down + bob, bs, n, S.stars[n] || 0, n === next, !!down);
+    if (n === next && !S.calm) {
+      glints(bx + bs / 2, by + bs / 2, bs * 0.62, bs * 0.62, time - screenAt - 0.16);
+      animateUntil(screenAt + 0.56);
+    }
     buttons.push({ ...tapBox(bx, by, bs, bs + 4), onTap: () => startLevel(n) });
   }
 }
@@ -527,7 +543,8 @@ function drawMyCat() {
   let y = top + Math.min(30, spare * 0.25);
 
   // Keep her paws in place while she tries on hats. A pointy one needs a little more room.
-  const tryHat = tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat, tryNeck = tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck;
+  const tryHat = tryOn?.slot === "hat" ? tryOn.id : inFlight(S.hat) ? purchase.before : S.hat;
+  const tryNeck = tryOn?.slot === "neck" ? tryOn.id : inFlight(S.neck) ? purchase.before : S.neck;
   const now = stageTime(), base = y + preview;
   if (myCatFresh || S.calm || (previousLook && now - previousLook.at >= 0.24)) previousLook = null;
   const blend = previousLook ? catEase(now - previousLook.at, 0.24) : 1;
@@ -536,6 +553,7 @@ function drawMyCat() {
     return Math.min(preview, (base - topY - 50) / height);
   }
   const ps = previousLook ? lerp(sizeFor(previousLook.hat), sizeFor(tryHat), blend) : sizeFor(tryHat);
+  if (purchase) wearTarget(W / 2, base - ps * 0.52, ps);
   cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
   function portrait(key, hat, neck, start, alpha) {
     const age = now - start, wiggle = S.calm ? 0 : catPulse(age, 0.56);
@@ -866,6 +884,59 @@ function takeCollection(q) {
     else for (const id of p.kind === "style" ? p.item.put : [p.id]) if (!roomOwns(id)) S.room.own.push(id);
   }
 }
+// Purchase feedback follows the actual preview and counter, including after
+// a resize. The previous look is for drawing only, never written back to S.
+function startPurchase({ pic, price }) {
+  if (screen === "game") return;
+  const [kind, id] = pic;
+  const item = kind === "room" ? roomItem(id) : kind === "style" ? styleById(id) : null;
+  const q = kind === "set" ? shopList("sets").find(q => q.id === id) : { kind, id, item };
+  const before = kind === "room" ? roomPut(item.spot) : S[kind];
+  purchase = { at: time, q, price, before };
+}
+const inFlight = id => purchase && !S.calm && purchase.q.id === id && time - purchase.at < 0.48;
+function wearTarget(x, y, size) {
+  const { kind, id } = purchase.q;
+  const dx = id === "bow" ? -0.24 : id === "flower" ? 0.24 : 0;
+  purchase.target = [x + dx * size, y + size * (kind === "hat" ? -0.34 : 0.17)];
+}
+function drawPurchase() {
+  const { target, bank, q, price, at } = purchase;
+  if (!target) return;
+  const age = time - at, [x, y] = target;
+  ctx.save();
+  if (S.calm) {
+    ctx.globalAlpha *= 0.27 * catPulse(age, 0.52);
+    oval(x, y, 36, 28); fs("#FFF3D4");
+  } else {
+    if (bank && price) for (let i = 0; i < 3; i++) {
+      const u = clamp01((age - i * 0.06) / 0.36);
+      if (u > 0 && u < 1) {
+        ctx.globalAlpha = 1 - catEase(u - 0.68, 0.32);
+        drawCoin(lerp(bank[0], x, u), lerp(bank[1], y, u) - 33 * Math.sin(u * Math.PI), 8);
+      }
+    }
+    if (age < 0.48) {
+      const k = catEase(age - 0.06, 0.42);
+      ctx.globalAlpha = catEase(age, 0.12);
+      ctx.translate(lerp(W / 2, x, k), lerp(H / 2 - 41, y, k) - 32 * Math.sin(k * Math.PI));
+      ctx.rotate(-0.18 * Math.sin(k * Math.PI));
+      shopArt(q, 0, 0, 56 + 7 * Math.sin(k * Math.PI));
+    } else {
+      const u = catEase(age - 0.48, 0.34);
+      ctx.globalAlpha = (1 - u) * 0.89;
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        oval(x + Math.cos(a) * (15 + 38 * u), y + Math.sin(a) * (10 + 23 * u), 13 - 5 * u, 10 - 5 * u);
+        fs(i % 2 ? "#FFF2D2" : "#FFFFFF");
+      }
+      ctx.globalAlpha = 1;
+      glints(x, y, 57, 35, age - 0.5, 8, 9);
+    }
+  }
+  ctx.restore();
+}
+
 function shopAction(id) {
   if (overlay || screen !== "shop") return;
   const q = shopList(S.shop.filter).find(it => it.id === id);
@@ -959,9 +1030,11 @@ function shopRoomPreview(q, x, y, w, h) {
   const k = style ? Math.min(w / RW, h / RH) : Math.min(w / (bw + 38), h / (bh + 38));
   const offset = (span, full, mid) => full * k < span ? (span - full * k) / 2 : Math.min(0, Math.max(span - full * k, span / 2 - mid * k));
   ctx.save(); rr(x, y, w, h, 18); ctx.clip();
-  ctx.translate(x + offset(w, RW, bx + bw / 2), y + offset(h, RH, by + bh / 2)); ctx.scale(k, k);
+  const ox = x + offset(w, RW, bx + bw / 2), oy = y + offset(h, RH, by + bh / 2);
+  if (purchase?.q.id === q.id) purchase.target = [ox + k * (bx + bw / 2), oy + k * (by + bh / 2)];
+  ctx.translate(ox, oy); ctx.scale(k, k);
   clipRoom();
-  roomTry = style ? { style: q.id } : { spot: q.item.spot, id: q.id };
+  roomTry = style ? { style: q.id } : { spot: q.item.spot, id: inFlight(q.id) ? purchase.before : q.id };
   try {
     R.base({});
     const order = R.spots.filter(sp => SPOT_AT[sp].layer && roomShow(sp))
@@ -978,6 +1051,7 @@ function shopPreview(q, x, y, w, h) {
   rr(x, y, w, h, 22); fs("#FFF8EA");
   if (!q) return;
   const set = q.kind === "set", help = q.kind === "pu";
+  if (purchase && q.id === purchase.q.id) purchase.target = [cx, mid];
   if (shopDecor(q)) shopRoomPreview(q, x + 4, y + 4, artW - 4, h - 8);
   else if (help) {
     oval(cx, mid, h * 0.33, h * 0.33); fs("#E6EEFF");
@@ -987,6 +1061,10 @@ function shopPreview(q, x, y, w, h) {
     const wear = set ? Object.fromEntries(q.parts.filter(shopWear).map(p => [p.kind, p.id])) :
       { hat: S.hat, neck: S.neck, ...shopTry, [q.kind]: q.id };
     const ps = Math.min(artW * 0.78, h * (set ? 0.61 : 0.72)), base = y + h - (set ? h * 0.18 : ps * 0.14);
+    if (purchase?.q.id === q.id && shopWear(q)) {
+      wearTarget(cx, base - ps * 0.49, ps);
+      if (inFlight(q.id)) wear[q.kind] = purchase.before;
+    }
     cushion(cx, base - ps * 0.23, ps * 0.91, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
     drawCat(cx, base - ps * 0.49, ps, S.hero, { ...wear, wake: 1, still: true, noShadow: true, wag: 0 });
     if (set) q.parts.filter(shopDecor).forEach((p, i) => shopArt(p, cx + (i ? 1 : -1) * artW * 0.26, y + h * 0.81, h * 0.3));
@@ -1129,8 +1207,9 @@ function chaptersUpdate(dt) {
 }
 function chapterSwatch(n, x, y, s) {
   const lk = lookFor(n);
-  const g = ctx.createLinearGradient(0, y, 0, y + s); g.addColorStop(0, lk.bg[0]); g.addColorStop(1, lk.bg[1]);
-  rr(x, y, s, s, 12); ctx.fillStyle = g; ctx.fill();
+  ctx.save(); ctx.translate(x, y);
+  rr(0, 0, s, s, 12); fs(roomShade(0, s, lk.bg[0], lk.bg[1]));
+  ctx.restore();
   rr(x + s * 0.18, y + s * 0.42, s * 0.64, s * 0.42, 7); ctx.fillStyle = lk.tray; ctx.fill();
   rr(x + s * 0.26, y + s * 0.5, s * 0.2, s * 0.26, 4); ctx.fillStyle = lk.tiles[0]; ctx.fill();
   rr(x + s * 0.54, y + s * 0.5, s * 0.2, s * 0.26, 4); ctx.fillStyle = lk.wall; ctx.fill();
@@ -1178,8 +1257,9 @@ function drawChapters() {
   ctx.restore();
   // a soft edge where the list scrolls under the title and the button
   for (const [y0, dir] of [[box.top, 1], [box.bottom, -1]]) {
-    const g = ctx.createLinearGradient(0, y0, 0, y0 + dir * 14); g.addColorStop(0, "rgba(20, 28, 90, 0.12)"); g.addColorStop(1, "rgba(20, 28, 90, 0)");
-    ctx.fillStyle = g; ctx.fillRect(0, Math.min(y0, y0 + dir * 14), W, 14);
+    ctx.save(); ctx.translate(0, y0); ctx.scale(1, dir);
+    ctx.fillStyle = roomShade(0, 14, "rgba(20, 28, 90, 0.12)", "rgba(20, 28, 90, 0)");
+    ctx.fillRect(0, 0, W, 14); ctx.restore();
   }
   const pw = Math.min(260, W - 72);
   pillButton(W / 2 - pw / 2, H - s.b - 64, pw, 48, t("where"), () => { page = here; go("levels"); }, true);
@@ -1291,17 +1371,48 @@ function drawFloorCat(r, c, cat, sc, wake) {
 }
 
 // The small "x3" bubble over a bed. It floats up and fades; with calm motion it stays still and only fades.
+// A few small stitches of light. Positions are a function of age so a
+// redraw, resize or missed frame never starts a second burst.
+function glints(x, y, rx, ry, age, count = 6, size = 6) {
+  if (S.calm || age < 0 || age >= 0.4) return;
+  const d = 0.72 + 0.44 * catEase(age, 0.4);
+  for (let i = 0; i < count; i++) {
+    const a = i * 2 * Math.PI / count - 0.5;
+    const k = catPulse(age - (i % 3) * 0.035, 0.31);
+    ctx.fillStyle = i % 2 ? "#FFB641" : "#FFE28A";
+    twinkle(x + Math.cos(a) * rx * d, y + Math.sin(a) * ry * d, k * size);
+  }
+}
+function scaleAt(x, y, k) {
+  ctx.translate(x, y); ctx.scale(k, k); ctx.translate(-x, -y);
+}
+function bedShine(b) {
+  const p = catPulse(b.leaveT - 0.08, 0.72);
+  if (S.calm || !p) return;
+  const ox = gx + b.x * cell, oy = gy + b.y * cell;
+  const [x, y] = bedCenter(b, ox, oy);
+  ctx.save();
+  ctx.globalAlpha = p;
+  bedPath(ox, oy, b.cells, -cell * 0.10, cell * 0.32); fs("rgba(255,222,123,0.34)");
+  bedPath(ox, oy, b.cells, -cell * 0.035, cell * 0.29); fs("#FFF7BE");
+  glints(x, y, x - ox + 9, y - oy + 9, (b.leaveT - 0.08) * 0.55, 10, cell * 0.13);
+  ctx.restore();
+}
+
 function drawPopups() {
   for (const p of popups) {
     const k = clamp01(p.t / p.life), a = k < 0.12 ? k / 0.12 : k > 0.6 ? (1 - k) / 0.4 : 1;
-    const y = p.y - (S.calm ? 0 : k * cell * 0.7);
+    const y = Math.max(topY + 119, p.y - (S.calm ? 0 : k * cell * 0.56));
+    ctx.save();
     ctx.globalAlpha = clamp01(a);
+    if (!S.calm) scaleAt(p.x, y, 0.68 + 0.32 * easeOutBack(clamp01(p.t / 0.26)));
     const fs = Math.round(Math.max(13, Math.min(20, cell * 0.28))), bw = fs * 2.3, bh = fs * 1.5;
     rr(p.x - bw / 2, y - bh / 2, bw, bh, bh / 2); ctx.fillStyle = "#FFFFFF"; ctx.fill();
     ctx.strokeStyle = "#F7B6C8"; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = "#FFFFFF"; oval(p.x - bw * 0.22, y + bh * 0.62, fs * 0.16, fs * 0.16); ctx.fill(); ctx.stroke();   // a tiny bubble under it
     label(p.text, p.x, y + 1, fs, "#C2456E", 900);
-    ctx.globalAlpha = 1;
+    glints(p.x, y, bw * 0.72, bh * 0.72, p.t - 0.08, 4, 4);
+    ctx.restore();
   }
 }
 
@@ -1342,15 +1453,21 @@ function drawTuck(fl) {
 
 function drawGame() {
   const s = safeArea(), TH = look();
-  // top row
+  // Let the result take over the space behind the cats on short screens.
+  const resultCard = overlay?.kind === "win" || overlay?.kind === "lose";
+  const hud = resultCard ? 1 - catEase(overlay.t, 0.22) : 1;
+  ctx.save();
+  ctx.globalAlpha = hud;
   roundButton(16, topY + 6, 44, "pause", () => {
     if (overlay || finished || assist) return;
     paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
   });
+  if (H - topY >= 540) ctx.globalAlpha = 1;
   if (overlay && overlay.kind === "route" && overlay.warn) {
     fitLabel(t(starsNow() === 3 ? "route_short" : "route_warn"), W / 2, topY + 28, 16, W - 134, INK, 900);
   } else fitLabel(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, W - 144, INK, 900);
 
+  ctx.globalAlpha = hud;
   // second row: undo, the clock with its stars, restart (or what to tap, while a powerup is being aimed).
   // Each bed shows how many cats it still needs, so there is no "cats left" count.
   if (aim) drawAimBar();
@@ -1360,6 +1477,7 @@ function drawGame() {
     roundButton(W - 18 - 40, py - 1, 40, "restart", requestRestart, { dim: !!overlay || !!assist });
     drawClockPill(py);
   }
+  ctx.restore();
 
   // board, in this chapter's colors
   const bw = cols * cell, bh = rows * cell, m = 12;
@@ -1427,6 +1545,7 @@ function drawGame() {
 
   flying = [];
   const bedIn = i => S.calm || introT > 1.6 ? undefined : Math.max(0.01, easeOutBack(clamp01((introT - 0.15 - i * 0.05) / 0.3)));
+  for (const b of leaving) bedShine(b);
   for (const b of leaving) drawBed(b, false);                          // under the others, so nothing hides a live bed
   for (const b of beds) if (!drag || drag.bed !== b) drawBed(b, false, bedIn(b.id));
   if (drag) drawBed(drag.bed, true);
@@ -1562,10 +1681,10 @@ function drawTwistCard() {
 =================================================================== */
 const goHome = () => { showLevel(levelIndex + (overlay && overlay.kind === "win" && !isDaily ? 1 : 0)); go("home"); };
 
-const STAR_AT = [0.3, 0.6, 0.9];                                        // when each win star lands, in seconds
+const STAR_AT = [0.10, 0.32, 0.54]; // start of each rise, chime and crest 0.18 s later
 // The news lines under the coins on a win card, the biggest first, two at most: something new
 // to choose (a cat, a room), then a gift or a treasure chest, then on a roll, then the daily
-// streak, then perfect. (A chapter's love note shows itself as she leaves the card.)
+// streak. Perfect gets a separate stamp. (A chapter's love note shows itself as she leaves the card.)
 function winNews(o) {
   const news = [];
   if (o.unlocked) news.push(t("new_cat", CATS[o.unlocked].name));
@@ -1574,7 +1693,6 @@ function winNews(o) {
   if (o.chest) news.push(t("chest_ready"));
   if (o.roll) news.push(t("on_roll"));                                  // three or more perfect levels in a row
   if (o.daily) news.push(t("streak_days", dailyStreak()));
-  if (o.perfect) news.push(t("perfect"));
   return news.slice(0, 2);
 }
 // Keep the board visible while she checks the single bed that will move.
@@ -1618,7 +1736,9 @@ function drawGameChoice(o) {
   const w = Math.min(326, W - 32), h = dead ? 192 : 208, x = (W - w) / 2, y = (H - h) / 2;
   card(x, y, w, h);
   if (dead) {
-    pawIcon(W / 2, y + 30, 1.2, PU_ICON.treat[1]);
+    const pulse = S.calm ? 0 : catPulse(o.t, 0.52);
+    oval(W / 2, y + 32, 22 + 3 * pulse, 22 + 3 * pulse); fs("#FFE9EF");
+    pawIcon(W / 2, y + 32, 1.1 + pulse * 0.15, PU_ICON.treat[1]);
     fitLabel(t("stuck"), W / 2, y + 68, 18, w - 28, INK, 800);
     fitLabel(t(attemptTimer ? "stuck2" : "stuck_free"), W / 2, y + 94, 14, w - 32, SOFT, 700);
     pillButton(x + 22, y + 116, w - 44, 52, t(recovery ? "thinking" : "go_back"), goBackSafe, true, { dim: !!recovery });
@@ -1633,8 +1753,71 @@ function drawGameChoice(o) {
   if (o.t < 0.2) buttons = [];
 }
 
+// Visual bookkeeping only. finish() has already saved the full reward.
+function winRewards(o, y, news) {
+  const cx = W / 2, cy = y + 193, age = o.t;
+  const earned = S.calm ? o.coins : Math.round(o.coins * catEase(age - 0.32, 0.52));
+  const text = t("coins_won", earned);
+  ctx.font = `800 18px ${FONT}`;
+  const left = cx - (o.perfect ? 49 : 0), coinX = left - ctx.measureText(text).width / 2 - 10;
+  drawCoin(coinX, cy, 10);
+  label(text, left + 11, cy + 1, 18, "#A95E09", 800);
+  if (o.perfect) {
+    const x = cx + 62, land = age - 0.72;
+    ctx.save();
+    ctx.globalAlpha *= catEase(land, 0.12);
+    ctx.translate(x, cy);
+    if (!S.calm) {
+      ctx.rotate(-0.09);
+      const k = 1 + 0.30 * (1 - catEase(land, 0.15)) - 0.065 * catPulse(land - 0.12, 0.14);
+      ctx.scale(k, k);
+    }
+    rr(-47, -13, 94, 26, 13); fs("#FFF0F3", "#D94572", 2);
+    ctx.fillStyle = "#CB3668"; paw(-32, 0, 13);
+    label(t("perfect"), 9, 1, 15, "#B8234F", 900);
+    glints(0, 0, 56, 18, land - 0.1, 6, 5);
+    ctx.restore();
+  }
+  news.forEach((line, i) => {
+    const enter = catEase(age - 0.32 - i * 0.07, 0.24), room = o.room && line === t("new_room", t("room_" + o.room));
+    ctx.save();
+    ctx.globalAlpha *= enter;
+    const ny = y + 216 + i * 22 + (S.calm ? 0 : 5 * (1 - enter));
+    if (room) {
+      rr(cx - 108, ny - 10, 216, 21, 10); fs("#E2F6E9");
+      glints(cx, ny, 113, 14, age - 0.49);
+    }
+    fitLabel(line, cx, ny, 14, room ? 196 : Math.min(290, W - 70), room ? "#267457" : "#AE5309", 800);
+    ctx.restore();
+  });
+  const compact = y - topY < 100;
+  const px = compact ? Math.max(20, cx - 150) + 8 : 16, py = compact ? y + 84 : topY + 5;
+  const paid = S.calm ? o.coins : Math.round(o.coins * catEase(age - 0.76, 0.28));
+  coinPill(px, py, S.coins - o.coins + paid, catPulse(age - 0.81, 0.34));
+  if (S.calm) return;
+  const n = Math.min(o.coins, 4);
+  for (let j = 0; j < n; j++) {
+    const k = clamp01((age - 0.43 - j * 0.068) / 0.41);
+    if (!k || k === 1) continue;
+    const bend = 4 * k * (1 - k);
+    const edge = compact ? px - 4 : 14;
+    const arcX = lerp(coinX, edge, catEase(k, 0.34)) + (px + 19 - edge) * catEase(k - 0.65, 0.35);
+    drawCoin(arcX + 2 * j * bend, lerp(cy, py + 17, k * k), 8 + 2 * bend);
+  }
+  glints(px + 19, py + 17, 24, 19, age - 0.80, 5, 5);
+}
+
 function drawOverlay() {
   const o = overlay;
+  const age = o.kind === "win" || o.kind === "lose" ? o.t : Math.min(o.t, time - (o.at ?? -9));
+  const enter = catEase(age, o.kind === "lose" ? 0.36 : 0.22);
+  ctx.save();
+  ctx.globalAlpha *= enter;
+  if (!S.calm && enter < 1 && o.kind !== "route") scaleAt(W / 2, H / 2, 1 + (1 - enter) * 0.035);
+  drawCardContents(o);
+  ctx.restore();
+}
+function drawCardContents(o) {
   if (o.kind === "route") return drawRoute(o);
   if (["stuck", "restart", "replace"].includes(o.kind)) return drawGameChoice(o);
   if (o.kind === "roompick") return drawRoomPick();
@@ -1649,21 +1832,24 @@ function drawOverlay() {
   if (o.kind === "calendar") return drawCalendar();
   if (o.kind === "twist") return drawTwistCard();
   buttons = buttons.filter(b => false);                                 // nothing behind the card can be tapped
-  const a = Math.min(1, o.t * 4), win = o.kind === "win";
-  ctx.fillStyle = `rgba(20, 26, 80, ${0.5 * a})`; ctx.fillRect(0, 0, W, H);
+  const a = ctx.globalAlpha, win = o.kind === "win";
+  ctx.fillStyle = win ? "rgba(20,26,80,0.5)" : "rgba(45,48,98,0.38)"; ctx.fillRect(0, 0, W, H);
   for (const c of confetti) {
     if (c.soft) {                                                     // an ordinary win: soft sparkles drifting up
       ctx.globalAlpha = a * Math.sin(Math.PI * clamp01(c.life / c.max)) * 0.85;
       ctx.fillStyle = c.color; twinkle(c.x, c.y, c.r); ctx.globalAlpha = a;
       continue;
     }
-    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+    ctx.save(); ctx.globalAlpha *= clamp01(c.life / 0.32); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
     ctx.fillStyle = c.color; ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); ctx.restore();
   }
   // the news on a win card: two lines at most, the biggest first (see winNews)
   const news = win ? winNews(o) : [], more = Math.max(0, news.length - 1) * 22;
-  const cw = Math.min(320, W - 40), ch = (o.relax && !win ? 376 : 372) + more;
-  const x = (W - cw) / 2, y = Math.max(topY + 50, (H - ch) / 2 + 20) + (1 - a) * 40;
+  const wide = H < 460 && W >= 480;
+  const cw = Math.min(wide ? 460 : 320, W - 40);
+  const ch = wide ? (win ? 290 + more : 260) : win ? 372 + more : o.relax ? 376 : 332;
+  const x = (W - cw) / 2, y = Math.max(topY + 50, (H - ch) / 2 + 20);
+  if (!S.calm) ctx.translate(0, (1 - a) * 10);
   ctx.globalAlpha = a;
 
   // Save the middle seat for her own cat on every win, even with an odd number of friends.
@@ -1684,49 +1870,71 @@ function drawOverlay() {
     drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, hop, lean);
   });
   card(x, y, cw, ch);
-  label(win ? t("win") : t("lose"), W / 2, y + 44, 29, INK, 900);
+  if (win && o.party) {
+    rr(W / 2 - 90, y + 5, 180, 21, 11); fs("#FFF0C6");
+    label(t("chapter_n", pageOf(levelIndex) + 1) + " complete!", W / 2, y + 16, 13, "#98500F", 800);
+  }
+  label(win ? t("win") : t("lose"), W / 2, y + (win && o.party ? 48 : 42), 28, win ? INK : "#50588E", 900);
 
   const bw = cw - 56;
   if (win) {
-    for (let i = 0; i < 3; i++) {                                    // the stars land one by one (sounds: main.js)
-      const pop = S.calm ? 1 : clamp01((o.t - STAR_AT[i]) * 4);
-      const k = S.calm ? 1 : 0.6 + 0.4 * easeOutBack(pop);
-      drawStar(W / 2 + (i - 1) * 64, y + 106 - (i === 1 ? 10 : 0) - (1 - pop) * 14, 26 * k, i < o.stars && pop > 0);
+    // On a short screen the balance shares the star row, away from the cats.
+    const compact = y - topY < 100, rad = compact ? 20 : 26;
+    for (let i = 0; i < 3; i++) {
+      const age = o.t - STAR_AT[i], sx = W / 2 + (compact ? 45 : 0) + (i - 1) * (compact ? 49 : 64);
+      const sy = y + 106 - (i === 1 ? 10 : 0);
+      drawStar(sx, sy, rad - 2, false);
+      if (i >= o.stars || age < 0) continue;
+      const rise = catEase(age, 0.18);
+      ctx.save();
+      ctx.globalAlpha *= rise;
+      const k = S.calm ? 1 : 0.55 + 0.45 * rise + 0.15 * catPulse(age - 0.07, 0.22);
+      drawStar(sx, sy - (S.calm ? 0 : 8 * (1 - rise)), rad * k, true);
+      glints(sx, sy, rad + 8, rad + 6, age - 0.13);
+      ctx.restore();
     }
     // time left, and how stars are won
     const head = attemptTimer ? t("time_left", clock(o.left)) : t("move_done", slides);
     fitLabel(head, W / 2, y + 148, 15, cw - 30, INK, 800);
     fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + 167, 14, cw - 30, SOFT, 700);
     // rewards
-    const cy = y + 191, text = t("coins_won", o.coins);
-    ctx.font = `800 18px ${FONT}`;
-    const tw = ctx.measureText(text).width;
-    drawCoin(W / 2 - tw / 2 - 12, cy, 11);
-    label(text, W / 2 + 12, cy + 1, 18, "#B8730A", 800);
-    news.forEach((line, i) => fitLabel(line, W / 2, y + 214 + i * 22, 14, cw - 30, "#D4620A", 800));
+    winRewards(o, y, news);
     // The first time a chapter is finished, its love note shows before she moves on.
     const leave = fn => () => {
       if (o.note >= 0 && !o.noteShown) { o.noteShown = true; openNote(o.note, fn); } else fn();
     };
     const hasNext = levelIndex + 1 < LEVELS.length;
-    const b1 = y + 236 + more, b2 = y + 306 + more;
-    if (isDaily || !hasNext) pillButton(x + 28, b1, bw, 54, t("home"), leave(goHome), true);
-    else pillButton(x + 28, b1, bw, 54, t("next"), leave(() => startLevel(levelIndex + 1)), true);
+    const b1 = y + (wide ? 230 : 236) + more, b2 = wide ? b1 : y + 306 + more;
+    const firstW = wide ? 145 : bw, firstH = wide ? 44 : 54;
+    const secondX = x + 28 + (wide ? firstW + 10 : 0), secondW = bw - (secondX - x - 28);
+    ctx.save();
+    const enter = catEase(o.t - 0.12, 0.32);
+    ctx.globalAlpha *= 0.45 + 0.55 * enter;
+    if (!S.calm) ctx.translate(0, 7 * (1 - enter));
+    const next = !isDaily && hasNext;
+    pillButton(x + 28, b1, firstW, firstH, t(next ? "next" : "home"), leave(next ? () => startLevel(levelIndex + 1) : goHome), true);
+    glints(x + 28 + firstW / 2, b1 + firstH / 2, firstW * 0.52, 31, o.t - 0.31, 6, 5);
+    if (!S.calm && !wide) ctx.translate(0, 4 * (1 - enter));
     const retry = leave(() => startLevel(levelIndex, isDaily));
     const tryThree = !o.perfect;
-    if (!isDaily && hasNext) {
-      pillButton(x + 28, b2, tryThree ? 92 : bw, 44, t("home"), leave(goHome), false);
-      if (tryThree) pillButton(x + 130, b2, bw - 102, 44, t("try_three"), retry, false, { text: 0.34 });
-    } else pillButton(x + 28, b2, bw, 44, t(tryThree ? "try_three" : "again"), retry, false);
+    if (next) {
+      pillButton(secondX, b2, tryThree ? 92 : secondW, 44, t("home"), leave(goHome), false);
+      if (tryThree) pillButton(secondX + 102, b2, secondW - 102, 44, t("try_three"), retry, false, { text: 0.34 });
+    } else pillButton(secondX, b2, secondW, 44, t(tryThree ? "try_three" : "again"), retry, false);
+    ctx.restore();
   } else {
+    const moonY = y + 72;
+    ctx.fillStyle = "#EEBA5E"; drawShape("c", W / 2, moonY, 9);
     fitLabel(catsLeft === 1 ? t("need_bed1") : t("need_bed", catsLeft), W / 2, y + 96, 16, cw - 30, SOFT, 700);
     // a Snooze buys 30 more seconds and drops you back into the level
     const have = S.pu.snooze > 0 || S.coins >= POWERUPS[1].price;
-    pillButton(x + 28, y + 130, bw, 50, t("use_snooze"), useSnooze, have, { dim: !have, text: 0.34 });
-    pillButton(x + 28, y + 198, bw, 50, t("retry"), () => startLevel(levelIndex, isDaily), !have);
-    pillButton(x + 28, y + 266, bw, 44, t("home"), goHome, false);
+    const actionW = wide ? (bw - 12) / 2 : bw;
+    const right = wide ? W / 2 + 6 : x + 28;
+    pillButton(x + 28, y + 130, actionW, 50, t("use_snooze"), useSnooze, have, { dim: !have, text: 0.34 });
+    pillButton(right, y + (wide ? 130 : 198), actionW, 50, t("retry"), () => startLevel(levelIndex, isDaily), !have);
+    pillButton(x + 28, y + (wide ? 198 : 266), o.relax ? actionW : bw, 44, t("home"), goHome, false);
     // the first time time runs out: one tap turns the clock off (Settings, Timer) and tries again
-    if (o.relax) pillButton(x + 28, y + 318, bw, 44, t("relax_q"), () => { S.timer = false; save(); startLevel(levelIndex, isDaily); }, false, { fill: "#FFF4CC" });
+    if (o.relax) pillButton(right, y + (wide ? 198 : 318), actionW, 44, t("relax_q"), () => { S.timer = false; save(); startLevel(levelIndex, isDaily); }, false, { fill: "#FFF4CC" });
   }
   ctx.globalAlpha = 1;
 }
@@ -1852,7 +2060,9 @@ function drawToast() {
   const w = Math.min(W - 2 * margin, Math.max(88, width + padding)), h = Math.max(44, lines.length * 18 + 16);
   const x = (W - w) / 2, y = game || sticky ? topY + 2 : (hasTabs() ? tabTop() : H - safeArea().b) - h - 10;
   ctx.save();
-  if (!sticky && !S.calm) ctx.globalAlpha = clamp01(Math.min(age / 0.15, (2 - age) / 0.4));
+  const show = Math.min(catEase(age, 0.2), sticky ? 1 : catEase(2 - age, 0.4));
+  ctx.globalAlpha = show;
+  if (!S.calm) ctx.translate(0, (game || sticky ? -6 : 6) * (1 - show));
   rr(x, y, w, h, 18); fs("rgba(37, 42, 92, 0.96)");
   lines.forEach((line, i) => fitLabel(line, W / 2 - (sticky ? 9 : 0), y + h / 2 + 1 + (i - (lines.length - 1) / 2) * 18, 15, w - padding, "#FFFFFF", 800));
   if (sticky) {
