@@ -116,28 +116,32 @@ function tapBox(x, y, w, h) {
   const width = Math.max(44, w), height = Math.max(44, h);
   return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
 }
-// Compress only the drawing. The target stays put under the finger.
+// A quick tap can finish between frames. Keep its feedback on the
+// original surface and let the spring finish after the finger lifts.
+let tapPulse = null;
 function pressFeedback(x, y, w, h) {
-  if (S.calm) { ctx.globalAlpha *= 0.82; return; }
-  const k = 0.055 * catEase(time - (press.at ?? time) + 0.03, 0.09);
-  ctx.translate(x + w / 2, y + h / 2);
-  ctx.scale(1 - k * 0.32, 1 - k);
-  ctx.translate(-x - w / 2, -y - h / 2);
+  const p = tapPulse;
+  if (!p || p.overlay !== overlay || p.moved || p.skip || time - p.at >= 0.12 ||
+      p.x < x || p.x > x + w || p.y < y || p.y > y + h) return 0;
+  const age = time - p.at;
+  const k = age < 0.05 ? easeInOutSine(age / 0.05) : 1 - easeOutBackK((age - 0.05) / 0.07);
+  if (S.calm) { ctx.globalAlpha *= 1 - 0.18 * k; return 0; }
+  scaleAt(x + w / 2, y + h / 2, 1 - 0.06 * k);
+  return k * 2;
 }
 function roundButton(x, y, size, icon, onTap, o) {
   o = o || {};
-  const down = !o.dim && pressedIn(x, y, size, size) ? 3 : 0;
   ctx.save();
-  if (down) pressFeedback(x, y, size, size);
+  const down = o.dim ? 0 : pressFeedback(x, y, size, size);
   const cx = x + size / 2, cy = y + size / 2 + (S.calm ? 0 : down);
   if (o.dim) ctx.globalAlpha *= 0.45;
-  if (!down) { ctx.fillStyle = "#8FB4E3"; oval(cx, cy + 4, size / 2, size / 2); ctx.fill(); }
+  ctx.fillStyle = "#8FB4E3"; oval(cx, cy + 4 - down, size / 2, size / 2); ctx.fill();
   ctx.fillStyle = "#FFFFFF"; oval(cx, cy, size / 2, size / 2); ctx.fill();
   drawIcon(icon, cx, cy, size / 44, o.color || INK);
   if (o.badge !== undefined) {
     const bx = x + size - 6, by = y + 6 + (S.calm ? 0 : down), plus = o.badge === "+";
     ctx.fillStyle = plus ? "#2F9E5B" : INK; oval(bx, by, 11, 11); ctx.fill();
-    ctx.fillStyle = "#FFFFFF"; ctx.font = `800 13px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#FFFFFF"; ctx.font = `800 14px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(o.badge), bx, by + 1);
   }
   ctx.restore();
@@ -148,13 +152,11 @@ function roundButton(x, y, size, icon, onTap, o) {
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || {};
-  const held = !o.dim && !o.quiet && pressedIn(x, y, w, h);
-  const down = held && !S.calm ? 4 : 0;
   ctx.save();
-  if (held) pressFeedback(x, y, w, h);
+  const down = o.dim ? 0 : pressFeedback(x, y, w, h);
   if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
   if (!o.quiet) {
-    if (!down) { rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#B94D08" : "#E2C9A2"; ctx.fill(); }
+    rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#B94D08" : "#E2C9A2"; ctx.fill();
     rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? "#E5660A" : (o.fill || "#FFF8EC"); ctx.fill();
     if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill(); }
     else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
@@ -177,10 +179,10 @@ function card(x, y, w, h) {
 
 function label(text, x, y, size, color, weight, align, maxW) {
   ctx.save();
-  size = Math.max(12, size);
+  size = Math.max(14, size);
   ctx.fillStyle = color || INK; ctx.font = `${weight || 800} ${size}px ${FONT}`;
-  while (maxW && size > 12 && ctx.measureText(text).width > maxW) {
-    size = Math.max(12, size - 1);
+  while (maxW && size > 14 && ctx.measureText(text).width > maxW) {
+    size = Math.max(14, size - 1);
     ctx.font = `${weight || 800} ${size}px ${FONT}`;
   }
   ctx.textAlign = align || "center"; ctx.textBaseline = "middle";

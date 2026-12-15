@@ -94,11 +94,7 @@ Object.assign(PATTERNS, {
   kv_snow: (x, y, w, h) => {
     ctx.fillStyle = roomShade(y, h, "#AFC4E6", "#E6EEFA"); ctx.fillRect(x, y, w, h);
     oval(x + w * 0.5, y + h * 1.08, w * 0.8, h * 0.3); fs("#FFFFFF");
-    ctx.fillStyle = "#FFFFFF";
-    for (let i = 0; i < 16; i++) {                       // snowflakes drift down slowly (calm motion: they stay still)
-      const fall = S.calm ? 0 : time * 9;
-      oval(x + (i * 27.3) % w, y + ((i * 37.1 + fall) % h), i % 3 ? 1.8 : 2.6, i % 3 ? 1.8 : 2.6); ctx.fill();
-    }
+    weatherSnow(x, y, w, h, 10, 0.85);
   },
 });
 
