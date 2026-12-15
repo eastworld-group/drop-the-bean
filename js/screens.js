@@ -155,21 +155,21 @@ const homeCat = { blinkAt: 2, tiltAt: 1, side: 1, earAt: 3.5, ear: -1, pawAt: 5,
 function homeUpdate(dt, time = stageTime()) {
   if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
   const h = homeCat;
-  if (S.calm) {
-    h.fx.length = 0; h.purr = 0; h.squishT = h.purrUntil = -9;
-    return;
-  }
-  h.purr = time > h.purrUntil + 0.56 ? 0 : clamp01(h.purr + (time < h.purrUntil ? dt / 0.18 : -dt / 0.56));
   if (time - h.blinkAt > 0.62) h.blinkAt = time + 3 + Math.random() * 4;
   if (time - h.tiltAt > 2.9) {
     h.tiltAt = time + 2.5 + Math.random() * 5;
     h.side = Math.random() < 0.5 ? 1 : -1;
   }
+  if (S.calm) {
+    h.fx.length = 0; h.purr = 0; h.squishT = h.purrUntil = -9;
+    return;
+  }
+  h.purr = time > h.purrUntil + 0.56 ? 0 : clamp01(h.purr + (time < h.purrUntil ? dt / 0.18 : -dt / 0.56));
   if (time - h.earAt > 0.55) {
     h.earAt = time + 2.5 + Math.random() * 6;
     h.ear = Math.random() < 0.5 ? 1 : -1;
   }
-  if (time - h.pawAt > 2.2) {
+  if (time - h.pawAt > 0.45) {
     h.pawAt = time + 6 + Math.random() * 8;
     h.paw *= -1; h.knead = Math.random() < 0.55;
   }
@@ -192,35 +192,38 @@ function purrHome() {
 }
 function drawHomeCat(cx, cy, s, time = stageTime()) {
   const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
-  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: S.calm ? 0 : 1, wag: 0 };
+  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, wag: 0 };
+  const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
+  const purr = S.calm ? 0 : catEase(h.purr, 1);
+  const tilt = h.side * catPulse(glance - 0.38, 2.3) * (1 - purr);
+  const blink = catEase(time - h.blinkAt, 0.22) - catEase(time - h.blinkAt - 0.31, 0.31);
+  pose.neckJoint = h.neck; pose.clock = t;
+  pose.look = h.side * (catEase(glance, 0.47) - catEase(glance - 1.9, 1)) * (1 - purr);
+  pose.tilt = tilt * 0.128 + pose.look * 0.026;
+  pose.breathe = 1 + (S.calm ? 0.009 : 0.014) * Math.sin(t * 1.5);
+  pose.blink = Math.max(blink, purr);
   if (!S.calm) {
-    const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
-    const purr = catEase(h.purr, 1);
-    const tilt = h.side * catPulse(glance - 0.38, 2.3) * (1 - purr);
-    const blink = catEase(time - h.blinkAt, 0.22) - catEase(time - h.blinkAt - 0.31, 0.31);
-    const jump = catPulse(tap - 0.1, 0.42);
-    const press = catPulse(tap, 0.2) * 0.076 + catPulse(tap - 0.46, 0.23) * 0.056 - jump * 0.044;
+    const jump = catArc(tap - 0.1, 0.42);
+    const press = catPulse(tap, 0.1) * 0.076 + catPulse(tap - 0.52, 0.14) * 0.056 - jump * 0.044;
     const twitch = catPulse(time - h.earAt, 0.24) - 0.33 * catPulse(time - h.earAt - 0.24, 0.31);
     const flatten = 1.65 * catPulse(tap, 0.24) - 0.42 * catPulse(tap - 0.24, 0.3);
     const wrap = (catEase(time - h.wrapAt, 1.45) - catEase(time - h.wrapAt - 4.4, 1.6))
       * (1 - catEase(tap, 0.42) * purr);
-    const idle = catPulse(time - h.pawAt, 2.2) * (1 - purr) * (1 - wrap);
+    const idle = catPulse(time - h.pawAt, 0.45) * (1 - purr) * (1 - wrap);
     const knead = Math.max(h.knead ? idle : 0, purr * catEase(tap - 0.42, 0.32)) * Math.sin(t * 8.1);
-    pose.neckJoint = h.neck;
-    pose.look = h.side * (catEase(glance, 0.47) - catEase(glance - 1.9, 1)) * (1 - purr);
-    pose.tilt = tilt * 0.128 + pose.look * 0.026 - 0.039 * knead;
+    pose.tilt -= 0.039 * knead;
     pose.nod = 1.9 * blink - 1.7 * jump + 1.6 * catPulse(tap - 0.4, 0.28) + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
     pose.shift = 1.24 * Math.sin(t * 0.92) + 1.65 * knead - h.paw * idle;
     pose.haunch = jump * 1.8 - press * 14;
     pose.earL = flatten - 0.25 * pose.look + (h.ear < 0 ? twitch : 0);
     pose.earR = flatten * 0.87 + 0.3 * pose.look + (h.ear > 0 ? twitch : 0);
-    pose.breathe = 1 + 0.014 * Math.sin(t * 1.5);
-    pose.sway = 1; pose.clock = t; pose.swish = tap; pose.wrap = wrap;
-    pose.curl = catPulse(time - h.curlAt, 1.5) + 0.65 * jump;
+    pose.sway = 1; pose.swish = tap; pose.wrap = wrap;
+    pose.tailCurl = lag => catPulse(time - h.curlAt - lag, 1.5) + 0.65 * catArc(tap - 0.1 - lag, 0.42);
+    pose.tailWag = lag => 0.065 * catArc(tap - 0.1 - lag, 0.42) - 0.04 * catPulse(tap - 0.52 - lag, 0.14);
     pose.pawLift = h.knead ? 0 : idle * (0.91 + 0.13 * Math.sin(8 * (time - h.pawAt)));
     pose.pawSide = h.paw;
     pose.kneadL = knead; pose.kneadR = -knead; pose.tuck = 0.56 * jump;
-    pose.blink = Math.max(blink, purr); pose.smile = purr;
+    pose.smile = purr;
     pose.sx = 1 + press * 0.65; pose.sy = 1 - press; pose.hop = jump * 7;
     cy += press * s * 0.4;
   }
@@ -1276,7 +1279,7 @@ function drawGuide() {
   const pts = [[bcx, bcy]];
   for (const [dr, dc] of g.path) { const q = pts[pts.length - 1]; pts.push([q[0] + dc * cell, q[1] + dr * cell]); }
   const ph = S.calm ? 0.78 : ((time - guideAt) % 2.4) / 2.4;
-  const travel = clamp01((ph - 0.18) / 0.6), along = travel * (pts.length - 1);
+  const travel = catSine((ph - 0.18) / 0.6), along = travel * (pts.length - 1);
   const i = Math.min(pts.length - 2, Math.floor(along)), f = along - i;
   const x = lerp(pts[i][0], pts[i + 1][0], f), y = lerp(pts[i][1], pts[i + 1][1], f);
   const a = ph < 0.1 ? ph / 0.1 : ph > 0.88 ? (1 - ph) / 0.12 : 1;
@@ -1417,12 +1420,18 @@ function drawPopups() {
 }
 
 // A quick perk for the star chimes, a slower, curious tilt when time runs out.
-function drawResultCat(x, y, key, i, win, elapsed, hop, lean) {
+function drawResultCat(x, y, key, i, win, elapsed, stars = 0) {
+  // One clean jump on the last earned star. Closely spaced chimes
+  // must not stack parabolas or start another jump before touchdown.
+  const age = win && stars && !S.calm ? elapsed - STAR_AT[stars - 1] - 0.04 : -1;
+  const beat = catArc(age, 0.28), hop = beat * (6 + stars), lean = beat * (stars === 2 ? -0.075 : 0.075);
+  const squash = 0.06 * catPulse(age - 0.28, 0.14) + 0.04 * catPulse(age + 0.1, 0.1);
   const t = elapsed - i * 0.035;
   const wake = S.calm ? 1 : catEase(t, win ? 0.30 : 0.46);
   const stir = S.calm ? 0 : catPulse(t, win ? 0.36 : 0.52);
   const joy = clamp01(hop / 6);
-  drawCat(x, y, 64, key, {
+  drawCat(x, y + squash * 23.68, 64, key, {
+    sx: 1 + squash * 0.65, sy: 1 - squash, tailWag: lag => catArc(age - lag, 0.28) * 0.065,
     seed: i * 0.7, wake, noShadow: true, hat: hatFor(key), neck: neckFor(key),
     still: true, breath: S.calm ? 0 : 1, hop, lean, wag: 0,
     sway: win && !S.calm ? 0.7 : undefined, clock: time + i,
@@ -1434,7 +1443,7 @@ function drawResultCat(x, y, key, i, win, elapsed, hop, lean) {
 
 // Move toward the current spot in the bed, even if she keeps dragging it.
 function drawTuck(fl) {
-  const p = fl.f.t, u = clamp01((p - 0.1) / 0.9), e = catEase(u, 1);
+  const p = fl.f.t, u = clamp01((p - 0.1) / 0.9), e = catSine(u);
   const arc = 4 * u * (1 - u), push = catPulse(p, 0.22);
   const start = gx + (fl.f.fc + 0.5) * cell;
   const x = lerp(start, fl.tx, e);
@@ -1555,9 +1564,9 @@ function drawGame() {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     if (!(oneway[r] && oneway[r][c] >= 0) || !bedAtCell(r, c, null)) continue;
     const k = r * cols + c, ft = arrowT[k] === undefined ? 9 : time - arrowT[k], fl = ft < 0.6 ? 1 - ft / 0.6 : 0;
-    const held = drag && bedAtCell(r, c, null) === drag.bed ? -3 : 0;
-    ctx.globalAlpha = 0.92;
-    chevron(gx + (c + 0.22) * cell, gy + (r + 0.79) * cell + held, cell * 0.14 * (1 + fl * 0.2), oneway[r][c], fl > 0 ? "#C22B3F" : "#FFFFFF", fl > 0 ? "#FFFFFF" : "rgba(20, 28, 90, 0.75)");
+    const held = !S.calm && drag && bedAtCell(r, c, null) === drag.bed ? -3 : 0;
+    ctx.globalAlpha = S.calm ? 0.92 - 0.3 * fl : 0.92;
+    chevron(gx + (c + 0.22) * cell, gy + (r + 0.79) * cell + held, cell * 0.14 * (S.calm ? 1 : 1 + fl * 0.2), oneway[r][c], fl > 0 ? "#C22B3F" : "#FFFFFF", fl > 0 ? "#FFFFFF" : "rgba(20, 28, 90, 0.75)");
     ctx.globalAlpha = 1;
   }
 
@@ -1859,15 +1868,7 @@ function drawCardContents(o) {
   if (win) kinds.splice(middle, 0, S.hero);
   const step = Math.min(62, (cw - 40) / (middle * 2 + 1));
   kinds.forEach((k, i) => {
-    let hop = 0, lean = 0;
-    if (win && i === middle && !S.calm) {
-      for (let j = 0; j < o.stars; j++) {
-        // The crest meets the chime at STAR_AT + 0.18 (main.js).
-        const beat = catPulse(o.t - STAR_AT[j] - 0.04, 0.28);
-        hop += beat * (7 + j); lean += beat * (j === 1 ? -0.075 : 0.075);
-      }
-    }
-    drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, hop, lean);
+    drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, i === middle ? o.stars : 0);
   });
   card(x, y, cw, ch);
   if (win && o.party) {

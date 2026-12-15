@@ -296,9 +296,9 @@ function frame(now) {
     update(dt);
     musicTick();
     // When nothing is moving and nobody is touching, draw less often to save battery.
-    const boardBusy = screen === "game" && (drag || aim || assist || thinking || stuckJob || effects.length ||
+    const boardBusy = screen === "game" && (drag || (!S.calm && aim) || assist || thinking || stuckJob || effects.length ||
       popups.length || time - lastPushT < 0.6 || (!S.calm && time - lastTuckT < 0.52) ||
-      leaving.length || confetti.length || introT < 2 || (!S.calm && overlay && overlay.kind === "win"));
+      leaving.length || confetti.length || (!S.calm && introT < 2) || (!S.calm && overlay && overlay.kind === "win"));
     const stageBusy = overlay ? false : (screen === "home" && homeBusy()) ||
       (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel);
     const busy = fade > 0 || feedbackBusy() || time - lastInput < 0.6 || (!overlay && time >= nextCatMotion) ||

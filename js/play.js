@@ -491,14 +491,18 @@ function playExtras(dt, ease) {
     if (assist.wait <= 0) assistStep();
   }
   for (const group of [beds, leaving]) for (const b of group) {
+    if (S.calm) {
+      b.x = b.c; b.y = b.r; b.nx = b.ny = 0;
+    }
     if (b.arriving && Math.abs(b.x - b.c) + Math.abs(b.y - b.r) < 0.075) {
       b.arriving = false; b.stopT = time;
     }
   }
   for (const b of balls) {
+    if (S.calm) { b.x = b.c; b.y = b.r; continue; }
     const px = b.x, py = b.y;
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
-    if (!S.calm) b.rot += ((b.x - px) + (b.y - py)) * 2.6;      // it rolls a little as it goes (not with calm motion)
+    b.rot += ((b.x - px) + (b.y - py)) * 2.6;      // it rolls a little as it goes (not with calm motion)
   }
   for (const p of popups) p.t += dt;
   popups = popups.filter(p => p.t < p.life);
@@ -1175,7 +1179,9 @@ function dragTo(px, py) {
     }
     if (Math.abs(dr) > 0.9 || Math.abs(dc) > 0.9) {         // blocked: lean into the obstacle so the reason shows
       const across = d.axis === "x";
-      if (across) bed.nx = Math.sign(dc) * 0.09; else bed.ny = Math.sign(dr) * 0.09;
+      if (!S.calm) {
+        if (across) bed.nx = Math.sign(dc) * 0.09; else bed.ny = Math.sign(dr) * 0.09;
+      }
       if (time - lastBump > 0.25) {                         // and a short, gentle shake of this bed alone
         bed.shakeT = time; bed.shakeX = across ? 1 : 0; bed.shakeY = across ? 0 : 1;
       }

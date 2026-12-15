@@ -733,13 +733,15 @@ function catPlume(C, paint, lw, o, w, detail, front) {
     const prev = TAIL_GUIDES[k], start = TAIL_GUIDES[k + 1], end = TAIL_GUIDES[k + 2], next = TAIL_GUIDES[k + 3];
     const stride = o.stride || 0;
     for (let i = 0; i <= 7; i++) {
-      const u = i / 7, j = 2 * i, lag = u * 0.34;
-      const t = (o.clock ?? time) - lag, swish = (o.swish ?? -1) - lag * 0.55;
-      const wave = (o.sway || 0) * (5.4 * Math.sin(t * 1.34 - 1.6 * u) + 2.1 * Math.sin(t * 2.3 - 3 * u));
+      const u = i / 7, j = 2 * i, lag = u * CAT_TAIL_LAG;
+      const t = (o.clock ?? time) - lag, swish = (o.swish ?? -1) - lag;
+      // Preserve the resting wave's spatial shape. Only action timing
+      // propagates down the plume, from the anchored root to the tip.
+      const wave = (o.sway || 0) * (5.4 * Math.sin(t * 1.34 - 1.8948 * u) + 2.1 * Math.sin(t * 2.3 - 3.506 * u));
       const whip = catPulse(swish, 0.87) * Math.sin(swish * 10) * 10;
       const counter = stride * 4 * Math.sin((o.phase || 0) - 1.1 * u);
-      const curl = ((o.curl || 0) + 0.45 * stride) * u ** 4 * (1 - wrap);
-      const bend = u * (wave + whip + counter + 100 * (o.wag || 0));
+      const curl = ((o.tailCurl ? o.tailCurl(lag) : o.curl || 0) + 0.45 * stride) * u ** 4 * (1 - wrap);
+      const bend = u * (wave + whip + counter + 100 * (o.tailWag ? o.tailWag(lag) : o.wag || 0));
       tailX[i] = lerp(a * prev[j] + b * start[j] + c * end[j] + d * next[j], TAIL_WALK[j], stride)
         + (1 - wrap) ** 3 * (bend - 5 * curl);
       tailY[i] = lerp(a * prev[j + 1] + b * start[j + 1] + c * end[j + 1] + d * next[j + 1], TAIL_WALK[j + 1], stride)
@@ -911,9 +913,6 @@ function catForeleg(C, x, y, angle, length, bend, d, lw) {
   ctx.restore();
 }
 
-// In cat units, shared with the post placement and claw marks in the room.
-const SCRATCH_PAW = { x: 30, y: -9, spread: 8.5, stroke: 5.8 };
-
 // Each paw stays in its original paint coordinates. The shoulder travels
 // with the chest, while the elbow folds outward as that foot leaves the floor.
 function catLeg(C, paint, o, d, lw, detail, w) {
@@ -932,14 +931,11 @@ function catLeg(C, paint, o, d, lw, detail, w) {
     y = lerp(y, foot.y, gait) - 18 * gait * (1 - gait);
   }
   const stand = o.stand || 0;
-  const contact = o.contact && o.contact.side === d ? o.contact.amount : 0;
+  const target = o.contact && (o.contact.side === d ? o.contact : o.contact[d]);
+  const contact = target ? target.amount : 0;
   if (contact) {
-    x = lerp(x, o.contact.x, contact); y = lerp(y, o.contact.y, contact);
-  }
-  if (stand) {
-    // Two separate lanes on the post. Opposite strokes keep both feet in view.
-    x = lerp(x, dir * SCRATCH_PAW.x + d * SCRATCH_PAW.spread, stand);
-    y = lerp(y, SCRATCH_PAW.y, stand) + d * SCRATCH_PAW.stroke * (o.rake || 0);
+    x = lerp(x, target.x, contact);
+    y = lerp(y, target.y, contact);
   }
   x = lerp(-13 + d * 8, d * 11, w) + (x - d * 11) * seated;
   y = lerp(20 - d, 35, w) + (y - 35) * seated;
@@ -947,12 +943,22 @@ function catLeg(C, paint, o, d, lw, detail, w) {
   if (bend) {
     const unfold = catEase(bend, 0.82);
     let shoulder = lerp(d * 12 + (o.shift || 0) + dir * (8 * stretch + 12 * gait + 5 * reach)
-      + d * 5 * contact, dir * 14 + d * 7, stand);
+      + d * 5 * contact, dir * 23 + d * 7, stand);
     let shoulderY = lerp(lerp(22 + stretch * 3 - 5 * contact, 17 + d * Math.sin(phase), gait), -4, stand);
     if (foot) {
       // Let the shoulder follow a planted foot on a slope before shortening the step.
       shoulder += gait * Math.max(-3, Math.min(3, 0.22 * (x - shoulder)));
       shoulderY += gait * Math.max(0, Math.min(6, y - shoulderY - 18));
+    }
+    if (contact && target.planted) {
+      // Roll the shoulder forward with the chest. Keep a little bend
+      // even at full contact, before applying the universal hard limit.
+      const distance = Math.hypot(x - shoulder, y - shoulderY);
+      if (distance > 20) {
+        const roll = (1 - 20 / distance) * contact;
+        shoulder += (x - shoulder) * roll;
+        shoulderY += (y - shoulderY) * roll;
+      }
     }
     // Bound the actual joint, including planted feet and arbitrary touch targets.
     // Stop at the limit even when the target is outside the room.
@@ -964,7 +970,7 @@ function catLeg(C, paint, o, d, lw, detail, w) {
   }
   ctx.save(); ctx.translate(x, y);
   ctx.rotate(seated * (-pitch + dir * (0.16 * (foot ? foot.lift : 0) * gait - 0.12 * stretch) + d * lift * 0.23));
-  const size = foot ? lerp(1, 0.91 * foot.scale, gait) : 1;
+  const size = foot ? lerp(1, 0.91 * foot.scale, gait) : 1 - 0.12 * stand;
   const mitten = Math.max(stand, contact, reach, lift, stretch);
   ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.12 * knead + 0.35 * mitten));
   ctx.translate(0, -35);
@@ -1137,7 +1143,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
         ctx.beginPath(); ctx.moveTo(d * 9, -7); ctx.quadraticCurveTo(d * 11, -5, d * 15, -5); ctx.stroke();
       }
       const look = o.neckJoint ? o.neckJoint.eyes : o.look || 0;
-      ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5);
+      ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5 + (o.gazeY || 0));
       ctx.scale(1, open);
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; ctx.stroke();
@@ -1212,6 +1218,12 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
 const CAT_HAT_HEIGHT = { party: 53, wizard: 52, tophat: 48, beanie: 45, santa: 47 };
 
 // Ease from rest to rest, or out and back, over a fixed number of seconds.
+const CAT_TAIL_LAG = 0.12;
+const catSine = u => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(u));
+function catArc(t, duration) {
+  const u = clamp01(t / duration);
+  return 4 * u * (1 - u);
+}
 function catEase(t, duration) {
   const u = clamp01(t / duration);
   return u * u * (3 - 2 * u);
@@ -1223,6 +1235,13 @@ function catPulse(t, duration) {
 // A live cat owns its neck state. Repainting a timestamp cannot advance it.
 // Keep the eyes just ahead of the head when tracking a moving toy.
 function catNeck(joint, o) {
+  // Scripted glances already have independently timed eye and skull
+  // tracks. Sampling those directly also makes contact frame-rate invariant.
+  if (o.headLook != null) {
+    joint.at = o.clock; joint.eyes = o.look; joint.look = o.headLook;
+    joint.tilt = o.tilt; joint.nod = o.nod;
+    return;
+  }
   const now = o.clock ?? time, dt = Math.max(0, now - (joint.at ?? now));
   const follow = 1 - Math.exp(-14 * dt);
   joint.at = now;
@@ -1324,6 +1343,7 @@ function drawCat(cx, cy, s, key, o) {
       ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 12 * (o.stride || 0) + (o.stand || 0)) * (o.direction || 1),
         (neck.nod || 0) + 16 * stretch + 6 * (o.stride || 0) - 32 * (o.stand || 0));
     }
+    if (o.muzzle) ctx.translate(o.muzzle.x, o.muzzle.y);
     catHeadPose(ctx, shape, w, neck.tilt);
     if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
     paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick);
@@ -1531,7 +1551,7 @@ function drawPlank(x, y, s) {
 }
 // "open" grows from 0 to 1 just after the board breaks.
 function drawHole(x, y, s, open) {
-  const k = 0.55 + 0.45 * open, m = s * (1 - k) / 2;
+  const k = 0.55 + 0.45 * catSine(open), m = s * (1 - k) / 2;
   rr(x + 3 + m, y + 3 + m, s - 6 - 2 * m, s - 6 - 2 * m, s * 0.2); ctx.fillStyle = "#3B2614"; ctx.fill();
   rr(x + 6 + m, y + 7 + m, s - 12 - 2 * m, s - 12 - 2 * m, s * 0.18); ctx.fillStyle = "#140C14"; ctx.fill();
   // broken plank ends around the edge
@@ -1564,7 +1584,7 @@ function drawArrowTile(x, y, s, way, TH, flash, r, c) {
   ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(WAY_TURN[way]);
   rr(-s * 0.36, -s * 0.07, s * 0.5, s * 0.14, s * 0.07); ctx.fillStyle = mix(TH.tiles[0], TH.tray, 0.32); ctx.fill();
   ctx.restore();
-  const k = 1 + flash * 0.18;
+  const k = S.calm ? 1 : 1 + flash * 0.18;
   chevron(x + s / 2 + [0, 0, -1, 1][way] * s * 0.06, y + s / 2 + [-1, 1, 0, 0][way] * s * 0.06, s * 0.26 * k, way, flash > 0 ? "#C22B3F" : TH.tray);
 }
 
@@ -1656,14 +1676,14 @@ function drawBedCat(x, y, s, key, seed, f, going, lt) {
   const land = settle ? 0.115 * catPulse(landed, 0.13) - 0.032 * catPulse(landed - 0.12, 0.14) : 0;
   const rock = settle ? catPulse(landed, 0.15) - 0.55 * catPulse(landed - 0.12, 0.14) : 0;
   const stretch = cheer ? catPulse(age - 0.07, 0.25) * 0.09 : 0;
-  const bounce = cheer ? catPulse(age - 0.21, 0.24) : 0;
-  const squash = land - stretch + (cheer ? catPulse(age - 0.39, 0.14) * 0.045 : 0);
+  const bounce = cheer ? catArc(age - 0.21, 0.24) : 0;
+  const squash = land - stretch + (cheer ? catPulse(age - 0.45, 0.14) * 0.045 : 0);
   drawCat(x, y + squash * s * 0.3, s * 0.84, key, {
     seed, wake, still: true, noShadow: true, nap: !settle, breath: 1,
     lean: 0.06 * rock, earL: 0.7 * rock, earR: 0.38 * rock,
     tuck: bounce * 0.55, tilt: bounce * 0.065,
     hat: hatFor(key), neck: neckFor(key), sx: 1 + squash * 0.7, sy: 1 - squash,
-    hop: bounce * 7, wag: bounce * 0.055, smile: cheer ? catPulse(age - 0.23, 0.16) : 0,
+    hop: bounce * 7, wag: cheer ? catArc(age - 0.21 - CAT_TAIL_LAG, 0.24) * 0.055 : 0, smile: cheer ? catPulse(age - 0.23, 0.16) : 0,
   });
 }
 
@@ -1674,7 +1694,7 @@ function drawBed(bed, lifted, intro) {
   const going = bed.need === 0;
   const lt = going ? bed.leaveT : 0;
   const fade = going ? clamp01((lt - 0.65) / 0.3) : 0;
-  let ox = gx + (bed.x + bed.nx) * s, oy = gy + (bed.y + bed.ny) * s - (S.calm ? 0 : fade * s * 0.3);
+  let ox = gx + (bed.x + bed.nx) * s, oy = gy + (bed.y + bed.ny) * s - (S.calm ? 0 : catSine(fade) * s * 0.3);
   let sx = 1, sy = 1, lift = 0;
   if (!S.calm) {
     const pick = bed.popT ?? -9, drop = bed.dropT ?? -9;
