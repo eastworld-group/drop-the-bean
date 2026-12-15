@@ -72,10 +72,10 @@ const NECKS = [
   { id: "sweater", price: 200, season: "xmas" },
 ];
 const POWERUPS = [
-  { id: "hint", price: 30 }, { id: "snooze", price: 25 }, { id: "treat", price: 45 },
+  { id: "hint", price: 30 }, { id: "snooze", price: 25 }, { id: "treat", price: 35 }, { id: "peek", price: 10 },
 ];
 // With the clock off, keep her Snoozes but leave them out of gifts and the Shop.
-const puOpen = id => id === "hint" || id === "treat" || (id === "snooze" && !!S.timer);
+const puOpen = id => id === "hint" || id === "treat" || (id === "peek" && S.peekGift) || (id === "snooze" && !!S.timer);
 /* ---------- the cat room ----------
    One room with 16 spots. Each spot takes one thing from its own list. The spot id is also
    the name of its list. Wallpaper, floor and window view start with a free choice; every
@@ -311,8 +311,8 @@ let xmasYear = christmasYear();
 /* ---------- saved on this device ---------- */
 const SAVE_KEY = "dropthebean.save.v2";
 function freshSave() {
-  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0 }, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
-    neck: "", necks: [], sound: true, music: true, track: 0, meow: 0, timer: true, shapes: false, calm: false,
+  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0 }, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
+    neck: "", necks: [], sound: true, music: true, track: 0, meow: 0, timer: false, shapes: false, calm: false,
     daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
@@ -404,6 +404,9 @@ function cleanSpot(p) {
       Array.isArray(a) && a.length === 2 && occupy(a[0], a[1]) && !"c^v<>".includes(l.map[a[0]][a[1]]));
   }
   if (!valid(p.board)) return null;
+  if (p.safe && !valid(p.safe)) delete p.safe;
+  p.pending = Array.isArray(p.pending) ? p.pending.slice(-SPOT_UNDO).filter(valid) : [];
+  if (typeof p.timer !== "boolean") delete p.timer;
   p.undo = p.undo.slice(-SPOT_UNDO);
   if (!p.undo.every(valid)) p.undo = [];
   // A paid finger demo can still be showing when she puts the phone down.
@@ -431,36 +434,58 @@ function refundMessage() {
   hammerRefunds.delete(S);
   return coins ? t(coins === 40 ? "refund_one" : "refund_many", coins) : "";
 }
+// Only rotate a readable game into the recovery slot. Older games may
+// lack newer fields. A parseable but empty object is not a saved game.
+function parseSave(raw) {
+  const v = JSON.parse(raw);
+  const record = x => !!x && typeof x === "object" && !Array.isArray(x);
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  if (!record(v) || !record(v.stars) || !count(v.coins) ||
+      !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
+      ("timer" in v && typeof v.timer !== "boolean") ||
+      ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
+  return v;
+}
+function keepBroken(raw) {
+  if (raw === null) return;
+  const key = SAVE_KEY + ".broken";
+  if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
+  if (localStorage.getItem(key) !== raw) throw new Error("Could not keep the original");
+}
 function loadSave() {
   const base = freshSave();
-  let raw = null;
+  let raw = null, got;
   try {
     raw = localStorage.getItem(SAVE_KEY);
-    if (raw !== null) {
-      const got = JSON.parse(raw);
-      if (!got || typeof got !== "object" || Array.isArray(got)) throw new Error("Not a saved game");
-      Object.assign(base, got);
-      base.pu = Object.assign(freshSave().pu, got.pu || {});
-      base.daily = Object.assign(freshSave().daily, got.daily || {});
-      base.gift = Object.assign(freshSave().gift, got.gift || {});
-      base.stats = Object.assign(freshSave().stats, got.stats || {});
-      base.saved = Object.assign(freshSave().saved, got.saved || {});
-    }
+    if (raw === null && localStorage.getItem(SAVE_KEY + ".good") !== null) throw new Error("Missing save");
+    got = raw === null ? null : parseSave(raw);
     saveBlocked = false;
   } catch (e) {
-    // Leave her save alone. Open Home so she can go straight to Name and saving.
     saveBlocked = true;
-    if (raw !== null) {
-      try { localStorage.setItem(SAVE_KEY + ".broken", raw); } catch (err) { /* the original is still there */ }
+    try { keepBroken(raw); } catch (err) { /* save() must retry before replacing it */ }
+    try {
+      got = parseSave(localStorage.getItem(SAVE_KEY + ".good"));
+      saveBlocked = false;   // a recovered game can be saved even before her first win
+      saveNotice = "Opened your last good save.";
+    } catch (err) {
+      saveNotice = "Could not open your save. Restore in Name and saving.";
+      return { ...freshSave(), setup: true };
     }
-    saveNotice = "Could not open your save. Restore in Name and saving.";
-    return { ...freshSave(), setup: true };
   }
+  if (got) {
+    for (const key of ["pu", "daily", "gift", "stats", "saved"]) got[key] = { ...base[key], ...got[key] };
+    Object.assign(base, got);
+    base.timer = got.timer !== false;  // before a choice was saved, the clock was on
+  }
+  base.peekGift = base.peekGift === true;
   base.meow = fixMeow(base.meow);
   base.xmasGift = cleanXmasYear(base.xmasGift);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   base.mem = cleanMem(base.mem);
   base.spot = cleanSpot(base.spot);
+  base.dailySpot = cleanSpot(base.dailySpot);
+  if (base.spot && base.spot.daily) { base.dailySpot = base.spot; base.spot = null; }
+  if (base.dailySpot && !base.dailySpot.daily) base.dailySpot = null;
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
   base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
   base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
@@ -489,17 +514,26 @@ function loadSave() {
 }
 let S = loadSave();
 function save(restored = null) {
-  // If we couldn't open her save, wait for a confirmed restore or her first new win.
-  if (saveBlocked) {
-    if (!restored && !Object.keys(S.stars).length) return false;
-    // The phone may let us read the original now, even if it couldn't at first.
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw !== null) localStorage.setItem(SAVE_KEY + ".broken", raw);
-    } catch (e) { /* there may only be room for one save */ }
-  }
+  if (saveBlocked && !restored && !Object.keys(S.stars).length) return false;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(restored || S));
+    const next = JSON.stringify(restored || S), check = parseSave(next);
+    if (!check.pu || !POWERUPS.every(p => p.id in check.pu) ||
+        [check.spot, check.dailySpot].some(p => p && !cleanSpot(p))) throw new Error("Incomplete save");
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw !== null && raw !== next) {
+      let valid = false;
+      try { parseSave(raw); valid = true; } catch (e) { /* preserve as text */ }
+      if (!valid || saveBlocked) keepBroken(raw);
+      else localStorage.setItem(SAVE_KEY + ".good", raw);
+    }
+    localStorage.setItem(SAVE_KEY, next);
+    // Once the first write succeeded, a full phone must not make a
+    // confirmed restore look as though it failed.
+    if (raw === null) {
+      try {
+        if (localStorage.getItem(SAVE_KEY + ".good") === null) localStorage.setItem(SAVE_KEY + ".good", next);
+      } catch (e) { /* the next save will rotate the current one */ }
+    }
     saveBlocked = false;
     return true;
   } catch (e) {
@@ -541,7 +575,7 @@ function makeCode() {
   for (let i = 0; i < n; i++) stars[i >> 2] |= (S.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
   for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0], hg: S.hammerGot ? 1 : 0,
+  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek], pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
     h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
     x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0] };
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
@@ -608,7 +642,8 @@ function readCode(text) {
   out.coins = count(d.c, 999999);
   const u = Array.isArray(d.u) ? d.u : [];
   // The fourth slot and hg keep codes readable both ways, even on an older phone.
-  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999) };
+  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999), peek: count(u[4], 999) };
+  out.peekGift = d.pg === 1;
   out.hammerGot = d.hg === 1;
   refundHammers(out);
   // Lists keep only the ids this game knows, each one once. Older codes have no "ck", "nk" or "ns": those start empty.
@@ -736,13 +771,21 @@ const WORDS = {
     s_shapes: "Color shapes: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
     next_cat: "Next cat: {0} at {1} stars", all_cats: "All cats are yours!", cat_locked: "{0} joins you at {1} stars",
     stars_of: "{0} of {1} stars",
-    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Treat",
-    pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Tucks in the cat you pick.",
+    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Helping Paw", pu_peek: "Peek",
+    pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
+    peek_free: "2 free Peeks! Tap the eye to see under blankets.",
+    move_goal: "{0} moves for 3 stars", move_count: "{0} / {1} moves", move_done: "Solved in {0} moves",
+    try_three: "Try for 3 stars", guide_again: "Show me again", go_back: "Go back",
+    restart_q: "Start this level over?", replace_spot: "Leave level {0}?", replace_warn: "Starting this level will clear your saved moves.",
+    paw_slide: "Slide for me", paw_route: "Helping Paw", paw_first: "Move this bed first", paw_moves: "{0} moves", paw_one: "1 move",
+    route_warn: "This path may cost a star.", route_short: "This path may miss 3 stars.",
+    hint_use: "Use hint", route_changed: "The beds moved. Try again.", route_failed: "No safe path found. Try Undo.",
+    paw_busy: "Helping Paw is sliding the bed", buy_use: "Use for {0} coins",
     refund_one: "Your Hammer became {0} coins", refund_many: "Your Hammers became {0} coins",
     bought: "Bought 1 {0}", bought_item: "It's yours: {0}!", need_coins: "You need {0} more coins",
     buy_q: "Buy {0}?", buy_yes: "Buy", buy_no: "Not now", buy_have: "You have {0} coins",
-    aim_treat: "Tap a cat to tuck it in", aim_hint: "Tap a bed to see its next move", aim_cancel: "Tap anywhere else to cancel",
-    bed_wait: "This bed has to wait. Try this first.", no_hint: "No hint right now", treat_back: "Your Treat is back",
+    aim_treat: "Tap a bed to see its path", aim_hint: "Tap a bed to see its next move", aim_cancel: "Tap anywhere else to cancel",
+    bed_wait: "This bed has to wait. Try this first.", no_hint: "No hint right now",
     thinking: "Thinking", hint_lost: "Try undo or restart",
     pick_cat: "Pick your cat", name_cat: "Tap the name to change it", no_hat: "None",
     tab_cats: "Cats", tab_hats: "Hats", tab_neck: "Neck", wear_tip: "Tap one to try it on or wear it.", buy_tip: "Tap it again to buy it.", outfits: "Outfits",
@@ -787,7 +830,7 @@ const WORDS = {
     on_roll: "On a roll!", twist_new: "A new twist!", ok: "OK", twists_met: "Twists you have met. Tap one to see it again.",
     twists_none: "New twists you meet will show here.", relax_q: "Play without the clock?", chest_ready: "A treasure chest is ready!",
     search_limit: "I’m unsure. Undo can help if you’re stuck.",
-    stuck: "The beds can't reach their cats now.", stuck2: "Undo or restart.",
+    stuck: "The beds can't reach their cats now.", stuck2: "Go back for free. Your clock is paused.", stuck_free: "Go back for free to try a new way.",
     room: "My room", room_tip: "Tap a spot to decorate", room_none: "Nothing here", in_room: "In your room",
     chapters: "Chapters", chapter_n: "Chapter {0}", where: "Where I am", you_here: "You are here",
     new_room: "New room: the {0}!",

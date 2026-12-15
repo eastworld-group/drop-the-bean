@@ -76,6 +76,7 @@ function drawShape(key, x, y, r) {
 
 /* ---------- icons and buttons ---------- */
 function drawIcon(icon, cx, cy, k, col) {
+  if (typeof icon === "function") return icon(cx, cy, k, col);
   ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 3 * Math.max(0.8, k); ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (icon === "pause") { rr(cx - 8 * k, cy - 9 * k, 6 * k, 18 * k, 2 * k); ctx.fill(); rr(cx + 2 * k, cy - 9 * k, 6 * k, 18 * k, 2 * k); ctx.fill(); }
   else if (icon === "restart") {

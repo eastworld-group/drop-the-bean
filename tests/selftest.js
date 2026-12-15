@@ -322,10 +322,21 @@
         const bed = beds.find(b => b.id === g.bed);
         if (!bed) return `move ${n}: bed ${g.bed} is not on the board`;
         if (!doStep(bed, dr, dc)) return `move ${n}: bed ${g.bed} can't slide that way`;
-        if (guideRuns.length) return "automatic guide continued after a slide";
+        if (!finished && (guideIdx !== n || !guideRuns[n] || guideRuns[n].path.length !== 1)) return "finger did not advance one square";
       }
       startLevel(i);
       if (guideRuns.length) return "automatic guide returned on restart";
+      showGuideAgain();
+      if (!guideRuns.length || guideRuns[0].path.length !== 1) return "Show me again did not restore the guide";
+      if (i === 1) {
+        const b = beds[guideRuns[0].bed];
+        drag = { bed: b, snap: snapshot(), saved: false };
+        for (const g of guideRuns.slice(0, 4)) doStep(b, ...g.path[0]);
+        drag = null;
+        if (guideRuns.length) return "quick independent moves should fade the guide";
+        showGuideAgain(); this.settleSearch();
+        if (!guideRuns.length || usedPowerup) return "could not get free help partway through a lesson";
+      }
       return null;
     },
     hintWords(key) { const v = t(key); return Array.isArray(v) ? v.length : typeof v === "string" && v !== key ? 1 : 0; },
@@ -357,8 +368,9 @@
         expect("requested hint", "magic");
         if (!hinting || !guideRuns.length) throw new Error("missing requested hint");
         S.pu.treat = 2;
-        tap(() => treatCat(3, 1)); expect("partial Treat", "magic meow");
-        tap(() => treatCat(3, 2)); expect("last Treat", "done tuckIn");
+        const plan = this.chooseRoute("treat", beds[0]);
+        tap(() => confirmRoute(plan)); while (assist) assistStep();
+        expect("Helping Paw", "tuck tuck done tuckIn");
         for (const special of ["plain", "party", "golden"]) {
           overlay = { kind: "win", stars: 3, coins: 30, delay: 0, t: 0, [special]: true };
           update(2); update(1);
@@ -366,10 +378,10 @@
         }
         startLevel(0);
         const none = { run: () => ({ none: true }) };
-        thinking = { step: "any", safe: true, job: none, spent: 0 }; stuckJob = none;
+        stuckJob = none;
         searchTick(); searchTick();
         if (!stuck || toastMsg || thinking) throw new Error("dead end needs just the stuck banner");
-        expect("dead end", "no");
+        expect("dead end", "no"); overlay = null; recovery = null; stuck = false;
         for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
         tap(() => openChest(0)); expect("chest", "magic");
         go("home"); S.gift.day = 7; S.gift.waiting = 1;
@@ -534,7 +546,7 @@
         overlay = Object.assign({}, base, extra, { delay: 0, t: 0, rang: true });
         this.frames(2); this.frames(1, 0.5); this.frames(1, 2);
       });
-      this.step("win card, relaxed mode", () => { S.timer = false; overlay = Object.assign({}, base, { delay: 0, t: 0, rang: true }); this.frames(2); S.timer = true; });
+      this.step("win card, relaxed mode", () => { attemptTimer = false; overlay = Object.assign({}, base, { delay: 0, t: 0, rang: true }); this.frames(2); attemptTimer = S.timer; });
       this.step("win card, daily nap", () => { isDaily = true; overlay = Object.assign({}, base, { delay: 0, t: 0, rang: true, daily: true }); this.frames(2); isDaily = false; });
     },
     rugLesson() {
@@ -597,13 +609,13 @@
         setGuide(runsOf(steps.slice(half, half + 4))); hinting = true; this.frames(3); hinting = false; guideRuns = [];
       });
       this.step("aiming a Hint", () => { aim = "hint"; this.frames(2); aim = null; });
-      this.step("aiming a Treat", () => { aim = "treat"; this.frames(2); aim = null; });
+      this.step("aiming a Helping Paw", () => { aim = "treat"; this.frames(2); aim = null; });
       this.step("a broken board with no Hammer offered", () => {
         outer: for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (creaky[r][c] === 1 && breakUncovered([[r, c]])) break outer;
         this.frames(2);
         if (S.pu.hammer || PU_ICON.hammer) throw new Error("a Hammer came back in play");
       });
-      this.step("a hint thinking", () => { if (beds.length) { startHint(beds[0]); this.frames(3); thinking = null; } });
+      this.step("a hint thinking", () => { if (beds.length) { startHint(beds[0]); this.frames(3); thinking = null; overlay = null; recovery = null; } });
       this.step("stuck", () => { stuck = true; this.frames(2); stuck = false; });
       this.step("undo", () => {
         undo(); this.frames(2);
@@ -631,6 +643,9 @@
     spotCheck() {
       this.reset('{"setup":true,"coins":91,"stars":{"0":2}}');
       if (S.spot || Object.keys(S.mem).length || S.coins !== 91 || S.stars[0] !== 2) return "old save changed";
+      if (!S.timer) return "older player lost the clock";
+      startLevel(0); doStep(beds[0], 1, 0); goHome();
+      const campaign = JSON.stringify(S.spot);
       startLevel(2, true);
       const before = JSON.stringify(snapshot()), bed = beds[1];
       drag = { bed, offX: 0, offY: 0, snap: snapshot(), saved: false };
@@ -640,12 +655,12 @@
       const left = timeLeft, after = JSON.stringify(snapshot());
       window.dispatchEvent(new Event("pagehide"));
       update(2);
-      if (timerOn || drag || timeLeft !== left || !loadSave().spot) return "pagehide lost the spot or kept the clock running";
+      if (timerOn || drag || timeLeft !== left || !loadSave().dailySpot) return "pagehide lost the spot or kept the clock running";
       this.reset(localStorage.getItem(SAVE_KEY));
       render();
       const play = buttons.find(b => b.onTap === resumeSpot);
       if (!play) return "no Continue button on Home";
-      play.onTap(); update(2);
+      startLevel(2, true); update(2);
       if (levelIndex !== 2 || !isDaily || timeLeft !== left || timerOn || JSON.stringify(snapshot()) !== after) return "the resumed puzzle changed";
       undo();
       if (JSON.stringify(snapshot()) !== before || timeLeft !== left || timerOn) return "undo changed the clock or missed the starting board";
@@ -654,34 +669,198 @@
       doStep(beds[1], 1, 0);
       paused = true; overlay = { kind: "pause" }; goHome();
       this.reset(localStorage.getItem(SAVE_KEY));
-      if (!S.spot || readCode(makeCode()).spot) return "Home lost the spot or the backup kept it";
-      resumeSpot();
+      if (!S.dailySpot || readCode(makeCode()).dailySpot) return "Home lost the daily spot";
+      startLevel(2, true);
       if (beds.length !== 1 || catsLeft !== 2 || slides !== 2) return "a full bed came back";
       doStep(beds[0], -1, 0); doStep(beds[0], 0, 1); doStep(beds[0], -1, 0);
       if (!overlay || overlay.kind !== "win" || !overlay.daily || S.coins !== 91 + 25 + 40 || S.gift.waiting !== 1) return "wrong reward";
       const earned = JSON.stringify(S);
-      finish("win", 0); saveOnHide(); goHome(); resumeSpot();
-      if (screen !== "home" || S.spot || loadSave().spot || JSON.stringify(S) !== earned) return "a win could be continued or rewarded twice";
+      finish("win", 0); saveOnHide(); goHome();
+      if (screen !== "home" || S.dailySpot || loadSave().dailySpot || JSON.stringify(S) !== earned) return "a win could be continued or rewarded twice";
+      if (JSON.stringify(S.spot) !== campaign) return "Daily nap changed the campaign";
+      play.onTap();
+      if (isDaily || levelIndex !== 0 || slides !== 1) return "Continue did not restore the campaign";
+    },
+    gameChoices() {
+      startLevel(2);
+      this.chooseRoute("treat", beds[1]); this.frames(1, 0.4);
+      if (buttons.length !== 2) throw new Error("route preview needs two choices");
+      buttons[0].onTap();
+      if (overlay || usedPowerup) throw new Error("cancel spent a Paw");
+      slides = 5; requestRestart(); this.frames(1, 0.4);
+      buttons[0].onTap(); goHome(); startLevel(0); this.frames(1, 0.4);
+      if (!overlay || overlay.kind !== "replace") throw new Error("missing saved game warning");
+      buttons[1].onTap();
+      if (levelIndex !== 0 || S.spot) throw new Error("confirmed switch did not open level 1");
+      foundStuck(); this.frames(2);
+    },
+    settleSearch() {
+      for (let i = 0; (thinking || recovery || (stuckJob && !overlay)) && i < 5000; i++) searchTick();
+      if (thinking || recovery || (stuckJob && !overlay)) throw new Error("search did not settle");
+    },
+    chooseRoute(id, bed) {
+      aimRoute(id); hintBed(bed); this.settleSearch();
+      if (!overlay || overlay.kind !== "route") throw new Error("missing route preview");
+      return overlay;
     },
     spotPowerups() {
       this.reset(this.emptySave());
-      startLevel(0);
+      if (S.timer) return "new games should start relaxed";
+      S.timer = true;
+      startLevel(2);
       timeLeft = 0; finish("lose", 0); useSnooze();
-      treatCat(3, 1);
-      hintDone([[0, 1, 0]], false);
+      confirmRoute(this.chooseRoute("treat", beds[1]));
+      while (assist) assistStep();
+      hintBed(beds[0]); this.settleSearch();
       goHome();
+      S.timer = false; save();
       this.reset(localStorage.getItem(SAVE_KEY));
       resumeSpot();
-      if (!hinting || !usedPowerup || !snoozed || timeLeft !== 30 || timerOn || slides !== 4 || beds[0].fills.length !== 1) return "lost a powerup effect";
+      if (!hinting || !usedPowerup || !snoozed || timeLeft !== 30 || timerOn || slides !== 2 || beds.length !== 1) return "lost a powerup effect";
+      if (!attemptTimer || S.timer) return "Continue changed the clock or her preference";
+      timeLeft = L.time;
+      if (starsNow() !== 2) return "Snooze cap bypassed";
       undo();
-      if (S.pu.treat !== 0 || S.pu.snooze !== 1 || S.pu.hint !== 2 || !usedPowerup || !snoozed || slides || catsLeft !== 2) return "undo refunded a powerup or lost the attempt flags";
+      if (S.pu.treat !== 0 || S.pu.snooze !== 1 || S.pu.hint !== 2 || !usedPowerup || !snoozed || slides || catsLeft !== 3) return "undo refunded a powerup or lost the attempt flags";
+      this.reset(this.emptySave()); startLevel(0);
       for (let i = 0; i < 65; i++) { undoStack.push(snapshot()); doStep(beds[0], i % 2 ? -1 : 1, 0); }
       saveOnHide();
       if (loadSave().spot.undo.length !== 60) return "undo history was not capped";
-      startLevel(0);
+      requestRestart();
+      if (!overlay || overlay.kind !== "restart" || slides !== 65) return "no restart confirmation";
+      this.frames(1, 0.4); buttons[1].onTap();
       if (loadSave().spot || usedPowerup || snoozed || slides) return "restart kept an old attempt";
       doStep(beds[0], 1, 0); goHome(); startLevel(1);
-      if (loadSave().spot) return "a different level kept the spot";
+      if (!overlay || overlay.kind !== "replace" || !loadSave().spot) return "silent loss of a saved level";
+      this.frames(1, 0.4); buttons[0].onTap(); resumeSpot();
+      if (levelIndex !== 0 || slides !== 1) return "cancel did not keep the saved level";
+    },
+    pawCheck(steps) {
+      this.reset(this.emptySave());
+      startLevel(1452); this.closeStartCard();
+      for (const [id, dr, dc] of steps.slice(0, 16)) if (!doStep(beds.find(b => b.id === id), dr, dc)) return "setup failed";
+      const blue = () => beds.find(b => b.color === "b");
+      const before = boardStamp(), plan = this.chooseRoute("treat", blue());
+      if (S.pu.treat !== 1 || !plan.wait || !plan.count || before !== boardStamp() || !floorCats[5][1]) return "bad blue preview";
+      render(); confirmRoute(plan);
+      if (!assist) return "expected several squares";
+      saveOnHide();
+      if (assist || before !== boardStamp() || S.pu.treat !== 1 || usedPowerup) return "interrupted Paw was charged";
+      this.reset(localStorage.getItem(SAVE_KEY)); resumeSpot();
+      if (boardStamp() !== before) return "Continue saved part of a gesture";
+      const fresh = this.chooseRoute("treat", blue());
+      confirmRoute(fresh);
+      while (assist) update(0.2);
+      if (slides !== 16 + fresh.count || !usedPowerup || S.pu.treat || !blue() || !makeSearch(boardForSearch(undefined, true, HINT_CAP)).run(Infinity).path) return "Paw stranded the yarn or miscounted";
+      goHome(); this.reset(localStorage.getItem(SAVE_KEY)); resumeSpot(); undo();
+      if (boardStamp() !== before || !usedPowerup || S.pu.treat) return "Undo did not restore the entire assisted gesture";
+    },
+    hintSafety() {
+      this.reset(this.emptySave());
+      startLevel(68);
+      hintBed(beds.find(b => b.color === "o")); this.settleSearch();
+      if (!hinting || !memo || memo.path.length > 29 || S.pu.hint !== 2) return "orange hint costs a star";
+      for (const [id, dr, dc] of memo.path) if (!doStep(beds.find(b => b.id === id), dr, dc)) return "bad route";
+      if (!finished || overlay.stars !== 3 || overlay.perfect) return "hint stamp or stars";
+      render(); requestRestart();
+      if (buttons.length || !finished) return "controls live under delayed win";
+      startLevel(0);
+      for (const dr of [1, -1, 1, -1]) doStep(beds[0], dr, 0);
+      for (const id of ["hint", "treat"]) {
+        const plan = this.chooseRoute(id, beds[0]);
+        if (!plan.warn) return "no star warning for " + id;
+        slides++; confirmRoute(plan); slides--;
+        if (assist || usedPowerup || S.pu[id] !== (id === "hint" ? 2 : 1)) return "charged stale route";
+        S.pu[id] = 0;
+        const coins = S.coins;
+        aimRoute(id); hintBed(beds[0]); thinking.spent = THINK_MAX + 1;
+        this.settleSearch();
+        if (S.coins !== coins || usedPowerup || overlay || !toastMsg) return "charged timeout";
+      }
+      S.pu.treat = 1;
+      const bad = this.chooseRoute("treat", beds[0]);
+      bad.path[1] = [0, 0, -1]; confirmRoute(bad);
+      if (assist || usedPowerup || !S.pu.treat || slides !== 4) return "unverified Paw";
+      S.timer = true; startLevel(0); timeLeft = L.time / 2 + 0.1;
+      const timed = this.chooseRoute("treat", beds[0]);
+      if (!timed.warn) return "no warning for a timed Paw";
+      confirmRoute(timed); while (assist) update(0.2);
+      if (!finished || overlay.perfect || overlay.stars !== 2 || slides !== 3) return "timed Paw changed clock rules";
+    },
+    blanketCheck() {
+      this.reset(this.emptySave());
+      startLevel(75); this.closeStartCard();
+      if (!hasBlanket() || S.pu.peek !== 2 || !S.peekGift || !toastMsg) return "missing free Peeks";
+      const stamp = boardStamp(), left = timeLeft;
+      usePeek(); usePeek(); render();
+      if (!peeking() || !usedPowerup || S.pu.peek !== 1 || boardStamp() !== stamp || timerOn || left !== timeLeft) return "Peek changed the game";
+      peekUntil -= 5001; render();
+      if (peeking() || !hasBlanket() || boardStamp() !== stamp) return "blanket not restored";
+      const copy = readCode(makeCode());
+      if (copy.pu.peek !== 1 || !copy.peekGift || copy.pu.treat !== 1) return "lost Peek in backup";
+      this.reset(localStorage.getItem(SAVE_KEY)); resumeSpot();
+      if (!usedPowerup || S.pu.peek !== 1) return "Continue forgot Peek";
+      startLevel(0); usePeek();
+      if (S.pu.peek !== 1 || usedPowerup) return "Peek spent without blankets";
+      startLevel(75);
+      if (S.pu.peek !== 1) return "gift paid twice";
+    },
+    trapCheck() {
+      this.reset(this.emptySave());
+      S.timer = true; startLevel(500); this.closeStartCard();
+      undoStack.push(snapshot());
+      doStep(beds[2], -1, 0); doStep(beds[2], 0, 1);
+      const safe = boardStamp();
+      doStep(beds[2], 0, -1);
+      aimRoute("treat"); hintBed(beds[2]); this.settleSearch();
+      const left = timeLeft;
+      this.frames(2, 1);
+      if (!stuck || !overlay || overlay.kind !== "stuck" || timeLeft !== left || timerOn || S.pu.treat !== 1) return "dead end charged or clock ran";
+      buttons[0].onTap();
+      if (stuck || overlay || boardStamp() !== safe || S.coins !== 60) return "did not recover the last safe square";
+    },
+    recoveryCheck() {
+      this.reset(this.emptySave());
+      S.coins = 88; save(); S.coins = 100; save();
+      const raw = localStorage.getItem(SAVE_KEY);
+      S.coins = NaN;
+      if (save() || localStorage.getItem(SAVE_KEY) !== raw) return "invalid save replaced progress";
+      localStorage.setItem(SAVE_KEY, "{bad");
+      S = loadSave();
+      if (S.coins !== 88 || localStorage.getItem(SAVE_KEY + ".broken") !== "{bad") return "missing last good save or raw text";
+      localStorage.removeItem(SAVE_KEY + ".good");
+      S = loadSave();
+      if (save() || localStorage.getItem(SAVE_KEY) !== "{bad") return "fresh save replaced unreadable progress";
+      const write = localStorage.setItem;
+      localStorage.removeItem(SAVE_KEY + ".broken");
+      S.stars[0] = 1;
+      try {
+        localStorage.setItem = (k, v) => { if (k.endsWith(".broken")) throw new Error("full"); write(k, v); };
+        if (save() || localStorage.getItem(SAVE_KEY) !== "{bad") return "overwrote a save when archiving failed";
+      } finally { localStorage.setItem = write; }
+      if (!save() || localStorage.getItem(SAVE_KEY + ".broken") !== "{bad") return "could not retry safely";
+      saveNotice = ""; saveWarned = false;
+      this.reset(this.emptySave());
+    },
+    replayCheck(steps) {
+      this.reset(this.emptySave());
+      S.stars[2] = 1;
+      if (this.replay(2, steps, false) || overlay.coins !== 20) return "two new stars should pay 20";
+      if (this.replay(2, steps, false) || overlay.coins !== 1) return "no repeat star bonuses";
+      startLevel(2);
+      const b = beds[1];
+      drag = { bed: b, offX: 0, offY: 0, snap: snapshot(), saved: false };
+      dragTo(gx + (b.c + 1) * cell, gy + (b.r + 0.65) * cell);
+      if (slides !== 1 || !beds.includes(b)) return "diagonal slipped sideways";
+      drag = null; requestRestart();
+      if (slides || overlay) return "early restart should not ask";
+      S.pu.treat = 0;
+      const paid = this.chooseRoute("treat", beds[1]), balance = S.coins;
+      this.frames(1, 0.4); buttons[0].onTap();
+      confirmRoute(paid);
+      if (assist || slides || S.coins !== balance || paid.cost !== 35) return "cancelled Paw charged coins";
+      confirmRoute(this.chooseRoute("treat", beds[1])); while (assist) assistStep();
+      if (S.coins !== balance - 35 || S.pu.treat || !usedPowerup) return "wrong coin price for Paw";
     },
     memoryCheck(steps) {
       this.reset(this.emptySave());
@@ -800,7 +979,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 13 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
+    planned = N + 19 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -842,6 +1021,12 @@
     setSize(g, 390, 844, SIZES[1][3], "Backup codes");
     record("codes", "An old save, Continue, undo, and one daily reward", attempt(g, () => g.lib.spotCheck()));
     record("codes", "A spot keeps spent powerups and 60 undos, and clears on a fresh start", attempt(g, () => g.lib.spotPowerups()));
+    record("codes", "Level 1453, safe Paw, interruption, Continue and Undo", attempt(g, () => g.lib.pawCheck(solutions[1452])));
+    record("codes", "Level 69, star budget, failed and stale routes", attempt(g, () => g.lib.hintSafety()));
+    record("codes", "Peek gift, five seconds, backup and Continue", attempt(g, () => g.lib.blanketCheck()));
+    record("codes", "Level 501, clock and last safe square", attempt(g, () => g.lib.trapCheck()));
+    record("codes", "Recover a damaged save without losing the raw text", attempt(g, () => g.lib.recoveryCheck()));
+    record("codes", "New replay stars and drag direction", attempt(g, () => g.lib.replayCheck(solutions[2])));
     record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
     await codeChecks(g);
 
@@ -956,8 +1141,9 @@
     has.add("game");                                            // the game screen has its own tests (levels in every state)
     for (const s of screens) if (!has.has(s)) add(s, `Screen "${s}" (new: basic check only)`, g => g.lib.anyScreen(s));
 
-    const cards = new Set(["win", "lose", "pause"]);          // drawn in the level tests
+    const cards = new Set(["win", "lose", "pause", "restart", "replace", "stuck"]);          // drawn in the level tests
     const card = (key, name, run) => { cards.add(key); list.push({ name, run }); };
+    card("route", "Paw preview, restart, saved game warning and Go back", g => g.lib.gameChoices());
     card("twist", "Matching rugs card, search and undo", g => g.lib.rugLesson());
     card("settings", "Settings card", g => g.lib.settings());
     card("choose", "Music list card", g => g.lib.choose("music"));
@@ -1087,7 +1273,7 @@
       const s = after.S, wrong = [];
       if (Object.keys(s.stars).length !== 30 || s.stars[0] !== 3 || s.stars[1] !== 2 || s.stars[2] !== 1) wrong.push("stars");
       if (s.coins !== 777) wrong.push("coins");
-      if (s.pu.hint !== 4 || s.pu.snooze !== 3 || s.pu.treat !== 2) wrong.push("powerups");
+      if (s.pu.hint !== 4 || s.pu.snooze !== 3 || s.pu.treat !== 2 || s.pu.peek !== 0 || s.peekGift) wrong.push("powerups");
       if (s.hero !== "o" || (s.names || {}).o !== "Kahel") wrong.push("cat and name");
       // In the Christmas season the restored player may already have been given the Santa hat.
       if (s.hat !== "bow" || String(s.hats.filter(h => h !== "santa")) !== "bow,cap") wrong.push("hats");

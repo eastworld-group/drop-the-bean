@@ -37,7 +37,7 @@ cv.addEventListener("pointerdown", e => {
   if (screen === "chapters") { chapDrag = { y0: e.clientY, s0: chapScroll, y: e.clientY, t: time }; chapVel = 0; }
   if (screen === "mycat") rowDrag = rowAt(e.clientX, e.clientY, ["cats", "outfits"]);   // a row of cats or outfits can slide sideways
   if (screen === "room") rowDrag = rowAt(e.clientX, e.clientY, ["decor"]);           // and the row of spot names in My room
-  if (screen === "game" && !aim) {                    // while she is aiming a powerup, a touch picks its target instead of sliding a bed
+  if (screen === "game" && !aim && !assist && !stuck && !finished) {                    // while she is aiming a powerup, a touch picks its target instead of sliding a bed
     const b = bedAtPoint(e.clientX, e.clientY);
     if (b) {
       drag = { bed: b, offX: e.clientX - (gx + b.c * cell), offY: e.clientY - (gy + b.r * cell), snap: snapshot(), saved: false };
@@ -83,7 +83,7 @@ function release() {
       if ((screen !== from && !(card && card.kind === "loadsave")) ||
           (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
     }
-    // Aiming a Treat or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
+    // Aiming a Helping Paw or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
     if (wasAim && aim === wasAim) cancelAim();
     return;
   }
@@ -145,7 +145,7 @@ function update(dt) {
 
   if (!overlay && !paused && !document.hidden) S.stats.time += dt;     // time played (saved with the next save)
   // She can still slide other beds while the cats wake up. The clock waits for them all.
-  if (timerOn && !leaving.length && !overlay && !paused && !aim && !thinking && S.timer) {
+  if (timerOn && !leaving.length && !overlay && !paused && !aim && !thinking && !stuck && attemptTimer) {
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; finish("lose", 0.2); }
   }
@@ -229,7 +229,7 @@ function frame(now) {
     update(dt);
     musicTick();
     // When nothing is moving and nobody is touching, draw less often to save battery.
-    const boardBusy = screen === "game" && (drag || aim || thinking || stuckJob || effects.length ||
+    const boardBusy = screen === "game" && (drag || aim || assist || thinking || stuckJob || effects.length ||
       popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || introT < 2 ||
       (overlay && (overlay.t < 2 || (!S.calm && overlay.kind === "win"))));
     const stageBusy = overlay ? overlay.t < 0.6 : (screen === "home" && homeBusy()) ||
