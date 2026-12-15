@@ -174,7 +174,7 @@ Object.assign(THINGS, {
   gy_butterfly: () => {
     line([[-14, 0], [-14, -22]], "#8A5A2E", 2.2); line([[-14, -22], [6, -30]], "#8A5A2E", 1.4);       // a wand with a butterfly on a string
     const flap = S.calm ? 1 : 0.6 + 0.4 * Math.abs(Math.sin(time * 4));
-    ctx.save(); ctx.translate(8, -22 + wob(1.2) * 2);
+    ctx.save(); ctx.translate(8, petButterfly());
     for (const d of [-1, 1]) { ctx.save(); ctx.scale(d * flap, 1); oval(5, -3, 6, 5); fs("#FFB066", "#C25E12", 1.4); oval(4, 4, 4, 3.5); fs("#FFD23F", "#C25E12", 1.2); ctx.restore(); }
     oval(0, 0, 1.6, 5); fs("#4A2A12"); ctx.restore();
   },
