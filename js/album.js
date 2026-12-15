@@ -69,7 +69,7 @@ function drawChestCard() {
   label(t("chest_title"), W / 2, y + 34, 24, INK, 900);
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), W / 2, y + 58, 13, cw - 30, SOFT, 800);
   drawChest(W / 2 - 54, y + 150, 64, true);
-  drawCat(W / 2 + 44, y + 128, 70, S.hero, { wake: 1, still: true, noShadow: true, seed: 5,
+  drawCat(W / 2 + 44, y + 128, 70, S.hero, { wake: cardWake(o), still: true, noShadow: true, seed: 5,
     hat: o.item && o.item[0] === "hat" ? o.item[1] : S.hat, neck: o.item && o.item[0] === "neck" ? o.item[1] : S.neck });
   fitLabel(t("chest_coins", o.coins), W / 2, y + 190, 18, cw - 30, "#B8730A", 800);
   const what = o.item ? t("chest_got", t((o.item[0] === "hat" ? "hat_" : "neck_") + o.item[1])) : t("chest_extra");

@@ -109,7 +109,10 @@ playerInput.addEventListener("input", () => { S.player = playerInput.value.trim(
 playerInput.addEventListener("keydown", e => { if (e.key === "Enter") playerInput.blur(); });
 
 /* ---------- one step of time ---------- */
-let calendarMinute = -1;
+// Preserve the fraction left after one of the original 60 Hz steps.
+const SLIDE_RATE = -60 * Math.log(1 - 26 / 60), NUDGE_RATE = -60 * Math.log(1 - 14 / 60);
+let calendarMinute = -1, menuElapsed = 0;
+const stageTime = () => time - menuElapsed;
 function update(dt) {
   // An installed game may stay open across midnight or resume weeks later.
   const minute = Math.floor(Date.now() / 60000);
@@ -122,8 +125,15 @@ function update(dt) {
   if (toastMsg) { toastMsg.t += dt; if (toastMsg.t > 2) toastMsg = null; }
   if (screen === "room") roomUpdate(dt);
   if (screen === "chapters") chaptersUpdate(dt);
-  if (screen === "home") homeUpdate(dt);
-  if (screen !== "game") return;
+  if (screen !== "game") {
+    // Hold the dimmed stage while the card keeps its own clock. Input
+    // guards, toasts and music still use elapsed time.
+    if (overlay) {
+      overlay.t += dt;
+      menuElapsed += dt;
+    } else if (screen === "home") homeUpdate(dt);
+    return;
+  }
 
   introT += dt;
   searchTick();                                                         // a few milliseconds of hint or trapped-check searching
@@ -139,15 +149,15 @@ function update(dt) {
     timeLeft -= dt;
     if (timeLeft <= 0) { timeLeft = 0; finish("lose", 0.2); }
   }
-  const ease = Math.min(1, dt * 26);
+  const ease = 1 - Math.exp(-SLIDE_RATE * dt), nudge = Math.exp(-NUDGE_RATE * dt);
   for (const b of beds.concat(leaving)) {
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
-    b.nx *= Math.max(0, 1 - dt * 14); b.ny *= Math.max(0, 1 - dt * 14);
+    b.nx *= nudge; b.ny *= nudge;
     b.squash = Math.max(0, b.squash - dt * 5);
     for (const f of b.fills) f.t = Math.min(9, f.t + dt * 4);
   }
   for (const b of leaving) b.leaveT += dt;
-  playExtras(dt);                                                       // yarn balls rolling, combo bubbles and coins (play.js)
+  playExtras(dt, ease);                                                 // yarn balls rolling, combo bubbles and coins (play.js)
   leaving = leaving.filter(b => b.leaveT < LEAVE);
   for (const row of floorCats) for (const cat of row) if (cat && cat.peek < 1) cat.peek = Math.min(1, cat.peek + dt * 4);
   for (const f of effects) { f.life -= dt; f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 160 * dt; f.rot += dt * 5; }
@@ -180,6 +190,7 @@ function placeBox(el, box) {
   if (el.dataset.at !== style) { el.dataset.at = style; el.style.cssText = style; }
 }
 function render() {
+  nextCatMotion = Infinity;
   buttons = [];
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
@@ -204,21 +215,29 @@ function render() {
   placeBox(restoreBox, screen === "backup" && !overlay && restoreBoxAt);
 }
 
-let last = performance.now(), frameNo = 0, frameError = false;
+// Idle at about 20 Hz on both 60 and 120 Hz displays. Allow 1 ms of
+// timestamp jitter so a 50 ms interval doesn't cost another refresh.
+const IDLE_MS = 1000 / 20 - 1;
+let last = performance.now(), lastDraw = -Infinity, drawnScreen, frameError = false;
 function frame(now) {
   // One bad frame must never freeze the game. Note it once and carry on.
   try {
     const dt = Math.min(0.05, (now - last) / 1000);
-    last = now; time += dt; frameNo++;
+    last = now; time += dt;
     // Give a save warning its own turn, even if a reminder came up too.
     if (typeof saveNotice !== "undefined" && saveNotice && !toastMsg) { toast(saveNotice); saveNotice = ""; }
     update(dt);
     musicTick();
     // When nothing is moving and nobody is touching, draw less often to save battery.
-    const busy = drag || aim || thinking || stuckJob || fade > 0 || effects.length || popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || toastMsg ||
-      (overlay && overlay.t < 2) || (screen === "game" && introT < 2) || time - lastInput < 2.5 ||
-      (screen === "room" && roomBusy()) || (screen === "home" && homeBusy()) || (screen === "chapters" && chapVel);
-    if (busy || frameNo % 3 === 0) {
+    const boardBusy = screen === "game" && (drag || aim || thinking || stuckJob || effects.length ||
+      popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || introT < 2 ||
+      (overlay && (overlay.t < 2 || (!S.calm && overlay.kind === "win"))));
+    const stageBusy = overlay ? overlay.t < 0.6 : (screen === "home" && homeBusy()) ||
+      (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel);
+    const busy = fade > 0 || toastMsg || time - lastInput < 2.5 || time >= nextCatMotion ||
+      boardBusy || stageBusy || (screen === "room" && roomBusy());
+    if (busy || screen !== drawnScreen || now - lastDraw >= IDLE_MS) {
+      lastDraw = now; drawnScreen = screen;
       try { render(); } catch (e) { resize(); throw e; }   // resize() resets the drawing state
     }
   } catch (e) {

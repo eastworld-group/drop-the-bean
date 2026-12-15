@@ -233,8 +233,7 @@ const MOTIF_SPINS = { star: 1, leaf: 1, diamond: 1, patch: 1, confetti: 1, bean:
 const MOTIF_RISES = { bubble: 1, zzz: 1, heart: 1 };
 function drawBackground() {
   const TH = look();
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, TH.bg[0]); g.addColorStop(1, TH.bg[1]);
+  const g = roomShade(0, H, TH.bg[0], TH.bg[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   const kind = TH.motif, span = H + 80, dir = MOTIF_RISES[kind] ? -1.5 : 1;
   ctx.lineCap = "round"; ctx.lineJoin = "round";
@@ -546,7 +545,7 @@ function catBodyPath(x, y, shoulder) {
   ctx.closePath();
 }
 
-function catBody(C, x, paint, w, breathe, lw, detail) {
+function catBody(C, x, paint, w, breathe, lw, detail, chest = 0) {
   const y = lerp(27, 21, w);
   const shoulder = x * lerp(1.05, 0.72, w);
   ctx.save();
@@ -557,7 +556,7 @@ function catBody(C, x, paint, w, breathe, lw, detail) {
   if (C.mark === "bean") {
     // Her white chest continues down both legs, leaving the outer hips black.
     ctx.save(); ctx.clip(); ctx.fillStyle = C.light;
-    oval(-10 * (1 - w), 5, x * lerp(0.6, 0.78, w), y * 1.06); ctx.fill();
+    oval(chest - 10 * (1 - w), 5, x * lerp(0.6, 0.78, w), y * 1.06); ctx.fill();
     ctx.restore();
     catBodyPath(x, y, shoulder);
   }
@@ -580,10 +579,10 @@ function catBody(C, x, paint, w, breathe, lw, detail) {
   if (mk !== "patch" && mk !== "tabby" && mk !== "bean") {
     const bib = mk === "tux" || mk === "tabbytux";
     ctx.fillStyle = paint.bib;
-    oval(-9 * (1 - w), bib ? 1 : 4, x * (bib ? 0.52 : 0.59), y * (bib ? 0.9 : 0.73)); ctx.fill();
+    oval(chest - 9 * (1 - w), bib ? 1 : 4, x * (bib ? 0.52 : 0.59), y * (bib ? 0.9 : 0.73)); ctx.fill();
   }
   if (detail && w > 0.5) {
-    ctx.globalAlpha *= (w - 0.5) * 2;
+    ctx.globalAlpha *= (w - 0.5) * 2 * (1 - Math.abs(chest) / 8);
     ctx.strokeStyle = C.dark; ctx.lineWidth = 1.35;
     ctx.beginPath();
     for (let d = -1; d <= 1; d += 2) {
@@ -631,36 +630,30 @@ function catNap(C, hip, breathe, lw, tip) {
   ctx.bezierCurveTo(-1, 29 + tip, x - 14, 24, x - 14, 11); ctx.stroke();
 }
 
-// Leave the join with the flank open when stroking the sleeping tail.
-function catTailPath(nap, t, base, tx, ty, wag, tip) {
+// Exact rested outlines. In-between poses use the articulated plume below.
+function catTailPath(nap, base, tx, ty, wag, tip) {
   ctx.beginPath();
   if (nap) {
-    ctx.moveTo(base, -14 + t * 6 - tip);
+    ctx.moveTo(base, -14 - tip);
     ctx.bezierCurveTo(base, 12 - tip, base * 0.42, 15, -2, 5.6);
     ctx.bezierCurveTo(-9, 3, -5, -8.2, 2, -5.6);
     const root = Math.max(7, base - 14);
-    ctx.bezierCurveTo(base * 0.34, 0.6, root, -4 - tip, root, -17 + t * 10 - tip);
+    ctx.bezierCurveTo(base * 0.34, 0.6, root, -4 - tip, root, -17 - tip);
   } else {
     ctx.moveTo(16 - tx, 20 - ty);
-    ctx.bezierCurveTo(36 - tx, 23 - ty, -1 + wag * 0.3, 3 + 11 * t, -5.5, 2);
+    ctx.bezierCurveTo(36 - tx, 23 - ty, -1 + wag * 0.3, 14, -5.5, 2);
     ctx.bezierCurveTo(-8.3, -5.3, 2.7, -9.3, 5.5, -2);
-    ctx.bezierCurveTo(11 + 2 * t - wag * 0.45, 7 + 9 * t, 34 + 19 * t - tx, 39 - ty, 16 - tx, 35 - ty);
+    ctx.bezierCurveTo(13 - wag * 0.45, 16, 53 - tx, 39 - ty, 16 - tx, 35 - ty);
   }
 }
 
 // Tip-relative coordinates keep the white fur and rings in place through a wag.
 function catTail(C, hip, paint, w, wag, breathe, lw, detail, tip = 0) {
-  const nap = w < 0.5, t = nap ? w * 2 : w * 2 - 1;
-  const tx = nap ? lerp(-23, 17, t) : lerp(21, 42, t * (2 - t)) + wag;
-  const ty = nap ? lerp(28, 26, t) + tip : lerp(20, -8, t);
+  const nap = !w;
+  const tx = nap ? -23 : 42 + wag, ty = nap ? 28 + tip : -8;
   const base = hip * breathe + 6 * (1 - w) - tx;
   ctx.save(); ctx.translate(tx, ty);
-  // Let the curl disappear into the haunch before the upright tail emerges.
-  if (nap && t > 0.6) {
-    const k = (1 - t) / 0.4;
-    ctx.translate((7 - tx) * (1 - k), (28 - ty) * (1 - k)); ctx.scale(k, k);
-  }
-  catTailPath(nap, t, base, tx, ty, wag, tip);
+  catTailPath(nap, base, tx, ty, wag, tip);
   ctx.closePath();
   ctx.fillStyle = nap ? paint.tail : paint.plume; ctx.fill();
   const rings = detail && (C.stripe || C.mark === "tabby");
@@ -688,38 +681,238 @@ function catTail(C, hip, paint, w, wag, breathe, lw, detail, tip = 0) {
     }
     ctx.restore();
   }
-  if (nap || C.tip || rings) catTailPath(nap, t, base, tx, ty, wag, tip);
+  if (nap || C.tip || rings) catTailPath(nap, base, tx, ty, wag, tip);
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
   ctx.restore();
 }
 
-function catPaws(C, paint, w, lw, detail) {
-  const alpha = ctx.globalAlpha;
-  if (!detail && w < 0.4) ctx.globalAlpha *= w / 0.4;
+// Eight points along the centre of the plume. The middle guide takes the
+// tip out around the hip on its way to the paws. Reuse scratch space across
+// cats, including the short foreground pass when the tip crosses the feet.
+const TAIL_UP = [16,27.5, 26.7,27.4, 34.7,24.6, 40,19.7, 43.3,13.4, 44.5,6.2, 44,-1.1, 42,-8];
+const TAIL_WALK = [21,13, 31,14, 39,10, 44,2, 46,-7, 46,-16, 43,-24, 37,-28];
+const TAIL_OUT = [16,26, 23,24, 30,20, 36,16, 42,11, 48,8, 54,8, 59,13];
+const TAIL_ARC = [16,24, 21,19, 26,14, 33,11, 40,12, 46,17, 47,24, 44,31];
+const TAIL_DOWN = [16,22, 23,19, 30,17, 36,19, 41,24, 41,31, 36,36, 29,38];
+const TAIL_WRAP = [16,20, 24,20, 30,23, 33,30, 30,36, 23,38, 13,38, 3,37];
+const TAIL_CURL = [34,12, 33,20, 27,26, 19,29.5, 9,31.5, -2,32, -13,31, -23,28];
+const TAIL_SHELF = [18,21, 24.7,24.6, 27.8,32.1, 28.6,42.1, 28.6,53.3, 29,64.4, 31.4,74.1, 37,81];
+const TAIL_GUIDES = [TAIL_UP, TAIL_UP, TAIL_OUT, TAIL_ARC, TAIL_DOWN, TAIL_WRAP, TAIL_WRAP];
+const tailX = new Float32Array(8), tailY = new Float32Array(8);
+const normalX = new Float32Array(8), normalY = new Float32Array(8);
+function catPlume(C, paint, lw, o, w, detail, front) {
+  // First draw the sock out from under the chin. From the paws the
+  // existing wrap guides run in reverse, carrying it around the flank.
+  const shelf = o.perch || 0, curled = shelf ? 0 : 1 - catEase(w, 0.36);
+  const wrap = Math.max(o.wrap || 0, shelf ? 0 : 1 - catEase(w - 0.32, 0.68));
+  const side = o.tailSide ?? 1;
+  if (!side) return;
+  if (!front) {
+    // Cubic interpolation keeps the velocity continuous through each guide.
+    const k = Math.min(3, Math.floor(wrap * 4)), v = wrap * 4 - k;
+    const a = -0.5 * v * (1 - v) ** 2, b = 1 - v * v * (2.5 - 1.5 * v);
+    const c = v * (0.5 + v * (2 - 1.5 * v)), d = -0.5 * v * v * (1 - v);
+    const prev = TAIL_GUIDES[k], start = TAIL_GUIDES[k + 1], end = TAIL_GUIDES[k + 2], next = TAIL_GUIDES[k + 3];
+    const stride = o.stride || 0;
+    for (let i = 0; i <= 7; i++) {
+      const u = i / 7, j = 2 * i, lag = u * 0.34;
+      const t = (o.clock ?? time) - lag, swish = (o.swish ?? -1) - lag * 0.55;
+      const wave = (o.sway || 0) * (5.4 * Math.sin(t * 1.34 - 1.6 * u) + 2.1 * Math.sin(t * 2.3 - 3 * u));
+      const whip = catPulse(swish, 0.87) * Math.sin(swish * 10) * 10;
+      const counter = stride * 4 * Math.sin((o.phase || 0) - 1.1 * u);
+      const curl = ((o.curl || 0) + 0.45 * stride) * u ** 4 * (1 - wrap);
+      const bend = u * (wave + whip + counter + 100 * (o.wag || 0));
+      tailX[i] = lerp(a * prev[j] + b * start[j] + c * end[j] + d * next[j], TAIL_WALK[j], stride)
+        + (1 - wrap) ** 3 * (bend - 5 * curl);
+      tailY[i] = lerp(a * prev[j + 1] + b * start[j + 1] + c * end[j + 1] + d * next[j + 1], TAIL_WALK[j + 1], stride)
+        - 2 * curl + (1 - wrap) * (0.19 * bend + 1.4 * Math.sin(3 * u) * (o.sway || 0));
+      if (curled) {
+        tailX[i] = lerp(tailX[i], TAIL_CURL[j], curled);
+        tailY[i] = lerp(tailY[i], TAIL_CURL[j + 1], curled);
+      } else if (shelf) {
+        const swing = (o.energy ?? 1) * Math.sin(t * 2.85) * u * u;
+        tailX[i] = lerp(tailX[i], TAIL_SHELF[j] + 11 * swing, shelf) + 76 * shelf * (1 - shelf) * u;
+        tailY[i] = lerp(tailY[i], TAIL_SHELF[j + 1] - 3 * swing * swing, shelf);
+      }
+    }
+    for (let i = 0; i <= 7; i++) {
+      const prev = Math.max(0, i - 1), next = Math.min(7, i + 1);
+      const dx = tailX[next] - tailX[prev], dy = tailY[next] - tailY[prev];
+      const k = (7.6 - 1.8 * (i / 7) ** 2) / Math.max(1, Math.hypot(dx, dy));
+      normalX[i] = -dy * k; normalY[i] = dx * k;
+    }
+  }
+  ctx.save();
+  ctx.scale(side, 1);
+  // Only the part below the bend comes in front of her paws. Clip the
+  // same outline on both passes so there is no seam or extra round cap.
+  if (front) {
+    const seam = 29 - 8 * curled;
+    ctx.beginPath(); ctx.rect(-38, seam, 110, 60); ctx.clip();
+  }
+  ctx.translate(tailX[7], tailY[7]);
+  plumePath();
+  ctx.fillStyle = paint.plume; ctx.fill();
+  const rings = detail && (C.stripe || C.mark === "tabby");
+  if (rings || C.tip) {
+    ctx.save(); ctx.clip();
+    if (rings) {
+      ctx.strokeStyle = C.stripe || C.dark; ctx.lineWidth = 4;
+      for (let i = C.tip ? 4 : 5; i <= (C.tip ? 5 : 6); i++) {
+        const x = tailX[i] - tailX[7], y = tailY[i] - tailY[7];
+        ctx.beginPath(); ctx.moveTo(x - normalX[i], y - normalY[i]);
+        ctx.lineTo(x + normalX[i], y + normalY[i]); ctx.stroke();
+      }
+    }
+    if (C.tip) {
+      ctx.rotate(Math.atan2(normalY[7], normalX[7]));
+      ctx.fillStyle = C.tip; ctx.beginPath();
+      ctx.moveTo(-10, -9); ctx.lineTo(10, -9); ctx.lineTo(10, 6);
+      ctx.quadraticCurveTo(0, 4, -10, 7); ctx.fill();
+    }
+    ctx.restore();
+    plumePath();
+  }
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  ctx.restore();
+}
+
+// Offset the centreline on each side, tapering from the hip to the tip.
+// Midpoint quadratics give adjacent segments a common tangent.
+function plumePath() {
+  const x = tailX[7], y = tailY[7];
+  ctx.beginPath(); ctx.moveTo(tailX[0] - x - normalX[0], tailY[0] - y - normalY[0]);
+  for (let side = -1; side <= 1; side += 2) {
+    for (let j = 1; j <= 6; j++) {
+      const i = side < 0 ? j : 7 - j;
+      const u = tailX[i] - x + side * normalX[i], v = tailY[i] - y + side * normalY[i];
+      const a = tailX[i - side] - x + side * normalX[i - side], b = tailY[i - side] - y + side * normalY[i - side];
+      ctx.quadraticCurveTo(u, v, j === 6 ? a : (u + a) / 2, j === 6 ? b : (v + b) / 2);
+    }
+    if (side < 0) {
+      const nx = normalX[7], ny = normalY[7];
+      ctx.bezierCurveTo(-nx + 1.33 * ny, -ny - 1.33 * nx, nx + 1.33 * ny, ny - 1.33 * nx, nx, ny);
+    }
+  }
+  ctx.closePath();
+}
+
+function catPaw(C, paint, x, y, lw, detail) {
   ctx.fillStyle = detail ? paint.paw : paint.socks;
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
-  for (let d = -1; d <= 1; d += 2) {
-    const x = lerp(-13 + d * 8, d * 11, w), y = lerp(20 - d, 35, w);
+  ctx.beginPath();
+  ctx.moveTo(x - 8, y + 1);
+  ctx.bezierCurveTo(x - 8, y - 8, x + 8, y - 8, x + 8, y + 1);
+  ctx.bezierCurveTo(x + 8, y + 4, x + 5, y + 5.5, x + 3, y + 5);
+  ctx.quadraticCurveTo(x, y + 6.5, x - 3, y + 5);
+  ctx.bezierCurveTo(x - 5, y + 5.5, x - 8, y + 4, x - 8, y + 1);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (detail) {
+    ctx.strokeStyle = "rgba(47,28,66,0.40)"; ctx.lineWidth = 0.95;
     ctx.beginPath();
-    ctx.moveTo(x - 8, y + 1);
-    ctx.bezierCurveTo(x - 8, y - 8, x + 8, y - 8, x + 8, y + 1);
-    ctx.bezierCurveTo(x + 8, y + 4, x + 5, y + 5.5, x + 3, y + 5);
-    ctx.quadraticCurveTo(x, y + 6.5, x - 3, y + 5);
-    ctx.bezierCurveTo(x - 5, y + 5.5, x - 8, y + 4, x - 8, y + 1);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    if (detail) {
-      ctx.strokeStyle = "rgba(47,28,66,0.40)"; ctx.lineWidth = 0.95;
-      ctx.beginPath();
-      ctx.moveTo(x - 2.9, y + 4.5); ctx.quadraticCurveTo(x - 3.3, y + 3, x - 2.5, y + 1.65);
-      ctx.moveTo(x + 2.9, y + 4.5); ctx.quadraticCurveTo(x + 3.3, y + 3, x + 2.5, y + 1.65); ctx.stroke();
-      ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
-    }
+    ctx.moveTo(x - 2.9, y + 4.5); ctx.quadraticCurveTo(x - 3.3, y + 3, x - 2.5, y + 1.65);
+    ctx.moveTo(x + 2.9, y + 4.5); ctx.quadraticCurveTo(x + 3.3, y + 3, x + 2.5, y + 1.65); ctx.stroke();
+    ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
+  }
+}
+
+// Fold the hind feet under the haunch when she sits. In flight they trail
+// the push, then stay tucked a little longer than the front feet on landing.
+function catHindLegs(C, paint, o, lw, detail) {
+  const walk = o.stride || 0, dir = o.direction || 1;
+  const push = o.pushOff || 0, land = o.rearLanding || 0;
+  const amount = Math.max(walk, push, land);
+  if (!amount) return;
+  for (let d = -1; d <= 1; d += 2) {
+    const foot = walk && o.paws ? o.paws[d < 0 ? 2 : 3] : null;
+    const hip = -dir * (14 + 7 * walk) + d * 7;
+    const x = foot ? lerp(hip, foot.x, walk) : hip - dir * (7 * push + 8 * land);
+    const y = foot ? lerp(24, foot.y, walk) : 24 + 11 * (push + land);
+    const hock = (foot ? foot.lift : land) * 5;
+    const size = amount * (d === dir ? 0.72 : 0.84) * (foot ? foot.scale : 1);
+    ctx.beginPath(); ctx.moveTo(hip, 14);
+    ctx.quadraticCurveTo(hip - dir * (5 + hock), y - 3, x, y);
+    ctx.strokeStyle = C.dark; ctx.lineWidth = 15 * amount; ctx.stroke();
+    ctx.strokeStyle = C.fur; ctx.lineWidth = 11 * amount; ctx.stroke();
+    ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.translate(0, -35);
+    catPaw(C, paint, 0, 35, lw, detail);
+    ctx.restore();
+  }
+}
+
+// Lower the belly between the two pairs of feet. Counter-rotate the hips
+// and chest around the spine while keeping the sweater on the shoulders.
+function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
+  const walk = o.stride || 0, dir = o.direction || 1;
+  if (walk) {
+    const roll = walk * Math.sin(o.phase || 0) * (o.energy ?? 1);
+    ctx.save();
+    ctx.transform(1 + 0.31 * walk, 0.068 * roll, 0, 1 - 0.32 * walk, -dir * 3 * walk, -roll);
+  }
+  catBody(C, hip, paint, w, breathe, lw, detail, dir * 8 * walk);
+  if (o.neck === "sweater") {
+    if (walk) ctx.translate(dir * 3 * walk, 0);
+    catSweater(shape, w, detail);
+  }
+  if (walk) ctx.restore();
+}
+
+// Each paw stays in its original paint coordinates. The shoulder travels
+// with the chest, while the elbow folds outward as that foot leaves the floor.
+function catLeg(C, paint, o, d, lw, detail, w) {
+  const seated = catEase(w - 0.6, 0.4);
+  const gait = o.stride || 0, phase = o.phase || 0, dir = o.direction || 1;
+  const foot = gait && o.paws ? o.paws[d < 0 ? 0 : 1] : null, pitch = o.pitch || 0;
+  const knead = (d < 0 ? o.kneadL : o.kneadR) || 0;
+  const lift = (d === (o.pawSide || -1) ? o.pawLift || 0 : 0) + Math.max(0, -knead) * 0.53;
+  const tuck = o.tuck || 0, stretch = o.stretch || 0, reach = o.reach || 0;
+  const extend = 20 * stretch + 14 * reach;
+  let x = d * (11 - tuck * 3 + lift * 2) + 35 * pitch + extend * dir;
+  let y = 35 - 11 * lift - 7 * tuck + 2.4 * stretch + 1.6 * knead - pitch * x + 4.4 * (o.landing || 0);
+  if (foot) {
+    x = lerp(x, foot.x, gait);
+    // Unfold clear of the floor while rising from a sit or folding back in.
+    y = lerp(y, foot.y, gait) - 18 * gait * (1 - gait);
+  }
+  const contact = o.contact && o.contact.side === d ? o.contact.amount : 0;
+  if (contact) {
+    x = lerp(x, o.contact.x, contact); y = lerp(y, o.contact.y, contact);
+  }
+  x = lerp(-13 + d * 8, d * 11, w) + (x - d * 11) * seated;
+  y = lerp(20 - d, 35, w) + (y - 35) * seated;
+  const bend = seated * Math.max(gait, lift, tuck, stretch, reach, Math.abs(knead), contact);
+  if (bend) {
+    const sleeve = o.neck === "sweater", unfold = catEase(bend, 0.82);
+    const shoulder = d * (sleeve ? 16 : 12) + (o.shift || 0) + dir * (4 * stretch + 12 * gait);
+    const shoulderY = lerp(sleeve ? 28 : 22 + stretch * 3, 16 + d * Math.sin(phase), gait);
+    const elbow = lerp(shoulder, x, 0.4) + d * (2 + 3 * lift);
+    ctx.beginPath();
+    ctx.moveTo(lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold));
+    ctx.quadraticCurveTo(lerp(x, elbow, unfold), lerp(y, 30 - 4 * tuck + 3 * stretch - 5 * gait, unfold), x, y);
+    ctx.strokeStyle = C.dark; ctx.lineWidth = 12.8; ctx.stroke();
+    ctx.strokeStyle = C.mark === "bean" ? C.light : C.fur; ctx.lineWidth = 9.4; ctx.stroke();
+  }
+  ctx.save(); ctx.translate(x, y);
+  ctx.rotate(seated * (-pitch + dir * (0.16 * (foot ? foot.lift : 0) * gait - 0.12 * stretch) + d * lift * 0.23));
+  const size = foot ? lerp(1, 0.91 * foot.scale, gait) : 1;
+  ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.12 * knead));
+  ctx.translate(0, -35);
+  catPaw(C, paint, 0, 35, lw, detail);
+  ctx.restore();
+}
+
+function catPaws(C, paint, w, lw, detail, o) {
+  const alpha = ctx.globalAlpha;
+  if (!detail && w < 0.4) ctx.globalAlpha *= w / 0.4;
+  for (let d = -1; d <= 1; d += 2) {
+    if (o && w > 0.6) catLeg(C, paint, o, d, lw, detail, w);
+    else catPaw(C, paint, lerp(-13 + d * 8, d * 11, w), lerp(20 - d, 35, w), lw, detail);
   }
   ctx.globalAlpha = alpha;
 }
 
 // The ears flow into the cheeks, with no seam across the forehead.
-function catHead(ctx, x, h, r, sad, fluffy, flick) {
+function catHead(ctx, x, h, r, sad, fluffy, rx, rh) {
   ctx.beginPath();
   ctx.moveTo(-10, -24);
   ctx.bezierCurveTo(-5, -26, 5, -26, 10, -24);
@@ -727,9 +920,8 @@ function catHead(ctx, x, h, r, sad, fluffy, flick) {
     ctx.bezierCurveTo(25, -23, 36, -18, 37, -8);
     ctx.quadraticCurveTo(37, -3, r - 1, -5);
   } else {
-    const u = x + flick * 3, v = -h + flick * 2.5;
-    ctx.bezierCurveTo(14, -28, u - 6, v, u, v);
-    ctx.bezierCurveTo(u + 7, v, r - 2, -21, r - 3, -10);
+    ctx.bezierCurveTo(14, -28, rx - 6, -rh, rx, -rh);
+    ctx.bezierCurveTo(rx + 7, -rh, r - 2, -21, r - 3, -10);
   }
   ctx.bezierCurveTo(r - 1, -5, r, -2, r, 4);
   if (fluffy) {
@@ -753,9 +945,9 @@ function catHead(ctx, x, h, r, sad, fluffy, flick) {
   ctx.closePath();
 }
 
-function catEars(ctx, C, x, h, r, sad, detail, flick) {
+function catEars(ctx, C, lx, lh, r, sad, detail, rx, rh) {
   for (let d = -1; d <= 1; d += 2) {
-    if (d > 0) { x += flick * 3; h -= flick * 2.5; }
+    const x = d > 0 ? rx : lx, h = d > 0 ? rh : lh;
     const patch = C.mark === "patch" && d > 0;
     if (!sad && (C.ear || patch)) {
       ctx.fillStyle = patch ? "#FFCB7A" : C.ear;
@@ -836,10 +1028,11 @@ function catMarkings(ctx, C, r, muzzle) {
 
 function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   const bean = C.mark === "bean";
-  const happy = !sad && o.happy && w > 0.4;
-  const blink = clamp01(o.blink || 0);
   const awake = clamp01((w - 0.4) / 0.4);
-  const open = awake * (blink > 0.8 ? 0 : 1 - blink);
+  const smile = awake && !sad ? awake * clamp01(o.smile ?? (o.happy ? 1 : 0)) : 0;
+  const open = awake * (1 - Math.max(smile, clamp01(o.blink || 0)));
+  const lidWeight = open ? 1 - catEase(open - 0.11, 0.25) : 1;
+  const shine = open ? catEase(open - 0.32, 0.43) : 0;
   const lid = C.lid || C.face;
   for (let d = -1; d <= 1; d += 2) {
     ctx.save();
@@ -853,18 +1046,24 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
       ctx.moveTo(d * (r - 6), 12); ctx.lineTo(d * (r + 1.5), 14); ctx.stroke();
     }
     const x = d * 13.6;
-    if (happy || open <= 0 || (awake < 1 && open < 0.28)) {
+    const alpha = ctx.globalAlpha;
+    if (lidWeight) {
+      if (lidWeight < 1) ctx.globalAlpha = alpha * lidWeight;
       ctx.strokeStyle = lid; ctx.lineWidth = lw * 0.97;
       ctx.beginPath();
-      ctx.moveTo(x - 5.2, happy ? 4 : 0.4);
-      ctx.bezierCurveTo(x - 3, happy ? -2.7 : 4.8, x + 3, happy ? -2.7 : 4.8, x + 5.2, happy ? 4 : 0.4);
+      const edge = 0.4 + 3.6 * smile, arch = 4.8 - 7.5 * smile;
+      ctx.moveTo(x - 5.2, edge);
+      ctx.bezierCurveTo(x - 3, arch, x + 3, arch, x + 5.2, edge);
       ctx.stroke();
-    } else {
+      if (lidWeight < 1) ctx.globalAlpha = alpha;
+    }
+    if (lidWeight < 1) {
+      if (lidWeight) ctx.globalAlpha = alpha * (1 - lidWeight);
       if (sad) {
         ctx.strokeStyle = lid; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(d * 9, -7); ctx.quadraticCurveTo(d * 11, -5, d * 15, -5); ctx.stroke();
       }
-      const look = o.look || 0;
+      const look = o.neckJoint ? o.neckJoint.eyes : o.look || 0;
       ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5);
       ctx.scale(1, open);
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
@@ -872,12 +1071,14 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
       if (C.eye) {
         oval(-d * 0.25 + look * 1.3, -0.45, 3.65, 5); ctx.fillStyle = bean || C.mark === "tux" ? C.dark : C.face; ctx.fill();
       }
-      if (open > 0.6) {
+      if (shine) {
+        if (shine < 1) ctx.globalAlpha *= shine;
         ctx.fillStyle = "#FFFFFF";
         oval(-1.95, -3.1, 2.25, 2.25); ctx.fill();
         if (detail) { oval(2.2, 2, 0.92, 0.92); ctx.fill(); }
       }
       ctx.restore();
+      if (lidWeight) ctx.globalAlpha = alpha;
     }
   }
 
@@ -887,15 +1088,22 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   if (sad) {
     ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); ctx.stroke();
   } else {
-    if (awake > 0.6 && (happy || o.mood !== "content")) {
-      const bottom = happy ? 19 : 17;
+    const content = o.content ?? (o.mood === "content" ? 1 : 0);
+    const mouth = awake && catEase(awake - 0.32, 0.53) * (1 - content * (1 - smile));
+    if (mouth) {
+      // Stretch the same mouth and tongue with the jaw, in face coordinates.
+      const yawn = o.yawn || 0, alpha = ctx.globalAlpha;
+      ctx.globalAlpha *= mouth;
+      const width = 4 + 1.5 * yawn, bottom = lerp(18 + 2 * smile, 23, yawn);
       ctx.fillStyle = "#7E3048";
-      ctx.beginPath(); ctx.moveTo(-4, 12); ctx.lineTo(0, 10.4); ctx.lineTo(4, 12);
-      ctx.bezierCurveTo(4, bottom + 1, -4, bottom + 1, -4, 12);
+      ctx.beginPath(); ctx.moveTo(-width, 12); ctx.lineTo(0, 10.4); ctx.lineTo(width, 12);
+      ctx.bezierCurveTo(width, bottom, -width, bottom, -width, 12);
       ctx.closePath(); ctx.fill(); ctx.stroke();
       if (detail) {
-        ctx.fillStyle = "#FF879B"; oval(0, happy ? 15.6 : 14.5, 2.55, happy ? 1.5 : 1); ctx.fill();
+        ctx.fillStyle = "#FF879B";
+        oval(0, lerp(14.5 + 1.1 * smile, 17.8, yawn), 2.55 + 0.65 * yawn, 1 + 0.5 * smile + 0.4 * yawn); ctx.fill();
       }
+      ctx.globalAlpha = alpha;
     }
     ctx.beginPath(); ctx.moveTo(-6.3, 10.8); ctx.quadraticCurveTo(-4, 14.8, 0, 10.3);
     ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8); ctx.stroke();
@@ -939,6 +1147,31 @@ function catPulse(t, duration) {
   return t <= 0 || t >= duration ? 0 : 0.5 - 0.5 * Math.cos(t * (2 * Math.PI / duration));
 }
 
+// A live cat owns its neck state. Repainting a timestamp cannot advance it.
+// Keep the eyes just ahead of the head when tracking a moving toy.
+function catNeck(joint, o) {
+  const now = o.clock ?? time, dt = Math.max(0, now - (joint.at ?? now));
+  const follow = 1 - Math.exp(-14 * dt);
+  joint.at = now;
+  joint.eyes = lerp(joint.eyes || 0, o.look || 0, 1 - Math.exp(-32 * dt));
+  joint.look = lerp(joint.look || 0, o.look || 0, follow);
+  joint.tilt = lerp(joint.tilt || 0, o.tilt || 0, follow);
+  joint.nod = lerp(joint.nod || 0, o.nod || 0, follow);
+}
+
+function catSpine(shift, lift, stretch, dir) {
+  ctx.translate(shift, -lift);
+  ctx.transform(1, -0.025 * shift, -dir * 0.19 * stretch, 1 + stretch * 0.13, 0, 0);
+}
+
+function catFit(shape, hat, w) {
+  return lerp(1, Math.min(1, 91 / ((CAT_HAT_HEIGHT[hat] || 0) + shape.lift + 37)), w);
+}
+
+// The next gesture on the visible board. Fold the deadlines into the
+// existing nap timers so idle frames never have to rescan the grid.
+let nextCatMotion = Infinity;
+
 // wake blends the curled and seated poses. Awake cats blink without losing
 // their smile. A sad mood takes precedence over the petting squint.
 function drawCat(cx, cy, s, key, o) {
@@ -946,11 +1179,14 @@ function drawCat(cx, cy, s, key, o) {
   const C = CATS[key], shape = CAT_SHAPES[key];
   const paint = shape.paint || (shape.paint = catPaint(C));
   const seed = o.seed || 0, tt = time + seed, w = clamp01(o.wake || 0);
-  const hop = o.hop === undefined ? (w > 0.9 && !o.still ? Math.abs(Math.sin(tt * 8)) * 7 : 0) : o.hop;
-  const wag = (o.wag === undefined ? Math.sin(tt * 9) * 6 : o.wag * 100) * w;
-  const breathe = 1 + Math.sin(tt * 2.2) * 0.022 * (1 - w) + Math.sin(tt * 1.5) * 0.014 * w * (o.breath || 0);
+  const auto = w && !o.still && !S.calm;
+  const hop = o.hop ?? (auto ? catPulse(tt % 1.9, 0.48) * 6 * w : 0);
+  const wag = (o.wag ?? (auto ? 0.045 * Math.sin(tt * 2) : 0)) * 100 * w;
+  const breathe = o.breathe ?? (1 + Math.sin(tt * 2.2) * 0.022 * (1 - w)
+    + (w && o.breath ? Math.sin(tt * 1.5) * 0.014 * w * o.breath : 0));
+  if (auto) nextCatMotion = time;
   const scale = (o.scale === undefined ? 1 : o.scale) * s / 100;
-  const detail = s >= 80, lw = 2.7 + 1.45 * clamp01((95 - s) / 50);
+  const detail = o.detail || s >= 80, lw = 2.7 + 1.45 * clamp01((95 - s) / 50);
   const sad = o.mood === "sad";
   ctx.save();
   ctx.translate(cx, cy); ctx.scale(scale * (o.sx || 1), scale * (o.sy || 1));
@@ -965,14 +1201,19 @@ function drawCat(cx, cy, s, key, o) {
   // Only board sleepers opt into these independent cycles. The little z
   // stays in the empty corner above the rump, even on a crowded board.
   let flick = 0, tip = 0;
-  if (o.nap && !S.calm && !w) {
+  if (o.nap && !S.calm && w < 0.12) {
     const ear = (time + seed * 2.3) % 9.7;
     flick = catPulse(ear, 0.34) - 0.32 * catPulse(ear - 0.34, 0.26);
-    tip = catPulse((time + seed * 3.7) % 7.3, 1.6) * 4;
+    const tail = (time + seed * 3.7) % 7.3;
+    tip = catPulse(tail, 1.6) * 4;
+    const nap = w ? 1 - catEase(w, 0.12) : 1;
+    if (w) { flick *= nap; tip *= nap; }
     const z = ((time + seed * 8.1) % 39) / 1.65;
+    if (nextCatMotion > time) nextCatMotion = ear < 0.6 || tail < 1.6 || z < 1 ? time :
+      Math.min(nextCatMotion, time + Math.min(9.7 - ear, 7.3 - tail, 39 - z * 1.65));
     if (z < 1) {
       const x = 23 + 7 * catEase(z, 1), y = -23 - 19 * z;
-      ctx.save(); ctx.globalAlpha *= 0.78 * catPulse(z, 1);
+      ctx.save(); ctx.globalAlpha *= 0.78 * catPulse(z, 1) * nap;
       ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y - 4);
       ctx.lineTo(x - 4, y + 4); ctx.lineTo(x + 4, y + 4);
       ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 5; ctx.stroke();
@@ -982,23 +1223,14 @@ function drawCat(cx, cy, s, key, o) {
   // Keep a tall outfit within the same headroom as Meowsy's ears. Scale
   // around the paws so trying on a hat never lifts her off the cushion.
   if (o.hat && w > 0) {
-    const height = CAT_HAT_HEIGHT[o.hat] || 0;
-    const fit = Math.min(1, (54 + 37) / (height + shape.lift + 37));
-    if (fit < 1) {
-      const k = lerp(1, fit, w);
-      ctx.translate(0, 37 * (1 - k)); ctx.scale(k, k);
-    }
+    const k = catFit(shape, o.hat, w);
+    if (k < 1) { ctx.translate(0, 37 * (1 - k)); ctx.scale(k, k); }
   }
   const hip = lerp(35 + (shape.hip - 25) * 0.45, shape.hip, w);
-  // A sweater needs the tail on a separate layer, even in the smallest curl.
-  if (!detail && w === 0 && o.neck !== "sweater") {
+  if (!w && !detail && o.neck !== "sweater") {
     catNap(C, hip, breathe, lw, tip);
   } else {
-    if (w >= 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail);
-    catBody(C, hip, paint, w, breathe, lw, detail);
-    if (o.neck === "sweater") catSweater(shape, w, detail);
-    if (w < 0.5) catTail(C, hip, paint, w, wag, breathe, lw, detail, tip);
-    catPaws(C, paint, w, lw, detail);
+    catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o);
   }
 
   // At integer pixel ratios all cells share the same pixel alignment.
@@ -1011,13 +1243,74 @@ function drawCat(cx, cy, s, key, o) {
     drawNapHead(C, shape, paint, s, lw, cx, cy);
     if (o.hat || o.neck) catHeadPose(ctx, shape, 0, 0);
   } else {
-    catHeadPose(ctx, shape, w, o.tilt);
+    const joint = o.neckJoint;
+    if (joint) catNeck(joint, o);
+    const neck = joint || o;
+    if (joint || o.nod || o.stretch || o.shift || o.stride) {
+      const stretch = o.stretch || 0;
+      ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 12 * (o.stride || 0)) * (o.direction || 1),
+        (neck.nod || 0) + 16 * stretch + 6 * (o.stride || 0));
+    }
+    catHeadPose(ctx, shape, w, neck.tilt);
     if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
     paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick);
+    if (o.expression) o.expression(o);
   }
   if (o.neck) drawNeck(o.neck, 0, 0, 27, true);
   if (o.hat) drawHat(o.hat, 0, 0, 27);
   ctx.restore();
+}
+
+// Only the short handoff from the flat nap and to a stationary portrait
+// needs a dissolve. Moving cats keep one full-length tail all the way.
+function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
+  const live = o.sway != null || o.swish != null || o.wrap || o.curl || o.stride;
+  const unfold = w < 0.12 ? catEase(w, 0.12) : 1;
+  const still = !live && w > 0.88 ? catEase(w - 0.88, 0.12) : 0;
+  const flat = !detail && o.neck !== "sweater", alpha = ctx.globalAlpha;
+  // Bring the next contour to full opacity before retiring the first.
+  const napAlpha = alpha * Math.min(1, 2 * (1 - unfold));
+  const coatAlpha = alpha * Math.min(1, 2 * unfold);
+  const stretch = o.stretch || 0, dir = o.direction || 1;
+  const shift = (o.shift || 0) - dir * 11 * stretch, lift = (o.haunch || 0) + 8 * stretch;
+  const move = shift || lift || stretch;
+  if (flat && unfold < 1) {
+    ctx.globalAlpha = napAlpha;
+    catNap(C, hip, breathe, lw, tip);
+  }
+  if (move) { ctx.save(); catSpine(shift, lift, stretch, dir); }
+  if (still) {
+    ctx.globalAlpha = alpha * Math.min(1, 2 * still);
+    catTail(C, hip, paint, 1, wag, breathe, lw, detail);
+  }
+  if (unfold && still < 1) {
+    ctx.globalAlpha = still ? alpha * Math.min(1, 2 * (1 - still)) : coatAlpha;
+    catPlume(C, paint, lw, o, w, detail, false);
+  }
+  ctx.globalAlpha = flat ? coatAlpha : alpha;
+  if (o.stride || o.pushOff || o.rearLanding) {
+    if (move) ctx.restore();
+    catHindLegs(C, paint, o, lw, detail);
+    if (move) { ctx.save(); catSpine(shift, lift, stretch, dir); }
+  }
+  catTorso(C, shape, hip, paint, w, breathe, lw, detail, o);
+  if (!flat && unfold < 1) {
+    ctx.globalAlpha = napAlpha;
+    catTail(C, hip, paint, 0, 0, breathe, lw, detail, tip);
+  }
+  if (unfold && !o.perch && w < 0.63) {
+    ctx.globalAlpha = coatAlpha;
+    catPlume(C, paint, lw, o, w, detail, true);
+  }
+  if (move) ctx.restore();
+  ctx.globalAlpha = alpha;
+  const legs = o.stride || o.contact || o.pawLift || o.kneadL || o.kneadR || o.tuck || stretch || o.reach;
+  catPaws(C, paint, w, lw, detail, legs ? o : null);
+  if (o.wrap > 0.65) {
+    ctx.save(); catSpine(shift, lift, stretch, dir);
+    catPlume(C, paint, lw, o, w, detail, true);
+    ctx.restore();
+  }
 }
 
 function catHeadPose(ctx, shape, w, tilt) {
@@ -1031,6 +1324,19 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
   // Short, soft ears: each cat keeps a little of her own ear height, but none stand tall.
   const r = shape.cheek, x = shape.spread + 1 + 2 * (1 - w), h = 27 + (shape.ear - 27) * 0.55 - 4 * (1 - w);
   const fluffy = C.mark === "patch";
+  // Swivel the tip about its root, keeping the cheek and forehead fixed.
+  // Board sleepers retain the original inexpensive right-ear flick.
+  let lx = x, lh = h, rx = x + flick * 3, rh = h - flick * 2.5;
+  if (o.earL) {
+    const a = o.earL * 0.24, c = Math.cos(a), s = Math.sin(a);
+    lx = 18 + (x - 18) * c + (h - 18) * s;
+    lh = 18 + (h - 18) * c - (x - 18) * s;
+  }
+  if (o.earR) {
+    const a = o.earR * 0.24, c = Math.cos(a), s = Math.sin(a);
+    rx = 18 + (x - 18) * c + (h - 18) * s;
+    rh = 18 + (h - 18) * c - (x - 18) * s;
+  }
   if (C.sprout) {
     ctx.lineWidth = lw * 0.85; ctx.strokeStyle = C.dark;
     ctx.beginPath(); ctx.moveTo(0, -23); ctx.quadraticCurveTo(2, -28, -1, -34); ctx.stroke();
@@ -1039,13 +1345,13 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
       ctx.beginPath(); ctx.ellipse(d * 6, -36 - d, 7.3, 4, -d * 0.58, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
   }
-  catHead(ctx, x, h, r, sad, fluffy, flick);
+  catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.fillStyle = paint.fur; ctx.fill();
   ctx.save(); ctx.clip();
   catMarkings(ctx, C, r, detail ? paint.muzzle : C.light);
-  catEars(ctx, C, x, h, r, sad, detail, flick);
+  catEars(ctx, C, lx, lh, r, sad, detail, rx, rh);
   ctx.restore();
-  catHead(ctx, x, h, r, sad, fluffy, flick);
+  catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
   catFace(ctx, C, paint, r, w, o, sad, lw, detail);
 }
@@ -1280,7 +1586,7 @@ function drawBedCat(x, y, s, key, seed, f, going, lt) {
   const bounce = cheer ? catPulse(age - 0.21, 0.24) : 0;
   const squash = land - stretch + (cheer ? catPulse(age - 0.39, 0.14) * 0.045 : 0);
   drawCat(x, y + squash * s * 0.3, s * 0.84, key, {
-    seed, wake, still: true, noShadow: true, nap: !going && landed > 0.14, breath: 1,
+    seed, wake, still: true, noShadow: true, nap: landed > 0.14, breath: 1,
     hat: hatFor(key), neck: neckFor(key), sx: 1 + squash * 0.7, sy: 1 - squash,
     hop: bounce * 7, wag: bounce * 0.055, blink: cheer ? catPulse(age - 0.23, 0.16) : 0,
   });
