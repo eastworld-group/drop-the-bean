@@ -1,6 +1,6 @@
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Online: fetch the newest files. Offline, or when the network is too slow: use the saved copy.
-const CACHE = "drop-the-bean-v29";
+const CACHE = "drop-the-bean-v30";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
@@ -88,7 +88,7 @@ self.addEventListener("install", e => {
 async function tidy() {
   const music = await caches.open(MUSIC_CACHE);
   for (const key of await caches.keys()) {
-    if (key === CACHE || key === MUSIC_CACHE) continue;
+    if (key === CACHE || key === MUSIC_CACHE || !key.startsWith("drop-the-bean-")) continue;   // never touch other apps on this site
     try {
       const old = await caches.open(key);
       for (const req of await old.keys()) {
