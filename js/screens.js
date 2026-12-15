@@ -105,7 +105,7 @@ function topBar() {
 // clocks so a second tap can prolong the purr without restarting the hop.
 const homeCat = { blinkAt: 2, tiltAt: 1, side: 1, earAt: 3.5, ear: -1, pawAt: 5, paw: -1,
   curlAt: 1.7, wrapAt: 10, squishT: -9, purrUntil: -9, purr: 0, neck: {}, fx: [], box: null };
-function homeUpdate(dt) {
+function homeUpdate(dt, time = stageTime()) {
   if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
   const h = homeCat;
   if (S.calm) {
@@ -134,14 +134,15 @@ function homeUpdate(dt) {
 // Even between gestures the plume sways and her weight shifts.
 const homeBusy = () => !S.calm;
 function purrHome() {
-  const h = homeCat, b = h.box;
+  const h = homeCat, b = h.box, time = stageTime();
   sfx.purr();
   if (S.calm) return;
-  if (!h.purr) h.squishT = time;
+  // A second touch can arrive before the first update has raised purr.
+  if (!h.purr && time >= h.purrUntil) h.squishT = time;
   h.purrUntil = time + 1.64;
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 1.1, max: 1.1 });
 }
-function drawHomeCat(cx, cy, s) {
+function drawHomeCat(cx, cy, s, time = stageTime()) {
   const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
   const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: 1, wag: 0 };
   if (!S.calm) {
@@ -165,6 +166,7 @@ function drawHomeCat(cx, cy, s) {
     pose.haunch = jump * 1.8 - press * 14;
     pose.earL = flatten - 0.25 * pose.look + (h.ear < 0 ? twitch : 0);
     pose.earR = flatten * 0.87 + 0.3 * pose.look + (h.ear > 0 ? twitch : 0);
+    pose.breathe = 1 + 0.014 * Math.sin(t * 1.5);
     pose.sway = 1; pose.clock = t; pose.swish = tap; pose.wrap = wrap;
     pose.curl = catPulse(time - h.curlAt, 1.5) + 0.65 * jump;
     pose.pawLift = h.knead ? 0 : idle * 0.86; pose.pawSide = h.paw;
@@ -284,7 +286,7 @@ function levelBed(x, y, s, n, stars, isNext, pressed) {
     label(text, x + s / 2, y + s * 0.6, Math.round(s * (text.length > 2 ? 0.27 : 0.32)), INK);
     return;
   }
-  if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { seed: 2, wake: 1, sway: S.calm ? undefined : 0.7, hat: S.hat, neck: S.neck, noShadow: true });
+  if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { wake: 1, still: true, hop: 0, wag: 0, breath: 0, hat: S.hat, neck: S.neck, noShadow: true });
   else drawCat(x + s / 2, y + s * 0.44, s * 0.64, skin(CAST[(n * 3 + 1) % CAST.length]), { seed: n, noShadow: true, hat: hatFor(skin(CAST[(n * 3 + 1) % CAST.length])), neck: neckFor(skin(CAST[(n * 3 + 1) % CAST.length])) });
   // number tag
   const numSize = Math.max(12, Math.round(s * 0.2)), th = numSize + 5;
@@ -332,8 +334,13 @@ function drawLevels(next, y0, y1) {
     if (n >= LEVELS.length) break;
     const bx = x0 + (i % colsN) * (bs + gap), by = top + Math.floor(i / colsN) * (bs + gap);
     const down = pressedIn(bx, by, bs, bs) ? 4 : 0;
-    if (n === next && !S.calm) nextCatMotion = time;
-    const bob = n === next && !down && !S.calm ? Math.sin(time * 2.6) * 2.5 - 1 : 0;   // the next level gently bobs
+    // One small rise of the whole bed, then a pause.
+    let bob = 0;
+    if (n === next && !down && !S.calm && !overlay) {
+      const beat = time % 4.5;
+      bob = -2.5 * catPulse(beat, 2.6);
+      nextCatMotion = beat < 2.6 ? time : time + 4.5 - beat;
+    }
     levelBed(bx, by + down + bob, bs, n, S.stars[n] || 0, n === next, !!down);
     buttons.push({ x: bx, y: by, w: bs, h: bs + 4, onTap: () => startLevel(n) });
   }
@@ -348,7 +355,15 @@ function drawLevels(next, y0, y1) {
 let nameBox = null, catTab = "cats";             // catTab: the page has no tabs any more; kept for old callers
 // A hat or neck thing she does not own yet: the first tap tries it on the big cat, the second asks to buy it.
 let tryOn = null;
-let wiggleT = -9;
+let wiggleT = -9, previousLook = null;
+// Save only the visible outfit. Choosing a cat still updates the save immediately.
+function rememberLook() {
+  previousLook = S.calm ? null : {
+    at: stageTime(), hero: S.hero, wiggleT,
+    hat: tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat,
+    neck: tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck,
+  };
+}
 const OUTFITS = HATS.map(h => ({ slot: "hat", id: h.id, price: h.price })).concat(NECKS.map(q => ({ slot: "neck", id: q.id, price: q.price })));
 const rowScroll = { cats: 0, outfits: 0, decor: 0, pick: 0 };   // how far each row has slid to the left, in pixels (decor and pick: My room)
 const myRows = {};                               // where each row is on screen, for dragging it (main.js)
@@ -366,6 +381,7 @@ function dragRow(x) {
 }
 function pickCat(k) {
   if (!catOpen(k)) { toast(t("cat_locked", CATS[k].name, CAT_STARS[k])); sfx.no(); return; }     // not enough stars yet
+  if (k !== S.hero || tryOn) rememberLook();
   // each cat keeps her own outfit: put away the one this cat wears, dress the new one in hers
   if (!S.wear || typeof S.wear !== "object") S.wear = {};
   if (S.hat || S.neck) S.wear[S.hero] = [S.hat, S.neck]; else delete S.wear[S.hero];
@@ -379,8 +395,9 @@ function pickCat(k) {
 function pickWear(slot, id) {
   const hat = slot === "hat", owned = hat ? S.hats : S.necks, worn = hat ? S.hat : S.neck;
   const wear = v => { if (hat) S.hat = v; else S.neck = v; save(); };
+  if (!tryOn || tryOn.slot !== slot || tryOn.id !== id) rememberLook();
   if (!id || id === worn) { tryOn = null; wiggleT = -9; wear(""); return; }
-  if (!S.calm && (!tryOn || tryOn.slot !== slot || tryOn.id !== id)) wiggleT = time;
+  if (!S.calm && (!tryOn || tryOn.slot !== slot || tryOn.id !== id)) wiggleT = stageTime();
   if (owned.includes(id)) { tryOn = null; wear(id); return; }
   if (!tryOn || tryOn.slot !== slot || tryOn.id !== id) { tryOn = { slot, id }; sfx.peek(); return; }   // the line under the rows says: tap again to buy
   const name = t((hat ? "hat_" : "neck_") + id), price = (hat ? HATS : NECKS).find(q => q.id === id).price;
@@ -456,13 +473,25 @@ function drawMyCat() {
 
   // Keep her paws in place while she tries on hats. A pointy one needs a little more room.
   const tryHat = tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat, tryNeck = tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck;
-  const height = tryHat === "party" || tryHat === "wizard" ? 1.29 : tryHat ? 1.18 : 1.06;
-  const base = y + preview, ps = Math.min(preview, (base - topY - 50) / height);
+  const now = stageTime(), base = y + preview;
+  if (myCatFresh || S.calm || (previousLook && now - previousLook.at >= 0.24)) previousLook = null;
+  const blend = previousLook ? catEase(now - previousLook.at, 0.24) : 1;
+  function sizeFor(hat) {
+    const height = hat === "party" || hat === "wizard" ? 1.29 : hat ? 1.18 : 1.06;
+    return Math.min(preview, (base - topY - 50) / height);
+  }
+  const ps = previousLook ? lerp(sizeFor(previousLook.hat), sizeFor(tryHat), blend) : sizeFor(tryHat);
   cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
-  const age = time - wiggleT, wiggle = S.calm ? 0 : catPulse(age, 0.56);
-  drawCat(W / 2, base - ps * 0.52, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true,
-    seed: 3, still: true, breath: 1, sway: S.calm ? undefined : 0.7, clock: time + 3,
-    lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle });
+  function portrait(key, hat, neck, start, alpha) {
+    const age = now - start, wiggle = S.calm ? 0 : catPulse(age, 0.56);
+    ctx.globalAlpha = alpha;
+    drawCat(W / 2, base - ps * 0.52, ps, key, { wake: 1, hat, neck, noShadow: true,
+      still: true, breathe: 1 + 0.014 * Math.sin((now + 3) * 1.5), sway: S.calm ? undefined : 0.7, clock: now + 3,
+      lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle });
+    ctx.globalAlpha = 1;
+  }
+  if (previousLook) portrait(previousLook.hero, previousLook.hat, previousLook.neck, previousLook.wiggleT, Math.min(1, 2 - 2 * blend));
+  if (blend) portrait(S.hero, tryHat, tryNeck, wiggleT, Math.min(1, 2 * blend));
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
@@ -478,8 +507,10 @@ function drawMyCat() {
     const k = HEROES[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
     cellBox(cx, yy, cw, cellH, on, false, locked);
     ctx.globalAlpha = locked ? 0.5 : 1;
+    const was = previousLook ? previousLook.hero === k : on;
+    const wake = lerp(was ? 1 : 0, on ? 1 : 0, blend);
     drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k,
-      { seed: i * 1.7, wake: on ? 1 : 0, still: true, noShadow: true, wag: 0 });
+      { seed: i * 1.7, wake, still: true, noShadow: true, wag: 0 });
     ctx.globalAlpha = 1;
     if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 12, cw - 8, INK, 700);
     return () => pickCat(k);
@@ -582,6 +613,7 @@ function useSave(got) {
   go("home");
   toast(refundMessage() || t("restored")); sfx.magic();
 }
+const cardWake = o => S.calm ? 1 : catEase(time - o.at, 0.26);
 function drawLoadCard() {
   const o = overlay;
   buttons = [];
@@ -589,7 +621,7 @@ function drawLoadCard() {
   const cw = Math.max(220, Math.min(320, W - 40)), lines = wrapLines(t("load_sure", starSum(o.got)), cw - 48, 17, 700);
   const ch = 96 + lines.length * 24 + 120, x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
-  drawCat(W / 2, y + 44, 56, o.got.hero, { wake: 1, still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
+  drawCat(W / 2, y + 44, 56, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
   lines.forEach((ln, i) => label(ln, W / 2, y + 96 + i * 24, 17, INK, 700));
   const by = y + 96 + lines.length * 24 + 8;
   pillButton(x + 28, by, cw - 56, 46, t("load_yes"), () => useSave(o.got), true);
@@ -857,7 +889,7 @@ function drawClockPill(py) {
 }
 
 // One cat on the floor: asleep, under a blanket, or behind a gate.
-function drawFloorCat(r, c, cat, sc) {
+function drawFloorCat(r, c, cat, sc, wake) {
   const cx = gx + (c + 0.5) * cell, cy = gy + (r + 0.5) * cell, key = skin(cat.color);
   if (cat.hidden) { ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); drawBlanket(0, 0, cell * 0.95, cat.seed); ctx.restore(); }
   else {
@@ -866,9 +898,8 @@ function drawFloorCat(r, c, cat, sc) {
       rr(cx - cell / 2 + 3, cy - cell / 2 + 3, cell - 6, cell - 6, cell * 0.16); ctx.fill(); ctx.globalAlpha = 1;
     }
     const peek = !S.calm && cat.peek < 1 ? 0.6 + 0.4 * easeOutBack(cat.peek) : 1;
-    const lost = overlay && overlay.kind === "lose";
     drawCat(cx, cy, cell * 0.95, key, { seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      nap: !lost, wake: lost ? (S.calm ? 1 : catEase(overlay.t, 1 / 3)) : 0, wag: 0, breath: 1 });
+      nap: true, wake, wag: 0, breath: 1 });
     if (S.shapes) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
       ctx.fillStyle = CATS[key].dark; oval(sx, sy, sr + 1.5, sr + 1.5); ctx.fill();
@@ -970,6 +1001,12 @@ function drawGame() {
     }
   }
 
+  // Keep the same pose under a Snooze purchase card. After the clock
+  // resumes, curl back up from precisely the pose on the loss card.
+  const result = overlay && overlay.kind === "buy" ? overlay.prev : overlay;
+  const wake = result && result.kind === "lose" ? (S.calm ? 1 : catEase(result.t, 0.28))
+    : !S.calm && time - snoozeAt < 0.26 ? snoozeWake * (1 - catEase(time - snoozeAt, 0.26)) : 0;
+  if (wake > 0 && wake < 1) nextCatMotion = time;
   // Sleeping cats pop in one by one when the level starts.
   const popIn = n => S.calm || introT > 1.6 ? 1 : Math.max(0, easeOutBack(clamp01((introT - n * 0.03) / 0.3)));
   let n = 0;
@@ -977,7 +1014,7 @@ function drawGame() {
     const cat = floorCats[r][c];
     if (!cat) continue;
     const sc = popIn(n++);
-    if (sc > 0) drawFloorCat(r, c, cat, sc);
+    if (sc > 0) drawFloorCat(r, c, cat, sc, wake);
   }
   // yarn balls sit on the floor, under the beds (a bed never covers one)
   balls.forEach((b, i) => { const sc = popIn(n + i); if (sc > 0) drawYarn(gx + (b.x + 0.5) * cell, gy + (b.y + 0.5) * cell, cell * sc, b.rot); });
@@ -1019,7 +1056,7 @@ function drawGame() {
       const x = gx + c * cell, y = gy + r * cell;
       rr(x + 2, y + 2, cell - 4, cell - 4, cell * 0.18); ctx.fillStyle = "#FFFFFF"; ctx.fill();
       ctx.strokeStyle = PU_ICON.treat[1]; ctx.lineWidth = 3; ctx.globalAlpha = 0.55 + 0.45 * beat; ctx.stroke(); ctx.globalAlpha = 1;
-      drawFloorCat(r, c, cat, 1);
+      drawFloorCat(r, c, cat, 1, wake);
       buttons.push({ x, y, w: cell, h: cell, onTap: () => treatCat(r, c) });
     }
   }
@@ -1272,7 +1309,7 @@ function drawBuy() {
   if (kind === "pu") drawIcon(PU_ICON[id][0], W / 2, py, 2, PU_ICON[id][1]);
   else if (kind === "room") drawThingPreview(roomItem(id).spot, id, W / 2, py, 72);
   else if (kind === "style") drawStyleSwatch(styleById(id), W / 2, py, 72);
-  else drawCat(W / 2, py + 12, 58, S.hero, { wake: 1, still: true, noShadow: true, seed: 5,
+  else drawCat(W / 2, py + 12, 58, S.hero, { wake: cardWake(o), still: true, noShadow: true, seed: 5,
     hat: kind === "hat" ? id : S.hat, neck: kind === "neck" ? id : S.neck });
   // the price, and the coins she has
   const text = String(it.price);

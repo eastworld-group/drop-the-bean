@@ -11,6 +11,7 @@ let slides = 0, isDaily = false, guideRuns = [], guideIdx = 0, hinting = false, 
 let cell = 60, gx = 0, gy = 0, topY = 0;
 let toastMsg = null, press = null;
 let aim = null;                     // "treat" or "hint" while she is choosing what to use the powerup on
+let snoozeAt = -9, snoozeWake = 0;          // visual return to sleep, never saved
 let snoozed = false, usedPowerup = false;   // this level: was a Snooze used, was any powerup used
 let finished = false;                        // a result card ends the attempt unless she uses a Snooze
 let meterStars = 3, meterJump = -9; // the slide meter remembers the last star count, to jump when one is lost
@@ -113,7 +114,7 @@ function startLevel(i, asDaily, resume = false) {
   leaving = []; effects = []; confetti = []; undoStack = [];
   drag = null; touched = false; hinting = false;
   timeLeft = L.time; timerOn = false; introT = 0;
-  meterStars = 3; meterJump = -9; snoozed = false; usedPowerup = false;
+  meterStars = 3; meterJump = -9; snoozeAt = -9; snoozed = false; usedPowerup = false;
   stuck = false; stuckJob = null; memo = null; combo = 0; lastTuckT = -9;
   chorusDone = false; popups = [];
   go("game");
@@ -398,8 +399,7 @@ function comboStep(bed) {
   if (n >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
-function playExtras(dt) {
-  const ease = Math.min(1, dt * 26);
+function playExtras(dt, ease) {
   for (const group of [beds, leaving]) for (const b of group) {
     if (b.arriving && Math.abs(b.x - b.c) + Math.abs(b.y - b.r) < 0.075) {
       b.arriving = false; b.stopT = time;
@@ -897,6 +897,7 @@ function hintBed(bed) {
 function useSnooze() {
   if (!S.timer || !overlay || overlay.kind !== "lose") return;
   needPowerup("snooze", () => {
+    snoozeAt = time; snoozeWake = catEase(overlay.t, 0.28);
     S.pu.snooze--;
     timeLeft += 30; snoozed = true; usedPowerup = true;
     finished = false; overlay = null; timerOn = true;        // time was up: back into the level
