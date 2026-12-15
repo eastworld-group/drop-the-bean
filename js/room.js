@@ -993,7 +993,7 @@ function drawThing(spot, id, m) {
     const brush = m.gait + m.reach + m.chase + m.amt * catPulse(m.t, 0.9);
     ctx.transform(1, 0, near * brush * wob(15) * 0.13, 1, 0, 0);
   }
-  if (spot === "post") ctx.rotate(m.rake * 0.046);
+  if (spot === "post") ctx.rotate(m.rake * 0.014);
   if (m.sink && pet.at.sp === spot) bedSquash(m);
   if (id === "y_track") fn(m.bat * 1.4);
   else fn();
@@ -1144,7 +1144,7 @@ function petSeat(sp) {
       return seat(food - 20, id === "kb_stand" ? -14 : -6, 108);
     }
     case "bat": return sp === "toy" ? seat(44, -10, 102, -1) : seat(-44, -12, 100);
-    case "scratch": return seat(49, 9, 91, -1);
+    case "scratch": return seat(36, 9, 91, -1);
     case "watch": return seat(id ? -42 : -24, -2, id ? 70 : 82);
     case "perch": return seat(id ? 36 : 6, -2, id ? 65 : 78, -1);
     case "roll": return sp === "krug" ? seat(36, 2, 94) : seat(0, 8, 124);
@@ -1407,8 +1407,9 @@ function roomUpdate(dt) {
   p.clock += dt;
   stepFeather(p, dt);
   const toy = p.feather;
+  // Hold one quiet reach in Calm instead of waving for as long as she waits.
   const paw = toy && !p.move && (S.calm || toy.ty < p.room.wallY - 26) ?
-    catPulse(toy.still % 1.26, 0.78) * petEase(toy.weight) : 0;
+    (S.calm ? 0.72 * petEase(toy.still / 0.32) : catPulse(toy.still % 1.26, 0.78)) * petEase(toy.weight) : 0;
   if (!p.paw && paw) p.pawSide = Math.sign(toy.x - p.x) || 1;
   p.paw = toy ? Math.max(paw, p.paw - dt * 5) : 0;
   petPlace(p);
@@ -1499,19 +1500,20 @@ function petMotion(p) {
     tilt -= p.face * 0.075 * flight;
     if (m.pounce) {
       shimmy = Math.sin(m.t * 32) * push * energy;
-      sy -= 0.10 * push;
+      sy -= 0.055 * push;
       lean -= 0.035 * push;
       wag += 0.045 * shimmy;
       reach = petBeat(land, -0.38, -0.14, 0.06, 0.27);
-      angle += 0.21 * reach;
+      angle += 0.12 * reach - 0.05 * launch;
     }
   }
   // A still, tucked pose on the rug in Calm motion.
   const roll = use === "roll" ? amt * energy * petBeat(t, 0.1, 1.15, 4.35, 5.55) : 0;
   if (use === "roll") wake *= 1 - 0.8 * amt * (1 - energy);
   const dip = use === "eat" ? amt * lerp(0.76, t < 4.8 ? petBeat(t % 1.6, 0.1, 0.70, 0.88, 1.40) : 0, energy) : 0;
+  const windup = use === "bat" ? energy * amt * catPulse(t % 1.8, 0.48) : 0;
   const bat = use === "bat" ? amt * lerp(0.85, petBeat(t % 1.8, 0.26, 0.70, 0.79, 1.19), energy) : 0;
-  const scratch = use === "scratch" ? amt * lerp(0.8, petBeat(t % 2.6, 0.16, 0.65, 1.96, 2.42), energy) : 0;
+  const scratch = use === "scratch" ? amt * lerp(1, petBeat(t % 2.6, 0.16, 0.65, 1.96, 2.42), energy) : 0;
   const watch = use === "watch" ? amt : 0;
   const visitor = watch && !S.calm && !p.at.ground ? windowVisitor(t, watch) : null;
   const nudge = (use === "perch" || use === "watch") && p.at.id && !p.at.ground ?
@@ -1523,43 +1525,60 @@ function petMotion(p) {
     energy * amt * petBeat(t % 1.8, 0.78, 1.18, 1.27, 1.78) : 0;
   const proud = energy * petBeat(p.clock - p.proud, 0, 0.24, 0.87, 1.36);
   const wiggle = energy * Math.sin((t - 1.1) * 4.5) * roll;
-  const rake = energy * Math.sin((t % 2.6 - 0.6) * 13) * scratch;
+  const brace = use === "scratch" ? energy * amt * catPulse(t % 2.6, 0.42) : 0;
+  const rakePhase = (t % 2.6 - 0.6) * 12;
+  const rake = energy * Math.sin(rakePhase) * scratch;
   const sniff = energy * Math.sin(t * 26) * dip * 0.015;
   wake *= 1 - 0.52 * roll - 0.44 * dip;
-  angle += stretch * 0.11 + roll * 1.46 + 0.39 * wiggle + dip * 0.51 + bat * 0.23 + scratch * 0.09;
+  angle += stretch * 0.11 + roll * 1.46 + 0.30 * wiggle + dip * 0.43 + bat * 0.14;
   angle += nudge * 0.07 - yawn * 0.065 + chase * 0.095;
-  sy += 0.055 * yawn - 0.066 * stretch - 0.11 * bat + 0.12 * scratch + rake * 0.05 - 0.28 * dip;
-  sx += 0.03 * stretch - 0.06 * scratch - 0.04 * watch;
-  lean += 0.12 * wiggle + 0.07 * bat + 0.025 * scratch + 0.15 * dip;
-  rise += -0.035 * roll - 0.064 * dip + sniff;
-  wag += 0.03 * stretch + 0.1 * bat + 0.06 * rake;
-  lean += nudge * 0.032 + chase * 0.157;
-  rise += 0.044 * Math.sin(chase * Math.PI);
+  sy += 0.055 * yawn - 0.066 * stretch - 0.08 * bat - 0.07 * windup + 0.045 * scratch - 0.085 * brace - 0.28 * dip;
+  sx += 0.03 * stretch - 0.025 * scratch + 0.055 * brace - 0.04 * watch;
+  lean += 0.12 * wiggle + 0.10 * bat - 0.038 * windup + 0.15 * dip;
+  if (bat && p.at.id === "gy_tunnel") { lean -= 0.12 * bat; head -= 3 * bat; }
+  // Bring the chest to the post. Even the tallest hat scales about her feet.
+  if (scratch) {
+    const fit = catFit(CAT_SHAPES[S.hero], S.hat, wake);
+    lean += scratch * ((p.x - SPOT_AT.post.x - 3) / s - SCRATCH_PAW.x * sx * fit / 100);
+  }
+  rise += -0.015 * roll - 0.045 * dip + sniff;
+  ears += 0.68 * yawn + 0.38 * roll + 0.53 * windup + 0.24 * chatter;
+  tuck += 0.48 * roll;
+  wag += 0.03 * stretch + 0.1 * bat + 0.018 * rake;
+  lean += nudge * (p.at && p.at.sp === "shelf" ? 0.17 : 0.15) + chase * 0.19;
+  const bound = Math.sin(chase * Math.PI);
+  tuck += 0.42 * bound;
+  rise += 0.044 * bound;
   sy += 0.042 * proud;
   head -= 2.8 * proud;
   const interest = Math.max(nudge, scratch, bat, chase);
   look += p.face * interest * 0.96;
-  head += 2.4 * interest;
+  head += 1.6 * interest - 4 * scratch - 2.1 * yawn + 1.6 * lick;
   tilt += p.face * (0.065 * interest + 0.05 * rake);
   const focus = p.feather || visitor;
-  const gazeUp = use === "admire" ? amt : watch;
-  if (gazeUp && !focus) { look += p.face * gazeUp; head -= 3 * gazeUp; tilt -= p.face * gazeUp * 0.14; }
+  const gazeUp = use === "admire" ? amt : watch * (1 - nudge) * (visitor ? 1 - visitor.alpha : 1);
+  if (gazeUp && !p.feather) { look += p.face * gazeUp; head -= 3 * gazeUp; tilt -= p.face * gazeUp * 0.14; }
   if (focus) {
-    const track = p.feather ? petEase(focus.weight) : watch * petEase((5.78 - t) / 0.7);
+    const track = p.feather ? petEase(focus.weight) : visitor.alpha * (1 - nudge);
     const dx = Math.tanh((focus.x - p.x) / (0.32 * s));
     const dy = Math.tanh((focus.y - p.fy + 0.5 * s) / (0.38 * s));
+    if (p.feather) {
+      lean += 0.085 * p.face * p.paw * dx;
+      sy += 0.055 * p.paw;
+      head -= 1.6 * p.paw;
+    }
     look = lerp(look, dx * 1.28, track);
     tilt = lerp(tilt, dx * dy * 0.23, track);
     head += track * (dy * 4.1 + chatter * 1.8);
     wag += energy * track * 0.078 * Math.sin(p.clock * 17) * catPulse(p.clock % 1.65, 0.8);
   }
-  const breath = Math.sin(p.clock * 1.65) * (1 - gait) * (0.009 + 0.006 * energy);
+  const breath = Math.sin(p.clock * 1.65) * (1 - gait) * 0.015 * energy;
   sy += breath - 0.11 * loaf; sx += 0.055 * loaf;
   const sink = use === "nap" && PET_BEDS[p.at.id] ?
     amt * energy * (0.105 + 0.07 * catPulse(t - 0.08, 0.49) - breath * 1.25) : 0;
   const x = p.x + rumble + p.face * s * lean;
   const y = p.fy - s * (0.37 * sy + rise) + (sink ? sink * PET_BEDS[p.at.id][0] : 0);
-  const tapPaw = p.paw;
+  const tapPaw = p.feather ? p.paw : 0;
   const smile = Math.max(petEase(p.smile), roll, proud, lick);
   const content = energy * petEase(p.smile) * wake * (1 - Math.max(gait, stretch, lift, amt));
   const knead = content * Math.sin(p.clock * 8.4);
@@ -1567,13 +1586,13 @@ function petMotion(p) {
   const curl = energy * catPulse(st - 0.38, 1.36);
   const wrap = rest * (1 - loaf) * petBeat(time - p.loafAt, -5, -3.75, -1.58, -0.14);
   const shift = 1.8 * stride * step + 1.5 * knead - shimmy * 4 + rest * Math.sin(p.clock * 1.1);
-  head += knead * knead * 1.35 + stretch * 0.8;
+  head += knead * knead * 1.35 - stretch * 2.6;
   tilt += p.face * stretch * 0.12;
   return { s, x, y, sx, sy, angle: angle * p.face, wake, wag, head, tilt, look, flick, smile,
     knead, ears, shift, haunch, tuck, sway, curl, wrap, pushOff, landing, rearLanding,
     swish: !energy ? -1 : m && m.pounce ? m.t : swish,
     gait, phase, stride, loaf, breath, purring, blink: Math.max(blink, smile, yawn, clamp01(1.65 * (stretch + dip))),
-    t, amt, stretch, yawn, bat, scratch, rake, dip, watch, roll, visitor, perch, nudge, chatter, lick, chase, sink, shimmy, reach, tapPaw };
+    t, amt, stretch, yawn, bat, scratch, rake, rakePhase, dip, watch, roll, visitor, perch, nudge, chatter, lick, chase, sink, shimmy, reach, tapPaw };
 }
 // Follow the visible body, including the jump, wiggle and tap hop. Small
 // curled cats still have a fingertip-sized target.
@@ -1581,7 +1600,8 @@ function petBox(m = petMotion(pet)) {
   const { k, ox, oy } = roomAt, { x, y, s, wake, roll } = m;
   const w = Math.max(44, k * s * (0.83 - 0.21 * wake + 0.18 * roll));
   const h = Math.max(44, k * s * (0.83 + 0.13 * wake));
-  return { x: ox + x * k - w / 2, y: oy + y * k - h * 0.54, w, h };
+  const extra = k * s * 0.34 * m.scratch;
+  return { x: ox + x * k - w / 2, y: oy + y * k - h * 0.54 - extra, w, h: h + extra };
 }
 function hearts(n) {
   if (S.calm) n = 1;
@@ -1717,27 +1737,29 @@ function roomStroke(x, y) {
 // Solve the reaching foot in cat coordinates. Undo the same rotation,
 // perspective and hat fit used below, keeping the sock on the moving toy.
 function petContact(p, m) {
-  const amount = Math.max(m.nudge, m.scratch, m.bat, m.tapPaw);
+  const amount = Math.max(m.nudge, m.bat, m.tapPaw);
   if (!amount) return null;
   let tx, ty, side = -p.face;
   if (m.tapPaw) {
-    const f = p.feather, px = m.x + Math.sign(f.x - m.x) * m.s * 0.11, py = p.fy - m.s * 0.08;
-    const k = Math.min(1, m.s * 0.26 / Math.max(1, Math.hypot(f.x - px, f.y - py)));
-    tx = lerp(px, f.x, k); ty = lerp(py, f.y, k); side = -p.pawSide;
+    // Sweep outside the cheek even when the feather passes over her head.
+    side = -p.pawSide;
+    const f = p.feather;
+    tx = m.x + p.pawSide * Math.max(0.31 * m.s, Math.min(0.40 * m.s, p.pawSide * (f.x - m.x)));
+    ty = Math.max(m.y + 0.10 * m.s, Math.min(p.fy, f.y));
   } else {
     const { sp, id } = p.at, a = SPOT_AT[sp];
     if (m.nudge) {
       tx = sp === "sill" ? a.x + (id === "l_fishbowl" ? -9 : -2) :
         a.x + (id === "s_vine" ? -7 : id === "s_trophy" ? -4 : 8);
       ty = p.fy - 9;
-    } else if (m.scratch) {
-      tx = a.x + 4 + 2 * m.rake; ty = a.y - 42 - 10 * m.rake;
     } else {
-      const high = id === "gy_butterfly" || id === "y_track";
-      const reach = id === "gy_tunnel" ? 25 : id === "y_track" ? 14 : id === "gy_butterfly" ? 0 : 8;
-      tx = a.x - p.face * reach + toyShift(p, m); ty = a.y - (high ? 24 : 13);
+      const high = id === "gy_butterfly" || id === "y_track" || id === "gy_tunnel";
+      const reach = id === "gy_tunnel" ? 29 : id === "y_track" ? 18 : id === "gy_butterfly" ? 0 : 13;
+      tx = a.x - p.face * reach + toyShift(p, m); ty = a.y - (high ? 25 : 18);
     }
   }
+  // Lift, then pat down onto the toy instead of sliding along the floor.
+  ty -= 0.11 * m.s * (1 - amount);
   const dx = (tx - m.x) * 100 / m.s, dy = (ty - m.y) * 100 / m.s;
   const cos = Math.cos(m.angle), sin = Math.sin(m.angle);
   const fit = catFit(CAT_SHAPES[S.hero], S.hat, m.wake);
@@ -1763,7 +1785,7 @@ function drawPetBody(p, m) {
   if (flight < 0.4) {
     ctx.save(); ctx.globalAlpha *= 1 - petEase(flight / 0.4);
     if (p.at && p.at.pose === "nap") ctx.globalAlpha *= 1 - m.amt;
-    oval(p.x + m.chase * p.face * s * 0.157, p.fy, s * (0.34 + 0.10 * roll), s * 0.057);
+    oval(m.scratch ? x : p.x + m.chase * p.face * s * 0.19, p.fy, s * (0.34 + 0.10 * roll), s * 0.057);
     fs("rgba(30,40,100,0.14)"); ctx.restore();
   }
   // Keep asymmetric markings and hats facing the same way during a pivot.
@@ -1781,7 +1803,7 @@ function drawPetBody(p, m) {
     perch: m.perch, energy: p.energy, direction: -p.face, stride: m.gait, paws: trip && trip.paws,
     phase: m.phase, pitch: -angle * Math.max(m.stretch, m.reach, m.landing),
     pushOff: m.pushOff, landing: m.landing, rearLanding: m.rearLanding,
-    tuck: m.tuck, reach: m.reach, kneadL: m.knead, kneadR: -m.knead, contact: petContact(p, m),
+    stand: m.scratch, rake: m.rake, tuck: m.tuck, reach: m.reach, kneadL: m.knead, kneadR: -m.knead, contact: petContact(p, m),
   });
   ctx.restore();
 }
@@ -1806,18 +1828,20 @@ function drawPetPlay(p, m) {
   const { t, scratch, dip, amt } = m;
   const { sp, id } = p.at, a = SPOT_AT[sp];
   ctx.save();
-  if (scratch > 0 && !S.calm) {
-    const f = ((t % 2.6 + 0.25) * 2.07) % 1;
-    ctx.save(); ctx.globalAlpha *= scratch * Math.sin(Math.PI * f);
-    for (const d of [-5, 0, 5]) {
-      const px = a.x + d;
-      line([[px + 2, a.y - 60], [px - 2, a.y - 55 + f * 21]], "#FFFAE5", 2.6);
-    }
+  if (scratch > 0.8 && !S.calm) {
+    // A pair of short claw marks follows only the descending mitten.
+    const speed = Math.cos(m.rakePhase), dir = speed > 0 ? 1 : -1;
+    const contact = petEase((scratch - 0.8) / 0.2);
+    const unit = m.s * catFit(CAT_SHAPES[S.hero], S.hat, m.wake) / 100;
+    const px = m.x - (SCRATCH_PAW.x + dir * SCRATCH_PAW.spread) * unit * m.sx;
+    const py = p.fy - (37 - SCRATCH_PAW.y - dir * SCRATCH_PAW.stroke * m.rake) * unit * m.sy;
+    ctx.save(); ctx.globalAlpha *= contact * Math.abs(speed);
+    for (const d of [-2, 2]) line([[px + d, py + 5], [px + d - 1, py + 10]], "#FFFAE5", 1.7);
     ctx.restore();
     for (let i = 0; i < 4; i++) {
       const fall = (t * 1.38 + i * 0.24) % 1;
-      ctx.globalAlpha = scratch * Math.sin(fall * Math.PI);
-      oval(a.x - 6 - fall * (10 + 5 * i), a.y - 48 + fall * fall * 44, 2.8, 1.7, i + fall * 5);
+      ctx.globalAlpha = contact * Math.sin(fall * Math.PI);
+      oval(a.x - 6 - fall * (10 + 5 * i), a.y - 36 + fall * fall * 34, 2.8, 1.7, i + fall * 5);
       fs("#FFF2D3", "#C69059", 0.8);
     }
   }

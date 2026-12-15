@@ -180,7 +180,7 @@ function purrHome() {
 }
 function drawHomeCat(cx, cy, s, time = stageTime()) {
   const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
-  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: 1, wag: 0 };
+  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: S.calm ? 0 : 1, wag: 0 };
   if (!S.calm) {
     const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
     const purr = catEase(h.purr, 1);
@@ -197,7 +197,7 @@ function drawHomeCat(cx, cy, s, time = stageTime()) {
     pose.neckJoint = h.neck;
     pose.look = h.side * (catEase(glance, 0.47) - catEase(glance - 1.9, 1)) * (1 - purr);
     pose.tilt = tilt * 0.128 + pose.look * 0.026 - 0.039 * knead;
-    pose.nod = 1.9 * blink - 1.7 * jump + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
+    pose.nod = 1.9 * blink - 1.7 * jump + 1.6 * catPulse(tap - 0.4, 0.28) + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
     pose.shift = 1.24 * Math.sin(t * 0.92) + 1.65 * knead - h.paw * idle;
     pose.haunch = jump * 1.8 - press * 14;
     pose.earL = flatten - 0.25 * pose.look + (h.ear < 0 ? twitch : 0);
@@ -205,7 +205,8 @@ function drawHomeCat(cx, cy, s, time = stageTime()) {
     pose.breathe = 1 + 0.014 * Math.sin(t * 1.5);
     pose.sway = 1; pose.clock = t; pose.swish = tap; pose.wrap = wrap;
     pose.curl = catPulse(time - h.curlAt, 1.5) + 0.65 * jump;
-    pose.pawLift = h.knead ? 0 : idle * 0.86; pose.pawSide = h.paw;
+    pose.pawLift = h.knead ? 0 : idle * (0.91 + 0.13 * Math.sin(8 * (time - h.pawAt)));
+    pose.pawSide = h.paw;
     pose.kneadL = knead; pose.kneadR = -knead; pose.tuck = 0.56 * jump;
     pose.blink = Math.max(blink, purr); pose.smile = purr;
     pose.sx = 1 + press * 0.65; pose.sy = 1 - press; pose.hop = jump * 7;
@@ -1270,8 +1271,15 @@ function drawFloorCat(r, c, cat, sc, wake) {
       rr(cx - cell / 2 + 3, cy - cell / 2 + 3, cell - 6, cell - 6, cell * 0.16); ctx.fill(); ctx.globalAlpha = 1;
     }
     const peek = !S.calm && cat.peek < 1 ? 0.6 + 0.4 * easeOutBack(cat.peek) : 1;
-    drawCat(cx, cy, cell * 0.95, key, { seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      nap: true, wake, wag: 0, breath: 1 });
+    // Round out the overshoot against the floor. At rest the scale is
+    // exactly one, so the cached sleeping head remains pixel-aligned.
+    const press = Math.max(0, sc - 1);
+    const stir = S.calm ? 0 : 4 * wake * (1 - wake);
+    drawCat(cx, cy + cell * 0.35 * press, cell * 0.95, key, {
+      seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
+      nap: true, wake, wag: 0, breath: 1, sy: 1 - press, sx: 1 + 0.33 * press,
+      tilt: 0.085 * stir, earL: 0.58 * stir, earR: 0.28 * stir,
+    });
     if (S.shapes) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
       ctx.fillStyle = CATS[key].dark; oval(sx, sy, sr + 1.5, sr + 1.5); ctx.fill();
@@ -1297,13 +1305,39 @@ function drawPopups() {
   }
 }
 
+// A quick perk for the star chimes, a slower, curious tilt when time runs out.
+function drawResultCat(x, y, key, i, win, elapsed, hop, lean) {
+  const t = elapsed - i * 0.035;
+  const wake = S.calm ? 1 : catEase(t, win ? 0.30 : 0.46);
+  const stir = S.calm ? 0 : catPulse(t, win ? 0.36 : 0.52);
+  const joy = clamp01(hop / 6);
+  drawCat(x, y, 64, key, {
+    seed: i * 0.7, wake, noShadow: true, hat: hatFor(key), neck: neckFor(key),
+    still: true, breath: S.calm ? 0 : 1, hop, lean, wag: 0,
+    sway: win && !S.calm ? 0.7 : undefined, clock: time + i,
+    earL: 0.9 * stir + 0.5 * joy, earR: 0.45 * stir + 0.5 * joy,
+    tilt: win ? 0.07 * stir : (i % 2 ? -1 : 1) * (0.15 * stir + 0.08 * wake),
+    content: win ? 0 : 1, smile: joy, tuck: 0.55 * joy,
+  });
+}
+
 // Move toward the current spot in the bed, even if she keeps dragging it.
 function drawTuck(fl) {
-  const p = fl.f.t, e = catEase(p, 1), arc = catPulse(p, 1);
-  const x = lerp(gx + (fl.f.fc + 0.5) * cell, fl.tx, e);
-  const y = lerp(gy + (fl.f.fr + 0.5) * cell, fl.ty, e) - arc * cell * 0.23;
-  drawCat(x, y, cell * lerp(0.95, 0.84, e), fl.key, { seed: fl.seed, noShadow: true,
-    hat: hatFor(fl.key), neck: neckFor(fl.key), sx: lerp(1, fl.sx, e) - arc * 0.04, sy: lerp(1, fl.sy, e) + arc * 0.055 });
+  const p = fl.f.t, u = clamp01((p - 0.1) / 0.9), e = catEase(u, 1);
+  const arc = 4 * u * (1 - u), push = catPulse(p, 0.22);
+  const start = gx + (fl.f.fc + 0.5) * cell;
+  const x = lerp(start, fl.tx, e);
+  const y = lerp(gy + (fl.f.fr + 0.5) * cell, fl.ty, e) - arc * cell * 0.3;
+  // Keep the body curled. She peeks over the rim, then closes her eyes
+  // before the first landed frame, even if the bed is still moving.
+  const peekEyes = 0.86 * catEase(p - 0.08, 0.32) * (1 - catEase(p - 0.55, 0.4));
+  drawCat(x, y + push * cell * 0.025, cell * lerp(0.95, 0.84, e), fl.key, {
+    seed: fl.seed, still: true, noShadow: true, hat: hatFor(fl.key), neck: neckFor(fl.key),
+    peekEyes, content: 1, lean: 0.11 * arc * Math.tanh((fl.tx - start) / cell),
+    earL: push - 0.35 * arc, earR: 0.72 * push - 0.28 * arc,
+    sx: lerp(1, fl.sx, e) - arc * 0.05 + push * 0.055,
+    sy: lerp(1, fl.sy, e) + arc * 0.08 - push * 0.08,
+  });
 }
 
 function drawGame() {
@@ -1647,10 +1681,7 @@ function drawOverlay() {
         hop += beat * (7 + j); lean += beat * (j === 1 ? -0.075 : 0.075);
       }
     }
-    const wake = !win ? 0 : S.calm ? 1 : catEase(o.t - i * 0.035, 0.3);
-    drawCat(W / 2 + (i - middle) * step, y - 22, 64, k,
-      { seed: i * 0.7, wake, noShadow: true, hat: hatFor(k), neck: neckFor(k), still: true, breath: 1,
-        hop, lean, sway: win && !S.calm ? 0.7 : undefined, clock: time + i, wag: 0 });
+    drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, hop, lean);
   });
   card(x, y, cw, ch);
   label(win ? t("win") : t("lose"), W / 2, y + 44, 29, INK, 900);
