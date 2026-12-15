@@ -40,6 +40,9 @@ function go(where) {
   if (where === "home") saveProgress();
   else save();                                        // keeps the time played and anything else that changed
   screen = where;
+  purchase = null;
+  screenAt = time;
+  exitFrame = null;
   fade = S.calm ? 0 : 1;
   overlay = null; paused = false; aim = null; thinking = null;
   tryOn = null;                                       // a hat being tried on in My cat comes off
@@ -73,7 +76,10 @@ function dismissToast() { toastMsg = toastMsg?.next || null; }
 function updateToast(dt) {
   if (saveNotice) { toast(saveNotice); saveNotice = ""; }
   if (toastMsg?.homeOnly && (screen !== "home" || overlay)) dismissToast();
-  if (toastMsg && !toastMsg.sticky && (toastMsg.t += dt) >= 2) dismissToast();
+  if (toastMsg) {
+    toastMsg.t += dt;
+    if (!toastMsg.sticky && toastMsg.t >= 2) dismissToast();
+  }
 }
 
 // The words at the bottom of a teaching level. Only the first two levels keep them: they teach
@@ -227,7 +233,7 @@ function restoreBoard(s) {
 function undo() {
   if (!undoStack.length || overlay || finished || assist || stuck) return;
   restoreBoard(undoStack.pop());
-  combo = 0; lastTuckT = -9; popups = [];                              // a step back ends a chain of cats
+  combo = 0; lastTuckT = -9; effects = []; popups = [];                              // a step back ends a chain of cats
   stuck = false; stuckJob = null; thinking = null; memo = null;
   leaving = []; drag = null; aim = null;
   hinting = false; setGuide([]);
@@ -468,10 +474,13 @@ function completeBed(bed) {
    3 or more: a small "x3" bubble floats up from the bed. 6: two soft meows sing together, once
    a level. A chain wins no coins: it is just for fun. */
 function comboStep(bed) {
-  const n = combo + 1, [x, y] = bedCenter(bed, gx + bed.c * cell, gy + bed.r * cell);
+  const n = combo + 1;
   if (n >= 3) {
     popups = popups.filter(p => p.kind !== "combo");     // one bubble at a time: the newest
-    popups.push({ kind: "combo", text: "x" + n, x, y: y - cell * 0.35, t: 0, life: 1.1 });
+    // Keep the cheer clear of the faces, even on a tall bed at the edge.
+    const [x] = bedCenter(bed, gx + bed.c * cell, gy + bed.r * cell);
+    const y = gy + bed.r * cell - Math.min(17, cell * 0.33);
+    popups.push({ kind: "combo", text: "x" + n, x, y, t: 0, life: 1.1 });
   }
   if (n >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
@@ -575,7 +584,8 @@ function finish(kind, delay) {
 }
 
 function burst(x, y, type, color, n) {
-  if (S.calm) n = Math.ceil(n / 3);
+  if (S.calm) return;
+  n = Math.min(n, 36 - effects.length);
   const small = type === "heart" || type === "glint" || type === "spark";
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = small ? 40 + Math.random() * 80 : 50 + Math.random() * 130;
@@ -587,18 +597,20 @@ function burst(x, y, type, color, n) {
 // An ordinary win: a few soft gold sparkles drift up and fade. Calm motion: none.
 function softSparkle() {
   if (S.calm) return;
+  confetti.length = 0;
   for (let i = 0; i < 9; i++) {
     confetti.push({ soft: true, x: W / 2 + (Math.random() - 0.5) * Math.min(W, 320), y: H * (0.3 + Math.random() * 0.4), vx: (Math.random() - 0.5) * 8,
-      vy: -14 - Math.random() * 16, rot: 0, spin: 0, life: 1.6 + Math.random() * 0.8, max: 2.4, r: 3 + Math.random() * 3, color: "#FFD23F" });
+      vy: -14 - Math.random() * 16, rot: 0, spin: 0, life: 0.85 + Math.random() * 0.35, max: 1.2, r: 3 + Math.random() * 3, color: "#FFD23F" });
   }
 }
 function throwConfetti() {
   if (S.calm) return;
-  const palette = CAST.map(k => CATS[k].fur).concat(["#FFD84D", "#FF5C8A"]);
-  for (let i = 0; i < 70; i++) {
-    confetti.push({ x: Math.random() * W, y: -20 - Math.random() * H * 0.4, vx: (Math.random() - 0.5) * 60,
-      vy: 140 + Math.random() * 160, rot: Math.random() * 6, spin: (Math.random() - 0.5) * 10,
-      w: 6 + Math.random() * 6, h: 8 + Math.random() * 8, color: palette[i % palette.length] });
+  const palette = ["#FFD780", "#FFA6B9", "#BFE8CD", "#E3DAFF"];
+  confetti.length = 0;
+  for (let i = 0; i < 24; i++) {
+    confetti.push({ x: Math.random() * W, y: -12 - Math.random() * 80, vx: (Math.random() - 0.5) * 56,
+      vy: 145 + Math.random() * 175, rot: Math.random() * 6, spin: (Math.random() - 0.5) * 8,
+      w: 5, h: 9, color: palette[i % palette.length], life: 1.2 });
   }
 }
 
@@ -1072,6 +1084,7 @@ function buyYes() {
   if (S.coins < o.item.price) return;
   S.coins -= o.item.price;
   sfx.coin();
+  startPurchase(o.item);
   o.onYes();
   save();
 }

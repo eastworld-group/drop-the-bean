@@ -116,21 +116,31 @@ function tapBox(x, y, w, h) {
   const width = Math.max(44, w), height = Math.max(44, h);
   return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
 }
+// Compress only the drawing. The target stays put under the finger.
+function pressFeedback(x, y, w, h) {
+  if (S.calm) { ctx.globalAlpha *= 0.82; return; }
+  const k = 0.055 * catEase(time - (press.at ?? time) + 0.03, 0.09);
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.scale(1 - k * 0.32, 1 - k);
+  ctx.translate(-x - w / 2, -y - h / 2);
+}
 function roundButton(x, y, size, icon, onTap, o) {
   o = o || {};
   const down = !o.dim && pressedIn(x, y, size, size) ? 3 : 0;
-  const cx = x + size / 2, cy = y + size / 2 + down;
-  ctx.globalAlpha = o.dim ? 0.45 : 1;
+  ctx.save();
+  if (down) pressFeedback(x, y, size, size);
+  const cx = x + size / 2, cy = y + size / 2 + (S.calm ? 0 : down);
+  if (o.dim) ctx.globalAlpha *= 0.45;
   if (!down) { ctx.fillStyle = "#8FB4E3"; oval(cx, cy + 4, size / 2, size / 2); ctx.fill(); }
   ctx.fillStyle = "#FFFFFF"; oval(cx, cy, size / 2, size / 2); ctx.fill();
   drawIcon(icon, cx, cy, size / 44, o.color || INK);
-  ctx.globalAlpha = 1;
   if (o.badge !== undefined) {
-    const bx = x + size - 6, by = y + 6 + down, plus = o.badge === "+";
+    const bx = x + size - 6, by = y + 6 + (S.calm ? 0 : down), plus = o.badge === "+";
     ctx.fillStyle = plus ? "#2F9E5B" : INK; oval(bx, by, 11, 11); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; ctx.font = `800 13px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(o.badge), bx, by + 1);
   }
+  ctx.restore();
   if (!o.dim) buttons.push({ ...tapBox(x - 4, y - 4, size + 8, size + 12), onTap });
 }
 
@@ -138,8 +148,10 @@ function roundButton(x, y, size, icon, onTap, o) {
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || {};
-  const down = !o.dim && !o.quiet && pressedIn(x, y, w, h) ? 4 : 0;
+  const held = !o.dim && !o.quiet && pressedIn(x, y, w, h);
+  const down = held && !S.calm ? 4 : 0;
   ctx.save();
+  if (held) pressFeedback(x, y, w, h);
   if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
   if (!o.quiet) {
     if (!down) { rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#B94D08" : "#E2C9A2"; ctx.fill(); }

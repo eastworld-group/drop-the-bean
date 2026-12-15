@@ -53,12 +53,93 @@ function openChest(n) {
 function drawChest(x, y, s, open) {
   const lw = Math.max(1.5, s * 0.06);
   ctx.lineJoin = "round";
-  if (open) { glow(x, y - s * 0.6, s * 0.7, "rgba(255, 228, 140, 0.7)"); rr(x - s * 0.5, y - s * 1.05, s, s * 0.3, s * 0.12); fs("#E3A04F", "#8A5A2E", lw); }
+  const lift = Number(open);
+  ctx.save();
+  ctx.translate(x - s * 0.08 * lift, y - s * (0.6 + 0.28 * lift));
+  ctx.rotate(-0.20 * lift);
+  ctx.beginPath(); ctx.moveTo(-s / 2, 0); ctx.quadraticCurveTo(0, -s * 0.42, s / 2, 0);
+  ctx.lineTo(s / 2, s * 0.055); ctx.lineTo(-s / 2, s * 0.055); ctx.closePath(); fs("#E3A04F", "#8A5A2E", lw);
+  ctx.restore();
+  if (lift) { oval(x, y - s * 0.64, s * 0.45, s * 0.17 * lift); fs("#FFF2B3"); }
   rr(x - s * 0.5, y - s * 0.62, s, s * 0.62, s * 0.1); fs("#D98A3F", "#8A5A2E", lw);
-  if (!open) { ctx.beginPath(); ctx.moveTo(x - s * 0.5, y - s * 0.6); ctx.quadraticCurveTo(x, y - s * 1.0, x + s * 0.5, y - s * 0.6); ctx.closePath(); fs("#E3A04F", "#8A5A2E", lw); }
   ctx.fillStyle = "#FFD23F"; ctx.fillRect(x - s * 0.5 + lw, y - s * 0.36, s - lw * 2, s * 0.1);
   rr(x - s * 0.1, y - s * 0.46, s * 0.2, s * 0.24, s * 0.05); fs("#FFD23F", "#8A5A2E", lw * 0.8);
 }
+// The claim is already saved. One tap on the scene finishes the reveal,
+// then a separate tap can dismiss it or put on the Christmas outfit.
+const PARCEL_END = 0.91;
+function parcel(o, y) {
+  if (S.calm || o.t >= PARCEL_END) return 1;
+  const age = o.t, chest = o.kind === "chest", big = o.christmas || o.day === 7;
+  // Fade the wrapping first, so the reward text never sits over the box.
+  const lift = catEase(age - 0.32, 0.26), wrapping = 1 - catEase(age - 0.65, 0.13);
+  const reveal = catEase(age - 0.74, PARCEL_END - 0.74);
+  if (!wrapping) return reveal;
+  const cx = W / 2, bottom = y + 216, shine = catPulse(age - 0.29, 0.58);
+  ctx.save();
+  ctx.globalAlpha *= wrapping;
+  ctx.translate(cx, bottom);
+  ctx.rotate(0.10 * Math.sin(age * 32) * catPulse(age, 0.38));
+  if (shine) {
+    ctx.save();
+    ctx.translate(0, -53);
+    ctx.globalAlpha *= shine;
+    for (let j = 0; j < 12; j++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.beginPath(); ctx.moveTo(0, -12); ctx.lineTo(-9, -87); ctx.lineTo(9, -87);
+      ctx.closePath(); fs(j % 2 ? "#FFF3C7" : "#FFE29C");
+    }
+    oval(0, 0, 57, 57); fs("#FFF5D3");
+    ctx.restore();
+  }
+  oval(0, 2, 53, 7); fs("rgba(140,81,54,0.12)");
+  if (chest) drawChest(0, 0, 92, lift);
+  else {
+    const box = big ? "#FFD23F" : "#FF8FB3", edge = big ? "#B8860B" : "#B02567", silk = big ? "#FF5C8A" : "#FFD23F";
+    const untie = catEase(age - 0.12, 0.27);
+    rr(-39, -60, 78, 60, 9); fs(box, edge, 4);
+    rr(-36, -59, 72, 9 * lift, 4); fs("#FFFBE4");
+    ctx.save();
+    ctx.translate(-49 * lift, -64 - 29 * lift); ctx.rotate(-lift * 0.63);
+    rr(-46, -10, 92, 20, 5); fs(box, edge, 4);
+    ctx.restore();
+    ctx.fillStyle = silk; ctx.fillRect(-7, -73 + untie * 72, 14, 72 * (1 - untie));
+    for (const d of [-1, 1]) {
+      ctx.save(); ctx.scale(d, 1);
+      const u = untie;
+      ctx.globalAlpha *= 1 - lift;
+      if (u < 1) {
+        oval(16 + 29 * u, -83 + 12 * u, 16 * (1 - u), 9 * (1 - u), -0.48); fs(silk, edge, 3);
+      }
+      ctx.beginPath(); ctx.moveTo(0, -75 + 60 * u);
+      ctx.bezierCurveTo(25, -74 + 60 * u, 44 + 22 * u, -101 + 32 * u, 46 + 38 * u, -71 + 38 * u);
+      ctx.lineWidth = 7; ctx.strokeStyle = silk; ctx.lineCap = "round"; ctx.stroke();
+      ctx.restore();
+    }
+  }
+  if (lift) {
+    const pop = catEase(age - 0.37, 0.24);
+    ctx.globalAlpha *= pop;
+    if (chest || o.got?.coins) {
+      drawCoin(34 * pop, -48 - 34 * pop, 12);
+      drawCoin(-20 * pop, -48 - 20 * pop, 10);
+    }
+    const py = -52 - pop * 68;
+    if (o.item || o.christmas) {
+      const [kind, id] = o.item || ["hat", "santa"];
+      shopArt({ kind, id }, 0, py, 43);
+    } else if (o.got?.item) drawThingPreview(roomItem(o.got.item).spot, o.got.item, 0, py, 49);
+    else if (o.got?.pu) shopPowerIcon(o.got.pu, 0, py, 1.45);
+    else drawCoin(0, py, 19);
+    glints(0, -77, 85, 63, age - 0.43, 9, 8);
+  }
+  ctx.restore();
+  ctx.save(); ctx.globalAlpha *= wrapping;
+  label("Tap to skip", cx, y + 266, 14, SOFT, 700);
+  ctx.restore();
+  return reveal;
+}
+
 function drawChestCard() {
   const o = overlay;
   buttons = [];
@@ -68,14 +149,20 @@ function drawChestCard() {
   card(x, y, cw, ch);
   label(t("chest_title"), W / 2, y + 34, 24, INK, 900);
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), W / 2, y + 58, 13, cw - 30, SOFT, 800);
+  const reveal = parcel(o, y);
+  if (!reveal) return;
+  ctx.save();
+  ctx.globalAlpha *= reveal;
   drawChest(W / 2 - 54, y + 150, 64, true);
   drawCat(W / 2 + 44, y + 128, 70, S.hero, { wake: cardWake(o), still: true, noShadow: true, seed: 5,
     hat: o.item && o.item[0] === "hat" ? o.item[1] : S.hat, neck: o.item && o.item[0] === "neck" ? o.item[1] : S.neck });
+  glints(W / 2 + 44, y + 123, 53, 49, o.t - 0.78);
   fitLabel(t("chest_coins", o.coins), W / 2, y + 190, 18, cw - 30, "#B8730A", 800);
   const what = o.item ? t("chest_got", t((o.item[0] === "hat" ? "hat_" : "neck_") + o.item[1])) : t("chest_extra");
   fitLabel(what, W / 2, y + 216, 14, cw - 30, INK, 800);
   pillButton(x + 28, y + ch - 66, cw - 56, 48, t("done"), () => { overlay = null; }, true);
-  if (time - o.at < 0.3) buttons = [];
+  ctx.restore();
+  if (reveal < 1) buttons = [];
 }
 
 /* ---------- love notes ----------
@@ -95,21 +182,20 @@ function closeNote() {
 function drawNote() {
   const o = overlay;
   buttons = [];
-  const a = S.calm ? 1 : clamp01((time - o.at) / 0.4);                   // it fades in gently
-  ctx.fillStyle = `rgba(20, 26, 80, ${0.5 * a})`; ctx.fillRect(0, 0, W, H);
-  ctx.globalAlpha = a;
+  ctx.fillStyle = "rgba(20, 26, 80, 0.5)"; ctx.fillRect(0, 0, W, H);
   const cw = Math.max(220, Math.min(320, W - 40)), lines = wrapLines(noteText(o.n), cw - 48, 18, 700);
   const ch = 150 + lines.length * 26 + 96;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
-  ctx.fillStyle = "#FF5C8A"; drawHeart(W / 2, y + 40, 34);
+  const beat = S.calm ? 0 : catPulse(o.t - 0.08, 0.41);
+  ctx.fillStyle = "#FF5C8A"; drawHeart(W / 2, y + 40, 34 + 6 * beat);
+  glints(W / 2, y + 37, 32, 23, o.t - 0.15, 6, 5);
   fitLabel(t("note_title"), W / 2, y + 76, 21, cw - 30, INK, 900);
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), W / 2, y + 100, 12, cw - 30, SOFT, 800);
   lines.forEach((ln, i) => label(ln, W / 2, y + 140 + i * 26, 18, INK, 700));
   fitLabel(t("note_where"), W / 2, y + ch - 82, 11, cw - 30, SOFT, 700);
   pillButton(x + 28, y + ch - 64, cw - 56, 46, t("done"), closeNote, true);
-  ctx.globalAlpha = 1;
-  if (time - o.at < 0.3) buttons = [];
+  if (o.t < 0.3) buttons = [];
 }
 
 /* ---------- stickers: 21 things to collect. Each is worked out from what she has done ---------- */
@@ -167,6 +253,8 @@ function drawSticker(st, x, y, r, got) {
    note under it (tap to read the whole note; a small heart means not read yet). Stickers: the
    stickers, the twists she has met in a row above them, and her stats in a small block below. */
 let albumTab = "chapters", albumPage = 0;
+// Reveal each earned sticker once per session, when its page is visible.
+const stickerAt = new Map();
 function openAlbum() { albumTab = "chapters"; albumPage = 0; go("album"); }
 // One painted chapter picture: her cat asleep on a cushion, in that chapter's colors.
 function drawChapterCard(n, x, y, w, h, done) {
@@ -178,8 +266,9 @@ function drawChapterCard(n, x, y, w, h, done) {
   }
   const lk = lookFor(n), m = Math.min(w, h * 1.15);                    // the cat and cushion fit a wide card too
   ctx.save(); rr(x, y, w, h, 14); ctx.clip();
-  const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, lk.bg[0]); g.addColorStop(1, lk.bg[1]);
-  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = roomShade(0, h, lk.bg[0], lk.bg[1]); ctx.fillRect(0, 0, w, h);
+  ctx.restore();
   ctx.fillStyle = ctx.strokeStyle = "rgba(255, 255, 255, 0.55)"; ctx.lineCap = "round"; ctx.lineJoin = "round";
   for (const [u, v, k] of [[0.16, 0.22, 0.09], [0.84, 0.3, 0.07], [0.68, 0.12, 0.05]]) { ctx.save(); ctx.translate(x + w * u, y + h * v); drawMotif(lk.motif, m * k); ctx.restore(); }
   oval(x + w / 2, y + h * 0.8, m * 0.4, h * 0.13); ctx.fillStyle = lk.trayDark; ctx.fill();         // a cushion in the chapter's colors
@@ -229,7 +318,14 @@ function drawAlbumChapters(top, bottom) {
       fitLabel(lines.length > 1 ? lines[0].replace(/[.,!?;:]+$/, "") + "..." : lines[0],x + cw / 2, y + ph + 28, 13, cw - 4, INK, 700);
       if (S.mem[n]) fitLabel(t("finished_with", S.mem[n][1]), x + cw / 2, y + ph + 44, 12, cw - 4, INK, 700);
     }
+    const ready = done && chestReady(n);
     buttons.push({ x, y, w: cw, h: chh, onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", n + 1)); sfx.no(); } } });
+    if (ready) {
+      const cx = x + cw - 23, cy = y + ph - 22;
+      oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);
+      drawChest(cx, cy + 11, 28, false);
+      buttons.push({ x: cx - 22, y: cy - 22, w: 44, h: 44, onTap: () => openChest(n) });
+    }
   });
 }
 // Her stats in a small block: two columns of four.
@@ -255,20 +351,34 @@ const statsBlockH = () => 4 * STATS_ROW + 14;
 // The Stickers tab: the twists she has met, the stickers, and her stats. When it all fits it is
 // one page; on a smaller screen the stickers are paged and the stats get the last page.
 function drawAlbumStickers(top, bottom) {
-  const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i)), ts = Math.max(20, Math.min(44, (W - 32) / Math.max(7, met.length) - 6));
+  const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i));
+  const perRow = Math.max(1, Math.floor((W - 12) / 44)), size = Math.min(50, (W - 12) / Math.max(1, Math.min(perRow, met.length)));
   fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
   met.forEach((i, j) => {
-    const tx = W / 2 + (j - (met.length - 1) / 2) * (ts + 6);
-    drawTwistPic(TWISTS[i][1], tx, top + 22 + ts / 2, ts);
-    buttons.push({ x: tx - ts / 2 - 3, y: top + 20, w: ts + 6, h: ts + 6, onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
+    const row = Math.floor(j / perRow), count = Math.min(perRow, met.length - row * perRow);
+    const tx = W / 2 + (j % perRow - (count - 1) / 2) * size, y = top + 18 + row * size;
+    drawTwistPic(TWISTS[i][1], tx, y + size / 2, size - 6);
+    buttons.push({ x: tx - size / 2, y, w: size, h: size, onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
   });
   const colsN = W >= 560 ? 7 : W >= 340 ? 5 : 4, gap = 8;
   const cw = Math.max(52, Math.min(84, (W - 24 - gap * (colsN - 1)) / colsN)), chh = cw * 0.68 + 20;
-  const gTop = top + (met.length ? ts + 32 : 24), rowsAll = Math.ceil(STICKERS.length / colsN);
+  const gTop = top + 24 + Math.ceil(met.length / perRow) * size, rowsAll = Math.ceil(STICKERS.length / colsN);
   const gridH = rowsAll * chh + (rowsAll - 1) * gap, statsH = statsBlockH();
+  let arrival = 0;
   const sticker = (n, x, y) => {
     const st = STICKERS[n], got = st.got(), r = cw * 0.3;
-    drawSticker(st, x + cw / 2, y + r + 3, r, got);
+    const cx = x + cw / 2, cy = y + r + 3;
+    if (got && !stickerAt.has(n)) stickerAt.set(n, time + 0.022 * arrival++);
+    const age = time - stickerAt.get(n);
+    ctx.save();
+    if (got && age < 0.55) {
+      animateUntil(stickerAt.get(n) + 0.55);
+      ctx.globalAlpha *= catEase(age, 0.18);
+      if (!S.calm) scaleAt(cx, cy, 0.55 + 0.45 * easeOutBack(clamp01(age / 0.26)));
+      glints(cx, cy, r + 5, r + 5, age - 0.13, 5, 4);
+    }
+    drawSticker(st, cx, cy, r, got);
+    ctx.restore();
     fitLabel(st.name, x + cw / 2, y + r * 2 + 13, 11, cw - 2, got ? INK : SOFT, 800);
     buttons.push({ x, y, w: cw, h: chh, onTap: () => toast(st.name + ": " + st.how) });
   };

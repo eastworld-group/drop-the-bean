@@ -1584,9 +1584,10 @@ function petBox(m = petMotion(pet)) {
   return { x: ox + x * k - w / 2, y: oy + y * k - h * 0.54, w, h };
 }
 function hearts(n) {
-  if (S.calm) n = 1;
+  if (S.calm) return;
+  n = Math.min(n, 16 - roomFx.length);
   const s = PET_S * pet.k;
-  for (let i = 0; i < n; i++) roomFx.push({ x: pet.x + (i - (n - 1) / 2) * 22 * pet.k, y: pet.fy - s * 0.86, vx: (i - (n - 1) / 2) * 14, vy: S.calm ? 0 : -34 - i * 6, life: 1.1, max: 1.1 });
+  for (let i = 0; i < n; i++) roomFx.push({ x: pet.x + (i - (n - 1) / 2) * 22 * pet.k, y: pet.fy - s * 0.86, vx: (i - (n - 1) / 2) * 14, vy: -34 - i * 6, life: 1.1, max: 1.1 });
 }
 // Tapping her: she wakes up or looks up, gives a little squash and hop, squints happily, swishes
 // her tail, meows in her own voice and purrs (a soft rumble shows around her while she purrs).
@@ -1623,6 +1624,7 @@ function foundRealBean() {
   S.room.own.push("p_bean");
   const here = curRoom().spots.includes("pic");
   if (here) placeThing("pic", "p_bean"); else save();
+  if (here) animateUntil(time + 0.94);
   sfx.magic(); hearts(8);
   toast(t(here ? "found_bean" : "found_bean_away"));
 }
@@ -1932,7 +1934,6 @@ function giveChristmasGift() {
 }
 function drawChristmasGift(x, y, w) {
   const cx = W / 2;
-  fitLabel(t("xmas_title"), cx, y + 34, 23, w - 28, INK, 900);
   oval(cx, y + 127, 78, 62); fs("#E5F6F4");
   drawCat(cx, y + 135, 124, overlay.key, { wake: cardWake(overlay), still: true, wag: 0, seed: 4, hat: "santa", neck: "sweater" });
   drawPresent(cx + 57, y + 179, 34, true);
@@ -2051,6 +2052,10 @@ function drawRoomScreen() {
   const { k, ox, oy } = roomAt;
   if (!pet) pet = newPet();
   const p = pet, show = decorating;
+  if (purchase) {
+    const [x, y, w, h] = purchase.q.kind === "room" ? spotRect(purchase.q.item.spot) : [0, 0, RW, RH];
+    purchase.target = [ox + (x + w / 2) * k, oy + (y + h / 2) * k];
+  }
 
   // the room itself, in room units
   rr(ox - 5, oy - 5 + 6, RW * k + 10, RH * k + 10, 24); ctx.fillStyle = "rgba(20, 28, 90, 0.22)"; ctx.fill();
@@ -2068,8 +2073,17 @@ function drawRoomScreen() {
   for (const sp of order) {
     const id = roomShow(sp), at = SPOT_AT[sp];
     if (!show && roomFit === 0 && petFront(sp)) continue;
-    if (id) drawThing(sp, id, m);
+    if (id && !inFlight(id)) drawThing(sp, id, m);
     else if (show && GHOSTS[sp]) { ctx.save(); ctx.translate(at.x, at.y); GHOSTS[sp](); ctx.restore(); }
+    if (id === "p_bean" && roomPop?.spot === sp && !S.calm) {
+      const age = time - roomPop.t;
+      glints(at.x, at.y, 42, 37, age - 0.22);
+      const pulse = catPulse(age - 0.32, 0.61);
+      if (pulse) {
+        ctx.fillStyle = "#FFF5C6";
+        twinkle(at.x - 28 + 56 * catEase(age - 0.32, 0.61), at.y - 27, 10 * pulse);
+      }
+    }
     if (sp === "rug") drawSunbeam();
   }
   // Leave all the dashed targets clear when decorating.
@@ -2286,17 +2300,23 @@ function drawGiftCard() {
   ctx.fillStyle = "rgba(20, 26, 80, 0.5)"; ctx.fillRect(0, 0, W, H);
   const cw = Math.max(220, Math.min(310, W - 40)), ch = 316;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  const pop = S.calm ? 1 : easeOutBack(clamp01((time - o.at) / 0.35));
-  ctx.save(); ctx.translate(W / 2, y + ch / 2); ctx.scale(0.85 + 0.15 * pop, 0.85 + 0.15 * pop); ctx.translate(-W / 2, -y - ch / 2);
   card(x, y, cw, ch);
+  if (o.christmas) fitLabel(t("xmas_title"), W / 2, y + 34, 23, cw - 28, INK, 900);
+  else {
+    fitLabel(t("gift_from", catName(o.key)), W / 2, y + 34, 21, cw - 30, INK, 900);
+    fitLabel(o.day === 7 ? t("gift_big") : t("gift_day", o.day), W / 2, y + 58, 13, cw - 30, SOFT, 800);
+  }
+  const reveal = parcel(o, y);
+  if (!reveal) return;
+  ctx.save();
+  ctx.globalAlpha *= reveal;
+  glints(W / 2, y + 123, 102, 59, o.t - 0.78, 8, 7);
   if (o.christmas) drawChristmasGift(x, y, cw);
   else drawDailyGift(o, g, x, y, cw, ch);
   ctx.restore();
-  if (time - o.at < 0.3) buttons = [];                                  // the tap that opened it can't also close it
+  if (reveal < 1) buttons = [];
 }
 function drawDailyGift(o, g, x, y, cw, ch) {
-  fitLabel(t("gift_from", catName(o.key)), W / 2, y + 34, 21, cw - 30, INK, 900);
-  fitLabel(o.day === 7 ? t("gift_big") : t("gift_day", o.day), W / 2, y + 58, 13, cw - 30, SOFT, 800);
   drawCat(W / 2 - 46, y + 118, 62, o.key, { wake: cardWake(o), still: true, noShadow: true, seed: 4, hat: hatFor(o.key), neck: neckFor(o.key) });
   // what was inside, next to the cat
   const px = W / 2 + 40, py = y + 116, lines = [];
@@ -2333,15 +2353,24 @@ function drawCalendar() {
     if (next) { ctx.strokeStyle = "#FF8A1F"; ctx.lineWidth = 2.5; ctx.stroke(); }
     label(t("cal_day", i + 1), bx + bw / 2, by + 12, 11, done ? "#2F7D32" : INK, 800);
     const cx = bx + bw / 2, cy = by + bh - 14;
+    ctx.save();
+    const age = o.t - i * 0.06;
+    ctx.globalAlpha *= catEase(age, 0.2);
+    if (!S.calm) scaleAt(cx, cy - 10, 0.68 + 0.32 * easeOutBack(clamp01(age / 0.27)));
+    if (i === shown - 1) glints(cx, cy - 10, 22, 17, age - 0.15, 5, 4);
     if (done) {                                               // opened: a tick
       ctx.strokeStyle = "#2F9E5B"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.beginPath(); ctx.moveTo(cx - 9, cy - 10); ctx.lineTo(cx - 2, cy - 3); ctx.lineTo(cx + 10, cy - 17); ctx.stroke();
-    } else drawPresent(cx, cy, wide ? Math.min(34, bs * 0.5) : Math.min(24, bs * 0.4), wide);
+    } else {
+      const size = wide ? Math.min(34, bs * 0.5) : Math.min(24, bs * 0.4);
+      drawPresent(cx, cy + (next ? 5 : 0), next ? Math.min(size, (bh - 46) / 1.25) : size, wide);
+    }
+    ctx.restore();
     if (next) fitLabel(won ? t("cal_next") : t("cal_today"), cx, by + 26, 10, bw - 6, "#9C3A00", 800);
   }
   const ty = y + 58 + 2 * (bs + 18 + gap) + 10;
   fitLabel(t("cal_tip"), W / 2, ty, 12, cw - 28, SOFT, 700);
   fitLabel(t("cal_tip2"), W / 2, ty + 17, 12, cw - 28, SOFT, 700);
   pillButton(x + 24, y + ch - 60, cw - 48, 44, t("done"), () => { overlay = null; }, true);
-  if (time - o.at < 0.25) buttons = [];
+  if (o.t < 0.25) buttons = [];
 }

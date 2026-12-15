@@ -3,7 +3,7 @@
    DROP THE BEAN - self-test. One tap checks a whole update:
    - every level is replayed from its stored solution (tools/solutions.json)
    - the level data is checked for mistakes
-   - every screen and pop-up card is drawn at six screen sizes, with an
+   - every screen and pop-up card is drawn at seven screen sizes, with an
      empty save and a full save, with Calm motion off and on
    - backup codes are made, read back, damaged and restored
    - every sound file the game names is fetched
@@ -22,6 +22,7 @@
     [375, 812, "iPhone 11 Pro size", { t: 47, b: 34 }],
     [390, 844, "iPhone 14 size", { t: 47, b: 34 }],
     [430, 932, "large iPhone", { t: 59, b: 34 }],
+    [375, 667, "compact iPhone", { t: 0, b: 0 }],
     [320, 480, "small old phone", { t: 20, b: 0 }],
     [667, 375, "phone on its side", { t: 0, b: 0 }],
     [1280, 600, "computer window", { t: 0, b: 0 }],
@@ -254,7 +255,7 @@
       S.sound = false; S.music = false; S.calm = !!calm;
       overlay = null; toastMsg = null; paused = false; aim = null; thinking = null; drag = null; press = null;
       stuck = false; stuckJob = null; hinting = false; chapDrag = null; chapVel = 0; page = -1; fade = 0;
-      roomSig = ""; screen = "home"; layout();
+      purchase = exitFrame = null; uiUntil = 0; stickerAt.clear(); screen = "home"; layout();
     },
     emptySave() { return JSON.stringify(freshSave()); },
     // A save with everything: 3 stars and a paw stamp on every level, lots of coins, every cat,
@@ -377,6 +378,17 @@
           update(2); update(1);
           expect(special, (special === "plain" ? "" : "win ") + "star star star");
         }
+        for (const hz of [30, 60, 120]) {
+          overlay = { kind: "win", stars: 3, delay: 0.15, t: 0 };
+          for (let frame = 1; frame <= hz; frame++) {
+            update(1 / hz);
+            const elapsed = frame / hz - 0.15;
+            const due = STAR_AT.filter(at => elapsed >= at + 0.18 + 1e-8).length;
+            const possible = STAR_AT.filter(at => elapsed >= at + 0.18 - 1e-8).length;
+            if (calls.length < due || calls.length > possible) throw new Error("chime timing at " + hz + " Hz");
+          }
+          expect("win at " + hz + " Hz", "star star star");
+        }
         startLevel(0);
         const none = { run: () => ({ none: true }) };
         stuckJob = none;
@@ -417,7 +429,7 @@
       if (showIt) { showCode = true; codeBox.value = makeCode(); this.frames(2); }
     },
     room(view, giftReady) {
-      S.roomView = view; S.gift.last = giftReady ? "" : todayKey(); roomSig = "";
+      S.roomView = view; S.gift.last = giftReady ? "" : todayKey();
       go("room"); this.frames(3); this.frames(6, 0.5);
     },
     chapters() {
@@ -622,11 +634,86 @@
       overlay = { kind: "loadsave", t: 0, delay: 0, at: time - 1, got };
       this.frames(2);
     },
+    rewardFrames() {
+      const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+      const tap = (x, y) => { press = { x, y, overlay, moved: false, at: time }; release(); };
+      const sample = () => {
+        for (const dt of [0.12, 0.13, 0.18, 0.17, 0.21, 0.23, 0.24]) this.frames(1, dt);
+        check(buttons.length && buttons.every(b => b.w >= 44 && b.h >= 44 && b.y + b.h <= H), "small, clipped or missing target on " + overlay.kind);
+      };
+      S.setup = true; S.xmasGift = xmasYear;
+      go("home");
+      giveChristmasGift();
+      check(overlay?.christmas, "missing seasonal gift");
+      sample();
+      check(buttons.length === 2, "seasonal choices");
+      overlay = null;
+      S.gift.day = 7; S.gift.waiting = 1;
+      openGift();
+      const balance = S.coins;
+      this.frames(1, 0.22);
+      tap(12, 12);
+      this.frames(1);
+      check(overlay?.kind === "gift" && buttons.length === 1 && !S.gift.waiting && S.coins === balance, "skip paid twice or closed gift");
+      const done = buttons[0];
+      tap(done.x + 25, done.y + 22);
+      this.frames(1, 0.08);
+      check(!overlay && exitFrame, "gift dismissal");
+      this.frames(1, 0.22);
+      check(!exitFrame, "dismissed pixels still live");
+      openAlbum();
+      S.chests = [];
+      for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
+      this.frames(1, 0.4);
+      const claim = buttons.find(b => b.w === 44 && b.h === 44 && b.y > topY + 105);
+      check(claim, "Album chest target");
+      tap(claim.x + 22, claim.y + 22);
+      check(overlay?.kind === "chest", "Album chest");
+      sample();
+      const paid = S.coins;
+      overlay = null;
+      openChest(0);
+      check(!overlay && S.coins === paid, "repeat claim");
+      overlay = { kind: "calendar", t: 0, at: time, delay: 0 };
+      sample();
+      openNote(0);
+      sample();
+      startLevel(0);
+      burst(100, 100, "spark", "#FFFFFF", 100);
+      throwConfetti();
+      check(effects.length <= 36 && confetti.length <= 24, "burst budget");
+      check(!S.calm || (!effects.length && !confetti.length), "particles in calm mode");
+      overlay = { kind: "win", t: 0, delay: 0, stars: 3, coins: 25, left: 20, room: 1, party: true, perfect: true };
+      sample();
+      check(!feedbackBusy() && !effects.length && !confetti.length && overlay.starsRung === 3, "win did not settle");
+      overlay = { kind: "lose", t: 0, delay: 0, relax: true };
+      sample();
+      overlay = { kind: "stuck", t: 0, delay: 0 };
+      sample();
+    },
+    purchaseFrames() {
+      S.setup = true; S.coins = 6000; S.hat = S.neck = "";
+      S.hats = []; S.necks = []; S.room.own = []; S.room.put = {};
+      openShop();
+      for (const [filter, id] of [["hat", "bow"], ["neck", "collar"], ["bedroom", "b_basket"], ["bedroom", "b_rain"], ["sets", "first_nap"], ["help", "hint"]]) {
+        shopFilter(filter);
+        shopSelect(shopList(filter).find(q => q.id === id));
+        shopAction(id);
+        this.frames(1, 0.36);
+        if (overlay?.kind !== "buy") throw new Error("missing offer for " + id);
+        const left = S.coins - overlay.item.price;
+        buyYes();
+        this.frames(1, 0.23);
+        if (!purchase?.target || !purchase.bank || S.coins !== left) throw new Error("purchase flight " + id);
+        this.frames(1, 0.31); this.frames(1, 0.13); this.frames(1, 0.32);
+        if (purchase || S.coins !== left) throw new Error("purchase did not settle " + id);
+      }
+    },
     chest() {
       openChapters();
       for (const item of [["hat", HATS[0].id], ["neck", NECKS[0].id], null]) this.step("chest with " + (item ? item.join(" ") : "coins only"), () => {
         overlay = { kind: "chest", t: 0, delay: 0, at: time - 1, n: 0, coins: item ? CHEST_COINS : CHEST_COINS + CHEST_EXTRA, item };
-        this.frames(1); this.frames(1, 1);
+        this.frames(1); this.frames(1, 0.57); this.frames(1, 0.5);
       });
     },
     gift() {
@@ -635,7 +722,7 @@
       const gifts = [[1, { coins: 40, pu: "", item: "" }], [3, { coins: 0, pu: "hint", item: "" }], [5, { coins: 0, pu: "", item }], [7, { coins: 150, pu: "treat", item }]];
       for (const [day, got] of gifts) this.step("gift on day " + day, () => {
         overlay = { kind: "gift", t: 0, delay: 0, at: time - 1, day, key: S.hero, got };
-        this.frames(1); this.frames(1, 1);
+        this.frames(1); this.frames(1, 0.57); this.frames(1, 0.5);
       });
     },
     calendar() {
@@ -667,7 +754,7 @@
         for (const sp of R.spots) if (!reached.has(sp)) throw new Error("missing selector for " + sp);
       }
       for (const spot of ALL_SPOTS) this.step("picker for " + spot, () => {
-        S.roomView = roomOfSpot(spot); roomSig = ""; go("room");
+        S.roomView = roomOfSpot(spot); go("room");
         openPicker(spot); this.frames(1);
       });
     },
@@ -1294,6 +1381,8 @@
     card("buy", "Buy card for every powerup, hat, neck thing and a room thing", g => g.lib.buy());
     card("note", "Love note cards", g => g.lib.note());
     card("loadsave", "Load a save card", g => g.lib.loadsave());
+    card("gift", "Gift, chest, note, calendar and result transitions", g => g.lib.rewardFrames());
+    card("buy", "Coin and item flights, wear and place", g => g.lib.purchaseFrames());
     card("chest", "Treasure chest cards", g => g.lib.chest());
     card("gift", "Daily gift cards", g => g.lib.gift());
     card("calendar", "Gift week card, every day", g => g.lib.calendar());
