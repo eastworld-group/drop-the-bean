@@ -178,11 +178,15 @@ function undo() {
 }
 
 /* ---------- Save My Spot ---------- */
+// Old spots predate these arrow and lock changes. Check before Home offers Continue.
+const spotVersion = i => [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1) ? 1 : 0;
+if (S.spot && (S.spot.version ?? 0) !== spotVersion(S.spot.level)) delete S.spot;
+
 // Save the board with each powerup spent, too. The spot never owns the inventory.
 // S.timer keeps the clock setting. Only a successful slide starts it again.
 function saveProgress() {
   if (screen === "game" && !finished && catsLeft) {
-    S.spot = { level: levelIndex, daily: isDaily, board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
+    S.spot = { level: levelIndex, version: spotVersion(levelIndex), daily: isDaily, board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
       timeLeft, snoozed, usedPowerup, guideIdx, hint: hinting ? guideRuns : null };
   }
   save();
