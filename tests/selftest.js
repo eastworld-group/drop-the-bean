@@ -682,7 +682,12 @@
         doStep(beds.find(b => b.id === id), dr, dc);
         this.frames(1, 0.12);
       }
-      check(popups.length === 1 && comboLane(popups[0]).y < gy, "crowded combo lane");
+      check(popups.length === 1 && popups[0].life <= 0.9, "combo lifetime");
+      const bubble = popups[0], lane = comboLane(bubble);
+      const [cx, cy] = bedCenter(bubble.bed, gx + bubble.bed.c * cell, gy + bubble.bed.r * cell);
+      // A sleeper occupies the square above this vertical bed on level 15.
+      check(lane && lane.side !== "above" && lane.y >= gy && Math.abs(lane.x - cx) <= cell * 1.5 &&
+        Math.abs(lane.y - cy) <= cell * 2 && lane.rise <= (S.calm ? 0 : cell * 0.4), "crowded combo lane");
       go("room"); S.roomView = 0; this.frames(1, 0.4);
       S.room.own = S.room.own.filter(id => id !== "p_bean");
       foundRealBean(); this.frames(1, 0.27);

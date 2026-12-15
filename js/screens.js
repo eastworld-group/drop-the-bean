@@ -209,8 +209,9 @@ function purrHome() {
   if (h.fx.length > 9) h.fx.splice(0, h.fx.length - 9);
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 0.9, max: 0.9 });
 }
+const homeSeed = () => 3 + HEROES.indexOf(S.hero) * 1.7;
 function drawHomeCat(cx, cy, s, time = stageTime()) {
-  const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
+  const h = homeCat, seed = homeSeed();
   const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, wag: 0 };
   const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
   const purr = S.calm ? 0 : catEase(h.purr, 1);
@@ -298,14 +299,15 @@ function drawOpening(age) {
   ctx.globalAlpha = screen === "home" ? 1 : 1 - dissolve;
   const title = "Drop the Bean", initial = Math.min(46, W / 9.4, H / 12);
   const size = lerp(initial, small ? 17 : 21, dissolve);
-  const line = S.calm ? H / 2 : lerp(Math.max(topY + initial, catY - cs * 0.73), topY + (small ? 56 : 64), dissolve);
+  const clearance = Math.max(cs * 0.91, cs * 0.65 + initial * 0.86);
+  const line = S.calm ? H / 2 : lerp(Math.max(topY + initial, catY - clearance), topY + (small ? 56 : 64), dissolve);
   if (S.calm) {
     ctx.globalAlpha = easeInOutSine(age / 0.4);
     logo(title, cx, line, size);
     ctx.restore();
     return;
   }
-  const fall = clamp01((age - 0.5) / 0.46), land = age - 0.96;
+  const land = age - 1.04;
   const bed = catPulse(land, 0.18) - 0.22 * catPulse(land - 0.18, 0.17);
   const squash = catPulse(land, 0.14) - 0.18 * catPulse(land - 0.14, 0.14);
   ctx.save();
@@ -317,6 +319,34 @@ function drawOpening(age) {
   ctx.scale(1 + bed * 0.10, 1 - bed * 0.21);
   cushion(0, 0, cs * 0.8, PINK_BED);
   ctx.restore();
+  // The last letter settles at 0.72. Start just below its outline,
+  // coming forward as she falls, with room for even the tallest hat.
+  if (age >= 1.90) drawHomeCat(cx, catY, cs);
+  else if (age >= 0.72) {
+    const fall = clamp01((age - 0.72) / 0.32) ** 2;
+    const reach = easeInOutSine((land + 0.15) / 0.14) * (1 - easeInOutSine(land / 0.08));
+    const y = lerp(line + size * 0.8 + cs * 0.34, catY, fall) + cs * (0.063 * squash + 0.04 * bed - 0.04 * reach);
+    const stir = easeInOutSine((age - 1.60) / 0.30);
+    ctx.save();
+    ctx.globalAlpha *= easeInOutSine((age - 0.72) / 0.08);
+    drawCat(cx, y, cs, S.hero, {
+      wake: 1 - easeInOutSine((land - 0.08) / 0.28) + stir, still: true, noShadow: true,
+      seed: homeSeed(), hat: S.hat, neck: S.neck, scale: lerp(0.56, 1, fall),
+      sx: 1 + squash * 0.11, sy: 1 - squash * 0.16, landing: reach, rearLanding: reach,
+      stretch: 0.19 * catPulse(age - 1.65, 0.25), sway: stir, clock: stageTime() + homeSeed(),
+      tailWag: lag => -0.05 * catPulse(land - lag, 0.25),
+    });
+    ctx.restore();
+  }
+  if (land >= 0 && land < 0.42) for (const d of [-1, 1]) {
+    const u = land / 0.42;
+    particle("puff", cx + d * cs * (0.39 + 0.23 * easeOutBackK(u)), cushY - cs * 0.17 * arcHeight(u), 39, u, 1);
+  }
+  const z = easeInOutSine((age - 1.30) / 0.36);
+  ctx.save(); ctx.globalAlpha *= catPulse(age - 1.30, 0.36);
+  label("z", cx + cs * (0.28 + 0.06 * z), catY - cs * (0.23 + 0.24 * z), 23, SOFT, 900);
+  ctx.restore();
+
   // Draw the wordmark in layers so adjacent outlines never cover a letter.
   ctx.font = '900 ' + size + 'px ' + FONT;
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round";
@@ -336,22 +366,6 @@ function drawOpening(age) {
     else { ctx.fillStyle = "#FFFFFF"; ctx.fillText(ch, 0, 0); }
     ctx.restore();
   }
-  if (age >= 0.5) {
-    const reach = easeInOutSine((land + 0.15) / 0.14) * (1 - easeInOutSine(land / 0.08));
-    const y = catY + cs * (0.063 * squash + 0.04 * bed - 0.04 * reach);
-    drawCat(cx, y, cs, S.hero, {
-      wake: 1 - easeInOutSine((land - 0.1) / 0.34) + dissolve, still: true, noShadow: true,
-      seed: 3, hat: S.hat, neck: S.neck, hop: (catY / cs + 0.72) * 100 * (1 - fall * fall),
-      sx: 1 + squash * 0.11, sy: 1 - squash * 0.16, landing: reach, rearLanding: reach,
-    });
-  }
-  if (land >= 0 && land < 0.42) for (const d of [-1, 1]) {
-    const u = land / 0.42;
-    particle("puff", cx + d * cs * (0.39 + 0.23 * easeOutBackK(u)), cushY - cs * 0.17 * arcHeight(u), 39, u, 1);
-  }
-  const z = easeInOutSine((age - 1.32) / 0.58);
-  ctx.globalAlpha = catPulse(age - 1.32, 0.58);
-  label("z", cx + cs * (0.28 + 0.06 * z), catY - cs * (0.23 + 0.24 * z), 23, SOFT, 900);
   ctx.restore();
 }
 function homeBusy() {
@@ -1583,40 +1597,91 @@ function bedShine(b) {
   ctx.restore();
 }
 
-// Test the entire swept rectangle (overshoot, tail and drift included).
-// Recheck as other beds pass. The spare side of the title row is always clear.
-function comboLane(p) {
+const easeOutCubic = u => 1 - easeInCubic(1 - u);
+// Reserve the remaining rise, including the little dot. Keep the
+// chosen spot while clear, even when a neighbouring bed fades away.
+function comboLane(p, inset = safeArea().b) {
   const size = Math.max(14, Math.min(19, Math.round(cell * 0.28)));
-  const bw = size * 2.5, bh = size * 1.5, rise = S.calm ? 0 : Math.min(14, cell * 0.24);
-  const x = Math.max(bw, Math.min(W - bw, gx + p.col * cell));
-  const y = gy + p.row * cell - bh - 6;
-  const overlaps = (r, c, pad = 0) =>
-    Math.abs(x - gx - (c + 0.5) * cell) < cell * 0.5 + bw * 0.62 + pad &&
-    y + bh * 0.87 > gy + r * cell - pad && y - bh * 0.60 - rise < gy + (r + 1) * cell + pad;
-  const crosses = fl => {
-    const sx = gx + (fl.f.fc + 0.5) * cell, sy = gy + (fl.f.fr + 0.5) * cell;
-    const dx = cell * 0.52 + bw * 0.62;
-    return x + dx > Math.min(sx, fl.tx) && x - dx < Math.max(sx, fl.tx) &&
-      y + bh * 0.87 > Math.min(sy, fl.ty) - 0.81 * cell && y - bh * 0.6 - rise < Math.max(sy, fl.ty) + 0.5 * cell;
-  };
-  const blocked = y - rise - bh < gy ||
-    floorCats.some((row, r) => row.some((cat, c) => cat && overlaps(r, c, 4))) ||
-    beds.concat(leaving).some(b => b.cells.some(([dr, dc]) =>
-      overlaps(b.y + dr, b.x + dc, leaving.includes(b) ? cell * 0.38 : 4) || overlaps(b.r + dr, b.c + dc, 4))) ||
-    balls.some(b => overlaps(b.y, b.x)) || flying.some(crosses);
-  if (blocked) p.above = true;
-  return p.above ? { x: W - 45, y: topY + 31, rise: S.calm ? 0 : 5, size, bw, bh } : { x, y, rise, size, bw, bh };
+  const bw = size * (p.text.length > 2 ? 2.6 : 2.2), bh = size * 1.5;
+  const half = bw / 2 + 2, head = bh / 2 + 2, tail = bh * 0.74 + 2;
+  const bed = p.bed, left = gx + bed.c * cell, top = gy + bed.r * cell;
+  const [cx, cy] = bedCenter(bed, left, top);
+  const right = 2 * cx - left, bottom = 2 * cy - top;
+  const limit = H - inset - 92;
+  const rise = S.calm ? 0 : Math.min(14, cell * 0.22);
+  const gap = cell * 0.13;
+  const occupied = beds.concat(leaving);
+  const progress = easeOutCubic(p.t / p.life);
+  function clear(x, y, dy, side, spare) {
+    const y0 = y - (side === "below" ? tail : head) - dy;
+    const y1 = y + (side === "below" ? head : tail) - dy * progress;
+    if (y0 < topY + 112 || y1 > limit) return false;
+    const hits = (px, py, r) => Math.abs(px - x) < half + r && py + r > y0 && py - r < y1;
+    const tile = (r, c) => hits(gx + (c + 0.5) * cell, gy + (r + 0.5) * cell, cell * 0.46);
+    return !floorCats.some((row, r) => row.some((cat, c) => cat && tile(r, c))) &&
+      !balls.some(b => tile(b.y, b.x)) &&
+      !occupied.some(b => {
+        const lift = !S.calm && !b.need ? 0.3 * catSine((b.leaveT - 0.65) / 0.3) : 0;
+        // When boxed in, a vacant paw print can take the bubble.
+        // Keep the count, key, locks and slide arrows clear.
+        const vacant = spare && b.need && !b.axis && !isLocked(b) && !beds.some(other => other.lock === b.id);
+        return b.cells.some(([r, c], i) => {
+          if (vacant && i >= b.fills.length && i < b.cells.length - 1) return false;
+          return tile(b.y + r - lift, b.x + c) || tile(b.r + r, b.c + c);
+        });
+      }) && !flying.some(f => hits(f.x, f.y, cell * 0.39));
+  }
+  const last = p.lane;
+  if (last && last.cx === cx && last.cy === cy && last.cell === cell &&
+      !(S.calm && last.rise) && clear(last.x, last.y, last.rise, last.side, last.spare)) return last;
+  // Try a shorter rise before giving up the centred spot. Search the
+  // other three edges from their middles out to the adjoining corners.
+  let best = null, distance = Infinity;
+  function trySpot(x, base, side, spare) {
+    const d = (x - cx) ** 2 + (base - cy) ** 2;
+    if (d >= distance) return;
+    const room = side === "below" ? limit - base - head : base - head - topY - 112;
+    if (room < 0) return;
+    for (const dy of [Math.min(room, rise), 0]) {
+      const y = base + (side === "below" ? dy : 0);
+      if (!clear(x, y, dy, side, spare)) continue;
+      best = { x, y, cx, cy, cell, side, spare, rise: dy, size, bw, bh };
+      distance = d;
+      break;
+    }
+  }
+  for (const spare of [false, true]) {
+    trySpot(cx, top - tail - cell * 0.19, "above", spare);
+    if (best) break;
+    const x1 = Math.max(half + 2, left - half - gap);
+    const x2 = Math.min(W - half - 2, right + half + gap);
+    for (let y = top - cell / 2; y <= bottom + cell / 2; y += cell / 2) {
+      trySpot(x1, y, "left", spare);
+      trySpot(x2, y, "right", spare);
+    }
+    for (let x = left + cell / 2; x < right; x += cell / 2)
+      trySpot(x, bottom + tail + 1, "below", spare);
+    if (best) break;
+  }
+  p.lane = best;
+  return best;
 }
-function drawPopups() {
+function drawPopups(inset) {
   if (overlay && !overlay.delay) return;
   for (const p of popups) {
-    const lane = comboLane(p), { x, size, bw, bh } = lane;
-    const y = lane.y - lane.rise * easeInOutSine(p.t / p.life);
+    // Let the slide settle before measuring the gaps beside it.
+    if (!S.calm && p.t < 0.1 - 1e-8) continue;
+    const lane = comboLane(p, inset);
+    if (!lane) continue;
+    const { x, size, bw, bh } = lane, u = clamp01(p.t / p.life);
+    const y = lane.y - lane.rise * easeOutCubic(u);
     ctx.save();
-    ctx.globalAlpha *= clamp01(p.t / 0.12) * (1 - easeInCubic((p.t - p.life + 0.2) / 0.2));
+    ctx.globalAlpha *= (1 - u) ** 2;
     if (!S.calm) scaleAt(x, y, 0.86 + 0.14 * easeOutBackK(p.t / 0.22));
     rr(x - bw / 2, y - bh / 2, bw, bh, bh / 2); fs("#FFFDF9", "#F7B6C8", 2);
-    oval(x - bw * 0.22, y + bh * 0.62, size * 0.16, size * 0.16); fs("#FFFDF9", "#F7B6C8", 2);
+    const dotX = x + (lane.side === "left" ? 1 : -1) * bw * 0.22;
+    const dotY = y + (lane.side === "below" ? -1 : 1) * bh * 0.62;
+    oval(dotX, dotY, size * 0.16, size * 0.16); fs("#FFFDF9", "#F7B6C8", 2);
     label(p.text, x, y + 1, size, "#C2456E", 900);
     ctx.restore();
   }
@@ -1651,6 +1716,8 @@ function drawTuck(fl) {
   const start = gx + (fl.f.fc + 0.5) * cell;
   const x = lerp(start, fl.tx, e);
   const y = lerp(gy + (fl.f.fr + 0.5) * cell, fl.ty, e) - arc * cell * 0.3;
+  // Keep the bubble clear of her current position on the arc.
+  fl.x = x; fl.y = y;
   // Keep the body curled. She peeks over the rim, then closes her eyes
   // before the first landed frame, even if the bed is still moving.
   const peekEyes = 0.86 * catEase(p - 0.08, 0.32) * (1 - catEase(p - 0.55, 0.4));
@@ -1788,7 +1855,7 @@ function drawGame() {
     const d = f.type === "puff" ? 22 : f.type === "splinter" ? cell * 0.18 : cell * 0.29;
     particle(f.type, f.x, f.y, d, 1 - f.life / f.max, f.tint, f.type === "heart" ? 0 : f.rot, true);
   }
-  drawPopups();
+  drawPopups(s.b);
   drawGuide();
 
   // Keep Peek next to Hint only as long as there is a blanket.

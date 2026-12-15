@@ -48,7 +48,9 @@ function game(ref, canvas = createCanvas(400, 400)) {
     addEventListener() {}, body: { appendChild() {} },
     getElementById: () => canvas, createElement: tag => tag === "canvas" ? createCanvas(1, 1) : { style: {} },
   };
-  return Function("document", "window", "localStorage", "assert", source + "\nreturn (" + harness + ")()")(
+  // main.js is omitted here. No menus pause the stage during pose checks.
+  const clock = "\nconst stageTime = () => time;\n";
+  return Function("document", "window", "localStorage", "assert", source + clock + "return (" + harness + ")()")(
     document, {}, { getItem: () => null }, assert);
 }
 

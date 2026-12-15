@@ -481,10 +481,7 @@ function comboStep(bed) {
   const n = combo + 1;
   if (n >= 3) {
     popups = popups.filter(p => p.kind !== "combo");     // one bubble at a time: the newest
-    // Keep the cheer clear of the faces, even on a tall bed at the edge.
-    const [x] = bedCenter(bed, gx + bed.c * cell, gy + bed.r * cell);
-    const row = bed.r + Math.min(...bed.cells.map(([r]) => r));
-    popups.push({ kind: "combo", text: "x" + n, col: (x - gx) / cell, row, t: 0, life: 1.1 });
+    popups.push({ kind: "combo", text: "x" + n, bed, t: 0, life: 0.9 });
   }
   if (n >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
@@ -509,7 +506,7 @@ function playExtras(dt, ease) {
     b.rot += ((b.x - px) + (b.y - py)) * 2.6;      // it rolls a little as it goes (not with calm motion)
   }
   for (const p of popups) p.t += dt;
-  popups = popups.filter(p => p.t < p.life);
+  popups = popups.filter(p => p.t < p.life - 1e-8);
 }
 
 // Lift the blanket off any hidden cat that a bed is now next to.
