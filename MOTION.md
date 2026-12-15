@@ -60,3 +60,18 @@ Calm mode keeps fades and the final states only. No particles, no flights, no ov
 - Time based (dt) everywhere, same look at 30, 60 and 120 Hz.
 - Full frame rate only while something visibly moves, then back to the idle refresh.
 - No per-frame gradient creation, no shadows or filters, capped particles, pre-rendered sprites for repeated shapes.
+
+## Cat locomotion (director's rules, from the 2026-12-15 research audit)
+
+The cat is a round, soft body carried by two tiny alternating mittens. Four feet exist and plant correctly, but the eye should mostly read two.
+
+- **Walk is a four-beat lateral sequence**: left hind 0.00, left fore 0.25, right hind 0.50, right fore 0.75, each foot grounded 62% of the cycle. Never a diagonal-pair trot for ordinary room walking.
+- **Cadence**: cruise 2.4 to 2.6 forefoot steps per second, never above 3.0. Travel time comes from cadence, not the other way round. Ease in and out over about 240 ms.
+- **Silhouette while walking**: torso about 1.14 wide by 0.90 tall (not stretched flat), only 5 to 8 units of leg below the belly, feet tucked near the centre line (front tracks about 6 apart, rear about 5), planted legs within 15 degrees of vertical (25 max), swinging legs within 30. Toe lift 3 to 4 front, 2 to 3 rear.
+- **Layering**: far legs, then torso and sweater, then near legs, then head. Two dominant paws in most frames, sometimes three, never a readable four-paw spread. Walking toward or away from the camera hides the hind feet behind the belly.
+- **Weight**: soft contact, a small settle (about 2.5% squash), passing pose lifts the belly. Body bob 3 to 4 units twice per stride, head bob about half that and 60 to 90 ms late. Small opposing shoulder and hip roll.
+- **Face follows travel**: eyes lead by about 80 ms, head by about 120 ms, then body. Features shift toward the direction of travel (a gentle three-quarter look) while hats and sweaters stay fitted.
+- **Starts, stops and turns**: weight shifts before the first step; the last step is shorter and the hind feet gather; turns take 400 to 500 ms, head first, then shoulders, then hips; tail follows last.
+- **Scratching**: side or strong three-quarter view. The post is taller than the standing cat (about 110 to 115%). Hind feet planted beside it, body stretched tall and leaning in, both forepaws high and together, then alternate long downward pulls (about 26 units, about 320 ms each, 200 ms pull and 120 ms return) while the other paw stays high. Tail low behind the hips for balance. Far arm behind the post edge, near paw in front. Nothing (hat pom-pom included) covers the paws.
+- **Jumps**: about 320 ms crouch and measure, 500 to 750 ms flight, land front paws first, hind 80 to 110 ms later, 220 ms recovery.
+- **Kneading** 2.0 to 2.4 presses per second. **Grooming**: lick paw, wipe cheek, pause, blink.
