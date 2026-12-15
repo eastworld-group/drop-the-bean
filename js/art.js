@@ -753,7 +753,7 @@ function catPlume(C, paint, lw, o, w, detail, front) {
   // Only the part below the bend comes in front of her paws. Clip the
   // same outline on both passes so there is no seam or extra round cap.
   if (front) {
-    const seam = 29 - 8 * curled;
+    const seam = 27 - 8 * curled;
     ctx.beginPath(); ctx.rect(-38, seam, 110, 60); ctx.clip();
   }
   ctx.translate(tailX[7], tailY[7]);
@@ -849,7 +849,14 @@ function catHindLegs(C, paint, o, lw, detail) {
 // Lower the belly between the two pairs of feet. Counter-rotate the hips
 // and chest around the spine while keeping the sweater on the shoulders.
 function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
-  const walk = o.stride || 0, dir = o.direction || 1;
+  const walk = o.stride || 0, dir = o.direction || 1, stand = o.stand || 0;
+  if (stand) {
+    // Unfold from the hips. The sweater follows the same chest as the coat.
+    ctx.save();
+    ctx.translate(0, 37);
+    ctx.transform(1, 0, -dir * 0.31 * stand, 1 + 0.62 * stand, 0, 0);
+    ctx.translate(0, -37);
+  }
   if (walk) {
     const roll = walk * Math.sin(o.phase || 0) * (o.energy ?? 1);
     ctx.save();
@@ -861,7 +868,39 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     catSweater(shape, w, detail);
   }
   if (walk) ctx.restore();
+  if (stand) {
+    ctx.restore();
+    for (let d = -1; d <= 1; d += 2) {
+      ctx.save(); ctx.translate(d * 12, 35); ctx.scale(stand, stand); ctx.translate(0, -35);
+      catPaw(C, paint, 0, 35, lw, detail);
+      ctx.restore();
+    }
+  }
 }
+
+// Rounded shoulder, curved elbow and a narrow wrist tucked inside the mitten.
+// Work along the shoulder-to-paw axis, with the normal pointing out of the leg.
+function catForeleg(C, x, y, angle, length, bend, d, lw) {
+  const root = 9.5, wrist = 6.75;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(bend, bend);
+  ctx.beginPath();
+  ctx.moveTo(0, -root);
+  ctx.quadraticCurveTo(length * 0.5, -root + d * 3, length, -wrist);
+  ctx.lineTo(length, wrist);
+  ctx.quadraticCurveTo(length * 0.5, root + d * 3, 0, root);
+  ctx.bezierCurveTo(-10, root, -10, -root, 0, -root);
+  ctx.closePath();
+  ctx.fillStyle = C.mark === "bean" ? C.light : C.fur;
+  ctx.fill();
+  ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.74; ctx.stroke();
+  ctx.restore();
+}
+
+// In cat units, shared with the post placement and claw marks in the room.
+const SCRATCH_PAW = { x: 30, y: -9, spread: 8.5, stroke: 5.8 };
 
 // Each paw stays in its original paint coordinates. The shoulder travels
 // with the chest, while the elbow folds outward as that foot leaves the floor.
@@ -880,28 +919,42 @@ function catLeg(C, paint, o, d, lw, detail, w) {
     // Unfold clear of the floor while rising from a sit or folding back in.
     y = lerp(y, foot.y, gait) - 18 * gait * (1 - gait);
   }
+  const stand = o.stand || 0;
   const contact = o.contact && o.contact.side === d ? o.contact.amount : 0;
   if (contact) {
     x = lerp(x, o.contact.x, contact); y = lerp(y, o.contact.y, contact);
   }
+  if (stand) {
+    // Two separate lanes on the post. Opposite strokes keep both feet in view.
+    x = lerp(x, dir * SCRATCH_PAW.x + d * SCRATCH_PAW.spread, stand);
+    y = lerp(y, SCRATCH_PAW.y, stand) + d * SCRATCH_PAW.stroke * (o.rake || 0);
+  }
   x = lerp(-13 + d * 8, d * 11, w) + (x - d * 11) * seated;
   y = lerp(20 - d, 35, w) + (y - 35) * seated;
-  const bend = seated * Math.max(gait, lift, tuck, stretch, reach, Math.abs(knead), contact);
+  const bend = seated * Math.max(gait, lift, tuck, stretch, reach, Math.abs(knead), contact, stand);
   if (bend) {
-    const sleeve = o.neck === "sweater", unfold = catEase(bend, 0.82);
-    const shoulder = d * (sleeve ? 16 : 12) + (o.shift || 0) + dir * (4 * stretch + 12 * gait);
-    const shoulderY = lerp(sleeve ? 28 : 22 + stretch * 3, 16 + d * Math.sin(phase), gait);
-    const elbow = lerp(shoulder, x, 0.4) + d * (2 + 3 * lift);
-    ctx.beginPath();
-    ctx.moveTo(lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold));
-    ctx.quadraticCurveTo(lerp(x, elbow, unfold), lerp(y, 30 - 4 * tuck + 3 * stretch - 5 * gait, unfold), x, y);
-    ctx.strokeStyle = C.dark; ctx.lineWidth = 12.8; ctx.stroke();
-    ctx.strokeStyle = C.mark === "bean" ? C.light : C.fur; ctx.lineWidth = 9.4; ctx.stroke();
+    const unfold = catEase(bend, 0.82);
+    let shoulder = lerp(d * 12 + (o.shift || 0) + dir * (8 * stretch + 12 * gait + 5 * reach)
+      + d * 5 * contact, dir * 14 + d * 7, stand);
+    let shoulderY = lerp(lerp(22 + stretch * 3 - 5 * contact, 17 + d * Math.sin(phase), gait), -4, stand);
+    if (foot) {
+      // Let the shoulder follow a planted foot on a slope before shortening the step.
+      shoulder += gait * Math.max(-3, Math.min(3, 0.22 * (x - shoulder)));
+      shoulderY += gait * Math.max(0, Math.min(6, y - shoulderY - 18));
+    }
+    // Bound the actual joint, including planted feet and arbitrary touch targets.
+    // Stop at the limit even when the target is outside the room.
+    const dx = x - shoulder, dy = y - shoulderY, length = Math.hypot(dx, dy);
+    const k = length > 22 ? 22 / length : 1;
+    x = shoulder + dx * k; y = shoulderY + dy * k;
+    if (length) catForeleg(C, lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold),
+      Math.atan2(dy, dx), length * k, unfold, d, lw);
   }
   ctx.save(); ctx.translate(x, y);
   ctx.rotate(seated * (-pitch + dir * (0.16 * (foot ? foot.lift : 0) * gait - 0.12 * stretch) + d * lift * 0.23));
   const size = foot ? lerp(1, 0.91 * foot.scale, gait) : 1;
-  ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.12 * knead));
+  const mitten = Math.max(stand, contact, reach, lift, stretch);
+  ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.12 * knead + 0.35 * mitten));
   ctx.translate(0, -35);
   catPaw(C, paint, 0, 35, lw, detail);
   ctx.restore();
@@ -910,8 +963,10 @@ function catLeg(C, paint, o, d, lw, detail, w) {
 function catPaws(C, paint, w, lw, detail, o) {
   const alpha = ctx.globalAlpha;
   if (!detail && w < 0.4) ctx.globalAlpha *= w / 0.4;
+  // The far shoulder passes behind the near mitten at the scratching post.
+  const near = o && o.stand ? -(o.direction || 1) : 1;
   for (let d = -1; d <= 1; d += 2) {
-    if (o && w > 0.6) catLeg(C, paint, o, d, lw, detail, w);
+    if (o && w > 0.6) catLeg(C, paint, o, d * near, lw, detail, w);
     else catPaw(C, paint, lerp(-13 + d * 8, d * 11, w), lerp(20 - d, 35, w), lw, detail);
   }
   ctx.globalAlpha = alpha;
@@ -1034,7 +1089,7 @@ function catMarkings(ctx, C, r, muzzle) {
 
 function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   const bean = C.mark === "bean";
-  const awake = clamp01((w - 0.4) / 0.4);
+  const awake = o.peekEyes || clamp01((w - 0.4) / 0.4);
   const smile = awake && !sad ? awake * clamp01(o.smile ?? (o.happy ? 1 : 0)) : 0;
   const open = awake * (1 - Math.max(smile, clamp01(o.blink || 0)));
   const lidWeight = open ? 1 - catEase(open - 0.11, 0.25) : 1;
@@ -1252,10 +1307,10 @@ function drawCat(cx, cy, s, key, o) {
     const joint = o.neckJoint;
     if (joint) catNeck(joint, o);
     const neck = joint || o;
-    if (joint || o.nod || o.stretch || o.shift || o.stride) {
+    if (joint || o.nod || o.stretch || o.shift || o.stride || o.stand) {
       const stretch = o.stretch || 0;
-      ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 12 * (o.stride || 0)) * (o.direction || 1),
-        (neck.nod || 0) + 16 * stretch + 6 * (o.stride || 0));
+      ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 12 * (o.stride || 0) + (o.stand || 0)) * (o.direction || 1),
+        (neck.nod || 0) + 16 * stretch + 6 * (o.stride || 0) - 32 * (o.stand || 0));
     }
     catHeadPose(ctx, shape, w, neck.tilt);
     if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
@@ -1304,16 +1359,14 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     ctx.globalAlpha = napAlpha;
     catTail(C, hip, paint, 0, 0, breathe, lw, detail, tip);
   }
-  if (unfold && !o.perch && w < 0.63) {
-    ctx.globalAlpha = coatAlpha;
-    catPlume(C, paint, lw, o, w, detail, true);
-  }
   if (move) ctx.restore();
   ctx.globalAlpha = alpha;
-  const legs = o.stride || o.contact || o.pawLift || o.kneadL || o.kneadR || o.tuck || stretch || o.reach;
+  const legs = o.stride || o.stand || o.contact || o.pawLift || o.kneadL || o.kneadR || o.tuck || stretch || o.reach;
   catPaws(C, paint, w, lw, detail, legs ? o : null);
-  if (o.wrap > 0.65) {
-    ctx.save(); catSpine(shift, lift, stretch, dir);
+  // Keep the white tip in front of both socks until it clears the feet.
+  if (o.wrap > 0.65 || (unfold && !o.perch && w < 0.63)) {
+    ctx.save(); ctx.globalAlpha = coatAlpha;
+    if (move) catSpine(shift, lift, stretch, dir);
     catPlume(C, paint, lw, o, w, detail, true);
     ctx.restore();
   }
@@ -1587,14 +1640,18 @@ function drawBedCat(x, y, s, key, seed, f, going, lt) {
   const age = Math.min(lt, landed) - (seed * 0.017 % 0.05);
   const cheer = going && !S.calm;
   const wake = !going ? 0 : S.calm ? 1 : catEase(age, 0.26);
-  const land = S.calm ? 0 : catPulse(landed, 0.14) * 0.085;
+  const settle = !S.calm && landed < 0.26;
+  const land = settle ? 0.115 * catPulse(landed, 0.13) - 0.032 * catPulse(landed - 0.12, 0.14) : 0;
+  const rock = settle ? catPulse(landed, 0.15) - 0.55 * catPulse(landed - 0.12, 0.14) : 0;
   const stretch = cheer ? catPulse(age - 0.07, 0.25) * 0.09 : 0;
   const bounce = cheer ? catPulse(age - 0.21, 0.24) : 0;
   const squash = land - stretch + (cheer ? catPulse(age - 0.39, 0.14) * 0.045 : 0);
   drawCat(x, y + squash * s * 0.3, s * 0.84, key, {
-    seed, wake, still: true, noShadow: true, nap: landed > 0.14, breath: 1,
+    seed, wake, still: true, noShadow: true, nap: !settle, breath: 1,
+    lean: 0.06 * rock, earL: 0.7 * rock, earR: 0.38 * rock,
+    tuck: bounce * 0.55, tilt: bounce * 0.065,
     hat: hatFor(key), neck: neckFor(key), sx: 1 + squash * 0.7, sy: 1 - squash,
-    hop: bounce * 7, wag: bounce * 0.055, blink: cheer ? catPulse(age - 0.23, 0.16) : 0,
+    hop: bounce * 7, wag: bounce * 0.055, smile: cheer ? catPulse(age - 0.23, 0.16) : 0,
   });
 }
 
