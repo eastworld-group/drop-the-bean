@@ -230,7 +230,7 @@ function drawHomeCat(cx, cy, s, time = stageTime()) {
     const wrap = (catEase(time - h.wrapAt, 1.45) - catEase(time - h.wrapAt - 4.4, 1.6))
       * (1 - catEase(tap, 0.42) * purr);
     const idle = catPulse(time - h.pawAt, 0.45) * (1 - purr) * (1 - wrap);
-    const knead = Math.max(h.knead ? idle : 0, purr * catEase(tap - 0.42, 0.32)) * Math.sin(t * 8.1);
+    const knead = Math.max(h.knead ? idle : 0, purr * catEase(tap - 0.42, 0.32)) * Math.sin(t * Math.PI * 2.2);
     pose.tilt -= 0.039 * knead;
     pose.nod = 1.9 * blink - 1.7 * jump + 1.6 * catPulse(tap - 0.4, 0.28) + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
     pose.shift = 1.24 * Math.sin(t * 0.92) + 1.65 * knead - h.paw * idle;

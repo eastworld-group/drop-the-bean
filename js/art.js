@@ -410,7 +410,7 @@ function drawHat(id, hx, hy, hr) {
 }
 
 // The strap sits behind the chin. The knot or bell hangs in front.
-function drawNeck(id, hx, hy, hr, front) {
+function drawNeck(id, hx, hy, hr, front, stride = 0, dir = 1) {
   if (id === "sweater") return; // Worn on the body, below the paws and chin.
   ctx.save();
   ctx.translate(hx, hy); ctx.scale(hr, hr);
@@ -430,7 +430,9 @@ function drawNeck(id, hx, hy, hr, front) {
   } else if (front && id === "bowtie") {
     catBow(0, 1.045, 0.93, false);
   } else if (front && scarf) {
-    ctx.translate(0.35, 0.91); ctx.rotate(-0.37);
+    // The loose end sweeps back along the flank, above the stepping toe.
+    ctx.translate(lerp(0.35, -dir * 0.35, stride), 0.91);
+    ctx.rotate(lerp(-0.37, dir * 1.03, stride));
     ctx.fillStyle = "#FFC844"; ctx.strokeStyle = "#AA630D";
     rr(-0.18, 0, 0.36, 0.59, 0.09); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#EF6052"; ctx.fillRect(-0.14, 0.21, 0.28, 0.09); ctx.fillRect(-0.14, 0.38, 0.28, 0.09);
@@ -748,6 +750,10 @@ function catPlume(C, paint, lw, o, w, detail, front) {
         + (1 - wrap) ** 3 * (bend - 5 * curl);
       tailY[i] = lerp(a * prev[j + 1] + b * start[j + 1] + c * end[j + 1] + d * next[j + 1], TAIL_WALK[j + 1], stride)
         - 2 * curl + (1 - wrap) * (0.19 * bend + 1.4 * Math.sin(3 * u) * (o.sway || 0));
+      if (o.stand) {
+        tailX[i] = lerp(tailX[i], TAIL_OUT[j] + 0.4 * bend, o.stand);
+        tailY[i] = lerp(tailY[i], TAIL_OUT[j + 1] + 10 * u + 0.15 * bend, o.stand);
+      }
       if (curled) {
         tailX[i] = lerp(tailX[i], TAIL_CURL[j], curled);
         tailY[i] = lerp(tailY[i], TAIL_CURL[j + 1], curled);
@@ -841,25 +847,53 @@ function catPaw(C, paint, x, y, lw, detail) {
 // Fold the hind feet under the haunch when she sits. In flight they trail
 // the push, then stay tucked a little longer than the front feet on landing.
 function catHindLegs(C, paint, o, lw, detail) {
-  const walk = o.stride || 0, dir = o.direction || 1;
-  const push = o.pushOff || 0, land = o.rearLanding || 0;
-  const amount = Math.max(walk, push, land);
+  const dir = o.direction || 1, push = o.pushOff || 0, land = o.rearLanding || 0;
+  const amount = Math.max(push, land);
   if (!amount) return;
   for (let d = -1; d <= 1; d += 2) {
-    const foot = walk && o.paws ? o.paws[d < 0 ? 2 : 3] : null;
-    const hip = -dir * (14 + 7 * walk) + d * 7;
-    const x = foot ? lerp(hip, foot.x, walk) : hip - dir * (7 * push + 8 * land);
-    const y = foot ? lerp(24, foot.y, walk) : 24 + 11 * (push + land);
-    const hock = (foot ? foot.lift : land) * 5;
-    const size = amount * (d === dir ? 0.72 : 0.84) * (foot ? foot.scale : 1);
+    const hip = -dir * 14 + d * 7;
+    const x = hip - dir * (7 * push + 8 * land), y = 24 + 11 * (push + land);
+    const size = amount * (d === dir ? 0.72 : 0.84);
     ctx.beginPath(); ctx.moveTo(hip, 14);
-    ctx.quadraticCurveTo(hip - dir * (5 + hock), y - 3, x, y);
+    ctx.quadraticCurveTo(hip - dir * (5 + land * 5), y - 3, x, y);
     ctx.strokeStyle = C.dark; ctx.lineWidth = 15 * amount; ctx.stroke();
     ctx.strokeStyle = C.fur; ctx.lineWidth = 11 * amount; ctx.stroke();
     ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.translate(0, -35);
     catPaw(C, paint, 0, 35, lw, detail);
     ctx.restore();
   }
+}
+
+// Slide the shoulder blade (or hip) under the fur. Constrain the angle
+// at the root, never by shortening a planted foot's world-space reach.
+function catWalkLeg(C, paint, o, d, rear, lw, detail) {
+  const foot = o.paws[(rear ? 2 : 0) + (d > 0 ? 1 : 0)];
+  const { x, y, lift, flat } = foot, dir = o.direction, walk = o.stride;
+  const far = d !== dir, side = o.side;
+  // In depth both front mittens lead and the belly hides the hocks.
+  const profile = side > 0.5;
+  const amount = rear ? (profile ? walk : 0) : 1;
+  if (!amount) return;
+  const anchor = dir * (rear ? -14.5 : 14.5) * side + (o.shift || 0) + d * 9 * (1 - side);
+  const roll = (rear ? -1 : 1) * d * Math.sin(o.phase) * 0.8;
+  const dy = Math.min(18, Math.max(6, y - 21 - o.bob * 1.6 - roll));
+  const limit = dy * (lift ? 0.54 : 0.44);
+  const dx = Math.max(-limit, Math.min(limit, (x - anchor) * 0.33));
+  const size = amount * lerp(1, foot.scale * (far ? 1 - 0.18 * side : 0.96), walk);
+  ctx.save();
+  if (far && profile) {
+    // Only the inside edge of a far sock peeks out below the flank.
+    const inset = Math.min(1, 2 * walk);
+    ctx.beginPath(); ctx.rect(-60 + 39 * inset, -40, 120 - 78 * inset, 100 - 29 * inset); ctx.clip();
+  }
+  const unfold = rear ? amount : walk;
+  if (unfold) catForeleg(C, x - dx * unfold, y - dy * unfold,
+    Math.atan2(dy, dx), Math.hypot(dx, dy), unfold, dir * (rear ? -0.44 : 0.44), lw);
+  ctx.translate(x, y); ctx.rotate(dir * lift * 0.11);
+  ctx.scale(size * (1 + 0.045 * flat), size * (1 - 0.065 * flat));
+  ctx.translate(0, -35);
+  catPaw(C, paint, 0, 35, lw, detail && !far);
+  ctx.restore();
 }
 
 // Lower the belly between the two pairs of feet. Counter-rotate the hips
@@ -870,24 +904,23 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     // Unfold from the hips. The sweater follows the same chest as the coat.
     ctx.save();
     ctx.translate(0, 37);
-    ctx.transform(1, 0, -dir * 0.31 * stand, 1 + 0.62 * stand, 0, 0);
+    ctx.transform(1, 0, -dir * 0.54 * stand, 1 + 0.87 * stand, 0, 0);
     ctx.translate(0, -37);
   }
   if (walk) {
-    const roll = walk * Math.sin(o.phase || 0) * (o.energy ?? 1);
+    const roll = walk * Math.sin(o.phase) * 0.026;
+    const squash = 0.025 * Math.max(0, o.bob);
     ctx.save();
-    ctx.transform(1 + 0.31 * walk, 0.068 * roll, 0, 1 - 0.32 * walk, -dir * 3 * walk, -roll);
+    ctx.transform(1 + 0.14 * walk * o.side, roll, 0, 1 - 0.10 * walk - squash,
+      0, 1.65 * o.bob + 17 * squash);
   }
-  catBody(C, hip, paint, w, breathe, lw, detail, dir * 8 * walk);
-  if (o.neck === "sweater") {
-    if (walk) ctx.translate(dir * 3 * walk, 0);
-    catSweater(shape, w, detail);
-  }
+  catBody(C, hip, paint, w, breathe, lw, detail, dir * 6 * walk * (o.side || 0));
+  if (o.neck === "sweater") catSweater(shape, w, detail);
   if (walk) ctx.restore();
   if (stand) {
     ctx.restore();
     for (let d = -1; d <= 1; d += 2) {
-      ctx.save(); ctx.translate(d * 12, 35); ctx.scale(stand, stand); ctx.translate(0, -35);
+      ctx.save(); ctx.translate(d * 9, 35); ctx.scale(stand, stand); ctx.translate(0, -35);
       catPaw(C, paint, 0, 35, lw, detail);
       ctx.restore();
     }
@@ -919,39 +952,30 @@ function catForeleg(C, x, y, angle, length, bend, d, lw) {
 // with the chest, while the elbow folds outward as that foot leaves the floor.
 function catLeg(C, paint, o, d, lw, detail, w) {
   const seated = catEase(w - 0.6, 0.4);
-  const gait = o.stride || 0, phase = o.phase || 0, dir = o.direction || 1;
-  const foot = gait && o.paws ? o.paws[d < 0 ? 0 : 1] : null, pitch = o.pitch || 0;
+  if (o.stride && o.paws) return catWalkLeg(C, paint, o, d, false, lw, detail);
+  const dir = o.direction || 1, pitch = o.pitch || 0;
   const knead = (d < 0 ? o.kneadL : o.kneadR) || 0;
   const lift = (d === (o.pawSide || -1) ? o.pawLift || 0 : 0) + Math.max(0, -knead) * 0.53;
   const tuck = o.tuck || 0, stretch = o.stretch || 0, reach = o.reach || 0;
   const extend = 20 * stretch + 14 * reach;
   let x = d * (11 - tuck * 3 + lift * 2) + 35 * pitch + extend * dir;
   let y = 35 - 11 * lift - 7 * tuck + 2.4 * stretch + 1.6 * knead - pitch * x + 4.4 * (o.landing || 0);
-  if (foot) {
-    x = lerp(x, foot.x, gait);
-    // Unfold clear of the floor while rising from a sit or folding back in.
-    y = lerp(y, foot.y, gait) - 18 * gait * (1 - gait);
-  }
   const stand = o.stand || 0;
   const target = o.contact && (o.contact.side === d ? o.contact : o.contact[d]);
   const contact = target ? target.amount : 0;
   if (contact) {
-    x = lerp(x, target.x, contact);
+    // Reach around the cheek before sliding up the post.
+    x = lerp(x, target.x, stand ? 1 - (1 - contact) ** 3 : contact);
     y = lerp(y, target.y, contact);
   }
   x = lerp(-13 + d * 8, d * 11, w) + (x - d * 11) * seated;
   y = lerp(20 - d, 35, w) + (y - 35) * seated;
-  const bend = seated * Math.max(gait, lift, tuck, stretch, reach, Math.abs(knead), contact, stand);
+  const bend = seated * Math.max(lift, tuck, stretch, reach, Math.abs(knead), contact, stand);
   if (bend) {
     const unfold = catEase(bend, 0.82);
-    let shoulder = lerp(d * 12 + (o.shift || 0) + dir * (8 * stretch + 12 * gait + 5 * reach)
-      + d * 5 * contact, dir * 23 + d * 7, stand);
-    let shoulderY = lerp(lerp(22 + stretch * 3 - 5 * contact, 17 + d * Math.sin(phase), gait), -4, stand);
-    if (foot) {
-      // Let the shoulder follow a planted foot on a slope before shortening the step.
-      shoulder += gait * Math.max(-3, Math.min(3, 0.22 * (x - shoulder)));
-      shoulderY += gait * Math.max(0, Math.min(6, y - shoulderY - 18));
-    }
+    let shoulder = lerp(d * 12 + (o.shift || 0) + dir * (8 * stretch + 5 * reach)
+      + d * 5 * contact, dir * 29 + d * 4, stand);
+    let shoulderY = lerp(22 + stretch * 3 - 5 * contact + 1.3 * knead, -30, stand);
     if (contact && target.planted) {
       // Roll the shoulder forward with the chest. Keep a little bend
       // even at full contact, before applying the universal hard limit.
@@ -967,14 +991,26 @@ function catLeg(C, paint, o, d, lw, detail, w) {
     const dx = x - shoulder, dy = y - shoulderY, length = Math.hypot(dx, dy);
     const k = length > 22 ? 22 / length : 1;
     x = shoulder + dx * k; y = shoulderY + dy * k;
+    if (stand) {
+      // The scapula slides up the rib cage. Carry fur right to the
+      // moving socket, even under the smallest hat-fitted skull.
+      ctx.save();
+      ctx.lineCap = "round"; ctx.beginPath();
+      ctx.moveTo(shoulder, shoulderY);
+      ctx.lineTo(lerp(d * 12, dir * 20, stand), lerp(22, -21, stand));
+      ctx.strokeStyle = C.dark; ctx.lineWidth = 18 * stand; ctx.stroke();
+      ctx.strokeStyle = C.fur; ctx.lineWidth = 14 * stand; ctx.stroke();
+      ctx.restore();
+    }
     if (length) catForeleg(C, lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold),
       Math.atan2(dy, dx), length * k, unfold, d, lw);
   }
   ctx.save(); ctx.translate(x, y);
-  ctx.rotate(seated * (-pitch + dir * (0.16 * (foot ? foot.lift : 0) * gait - 0.12 * stretch) + d * lift * 0.23));
-  const size = foot ? lerp(1, 0.91 * foot.scale, gait) : 1 - 0.12 * stand;
+  const curl = target?.curl || 0;
+  ctx.rotate(seated * (-pitch - dir * 0.12 * stretch + d * lift * 0.23 + stand * dir * (0.25 + 0.34 * curl)));
+  const size = 1 - 0.12 * stand;
   const mitten = Math.max(stand, contact, reach, lift, stretch);
-  ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.12 * knead + 0.35 * mitten));
+  ctx.scale(size * (1 + 0.07 * knead), size * (1 - 0.08 * knead + 0.35 * mitten));
   ctx.translate(0, -35);
   catPaw(C, paint, 0, 35, lw, detail);
   ctx.restore();
@@ -986,6 +1022,8 @@ function catPaws(C, paint, w, lw, detail, o) {
   // The far shoulder passes behind the near mitten at the scratching post.
   const near = o && o.stand ? -(o.direction || 1) : 1;
   for (let d = -1; d <= 1; d += 2) {
+    if (o?.groom && d < 0) continue;
+    if (d > 0 && o?.postEdge) o.postEdge();
     if (o && w > 0.6) catLeg(C, paint, o, d * near, lw, detail, w);
     else catPaw(C, paint, lerp(-13 + d * 8, d * 11, w), lerp(20 - d, 35, w), lw, detail);
   }
@@ -1146,7 +1184,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
       }
       const look = o.neckJoint ? o.neckJoint.eyes : o.look || 0;
       ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5 + (o.gazeY || 0));
-      ctx.scale(1, open);
+      ctx.scale(1 - 0.24 * Math.max(0, d * (o.yaw || 0)), open);
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; ctx.stroke();
       if (C.eye) {
@@ -1253,9 +1291,9 @@ function catNeck(joint, o) {
   joint.nod = lerp(joint.nod || 0, o.nod || 0, follow);
 }
 
-function catSpine(shift, lift, stretch, dir) {
+function catSpine(shift, lift, stretch, dir, walk) {
   ctx.translate(shift, -lift);
-  ctx.transform(1, -0.025 * shift, -dir * 0.19 * stretch, 1 + stretch * 0.13, 0, 0);
+  ctx.transform(1, -0.025 * shift * (1 - (walk || 0)), -dir * 0.19 * stretch, 1 + stretch * 0.13, 0, 0);
 }
 
 function catFit(shape, hat, w) {
@@ -1327,6 +1365,7 @@ function drawCat(cx, cy, s, key, o) {
     catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o);
   }
 
+  if (o.groom) ctx.save();
   // At integer pixel ratios all cells share the same pixel alignment.
   // Only cache the resting floor pose. Outfits stay on their own layers.
   if (o.nap && !w && !detail && !flick && o.scale === 1 && !o.tilt && !sad && Number.isInteger(cv.width / W)) {
@@ -1342,17 +1381,23 @@ function drawCat(cx, cy, s, key, o) {
     const neck = joint || o;
     if (joint || o.nod || o.stretch || o.shift || o.stride || o.stand) {
       const stretch = o.stretch || 0;
-      ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 12 * (o.stride || 0) + (o.stand || 0)) * (o.direction || 1),
-        (neck.nod || 0) + 16 * stretch + 6 * (o.stride || 0) - 32 * (o.stand || 0));
+      ctx.translate(2.7 * (neck.look || 0) + 0.5 * (o.shift || 0) + (13 * stretch + 13 * (o.stride || 0) * (o.side || 0) + (o.stand || 0)) * (o.direction || 1),
+        (neck.nod || 0) + 16 * stretch + 3 * (o.stride || 0) - 35 * (o.stand || 0));
     }
     if (o.muzzle) ctx.translate(o.muzzle.x, o.muzzle.y);
     catHeadPose(ctx, shape, w, neck.tilt);
-    if (o.neck) drawNeck(o.neck, 0, 0, 27, false);
+    if (o.stand) ctx.scale(1 - 0.09 * o.stand, 1);
+    if (o.neck) drawNeck(o.neck, 0, 0, 27 - 3.5 * (o.stride || 0), false);
     paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick);
     if (o.expression) o.expression(o);
   }
-  if (o.neck) drawNeck(o.neck, 0, 0, 27, true);
+  if (o.neck) drawNeck(o.neck, 0, 0, 27 - 3.5 * (o.stride || 0), true, o.stride, o.direction);
+  if (o.trailHat && o.hat === "santa") ctx.scale(-1, 1);
   if (o.hat) drawHat(o.hat, 0, 0, 27);
+  if (o.groom) {
+    ctx.restore();
+    catLeg(C, paint, o, -1, lw, detail, w);
+  }
   ctx.restore();
 }
 
@@ -1373,7 +1418,7 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     ctx.globalAlpha = napAlpha;
     catNap(C, hip, breathe, lw, tip);
   }
-  if (move) { ctx.save(); catSpine(shift, lift, stretch, dir); }
+  if (move) { ctx.save(); catSpine(shift, lift, stretch, dir, o.stride); }
   if (still) {
     ctx.globalAlpha = alpha * Math.min(1, 2 * still);
     catTail(C, hip, paint, 1, wag, breathe, lw, detail);
@@ -1383,10 +1428,15 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     catPlume(C, paint, lw, o, w, detail, false);
   }
   ctx.globalAlpha = flat ? coatAlpha : alpha;
-  if (o.stride || o.pushOff || o.rearLanding) {
+  const walk = o.stride && o.paws;
+  const farBehind = o.side > 0.5 && o.stride > 0.5;
+  if (walk || o.pushOff || o.rearLanding) {
     if (move) ctx.restore();
-    catHindLegs(C, paint, o, lw, detail);
-    if (move) { ctx.save(); catSpine(shift, lift, stretch, dir); }
+    if (walk) {
+      catWalkLeg(C, paint, o, -dir, true, lw, detail);
+      if (farBehind) catWalkLeg(C, paint, o, -dir, false, lw, detail);
+    } else catHindLegs(C, paint, o, lw, detail);
+    if (move) { ctx.save(); catSpine(shift, lift, stretch, dir, o.stride); }
   }
   catTorso(C, shape, hip, paint, w, breathe, lw, detail, o);
   if (!flat && unfold < 1) {
@@ -1396,11 +1446,15 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
   if (move) ctx.restore();
   ctx.globalAlpha = alpha;
   const legs = o.stride || o.stand || o.contact || o.pawLift || o.kneadL || o.kneadR || o.tuck || stretch || o.reach;
-  catPaws(C, paint, w, lw, detail, legs ? o : null);
+  if (walk) {
+    catWalkLeg(C, paint, o, dir, true, lw, detail);
+    if (!farBehind) catWalkLeg(C, paint, o, -dir, false, lw, detail);
+    catWalkLeg(C, paint, o, dir, false, lw, detail);
+  } else catPaws(C, paint, w, lw, detail, legs ? o : null);
   // Keep the white tip in front of both socks until it clears the feet.
   if (o.wrap > 0.65 || (unfold && !o.perch && w < 0.63)) {
     ctx.save(); ctx.globalAlpha = coatAlpha;
-    if (move) catSpine(shift, lift, stretch, dir);
+    if (move) catSpine(shift, lift, stretch, dir, o.stride);
     catPlume(C, paint, lw, o, w, detail, true);
     ctx.restore();
   }
@@ -1430,6 +1484,9 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
     rx = 18 + (x - 18) * c + (h - 18) * s;
     rh = 18 + (h - 18) * c - (x - 18) * s;
   }
+  const yaw = o.yaw || 0;
+  if (yaw > 0) { rx -= 4 * yaw; rh -= 3 * yaw; }
+  if (yaw < 0) { lx += 4 * yaw; lh += 3 * yaw; }
   if (C.sprout) {
     ctx.lineWidth = lw * 0.85; ctx.strokeStyle = C.dark;
     ctx.beginPath(); ctx.moveTo(0, -23); ctx.quadraticCurveTo(2, -28, -1, -34); ctx.stroke();
@@ -1441,12 +1498,16 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.fillStyle = paint.fur; ctx.fill();
   ctx.save(); ctx.clip();
+  if (yaw) { ctx.save(); ctx.translate(5 * yaw + 4 * (o.stand || 0), 0); }
   catMarkings(ctx, C, r, detail ? paint.muzzle : C.light);
+  if (yaw) ctx.restore();
   catEars(ctx, C, lx, lh, r, sad, detail, rx, rh);
   ctx.restore();
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  if (yaw) { ctx.save(); ctx.translate(7.5 * yaw + 4.5 * (o.stand || 0), 0); ctx.scale(1 - 0.15 * Math.abs(yaw), 1); }
   catFace(ctx, C, paint, r, w, o, sad, lw, detail);
+  if (yaw) ctx.restore();
 }
 
 // One transparent bitmap per coat, at device resolution. Match half-pixel
