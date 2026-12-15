@@ -1829,5 +1829,6 @@ function drawToast() {
     for (const d of [-1, 1]) line([[cx - 4, cy - d * 4], [cx + 4, cy + d * 4]], "#FFFFFF", 2);
   }
   ctx.restore();
-  buttons.push({ x, y, w, h, onTap: dismissToast });
+  // Only a lasting warning takes taps. A short note fades by itself and never covers the buttons under it.
+  if (sticky) buttons.push({ x, y, w, h, onTap: dismissToast });
 }
