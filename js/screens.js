@@ -44,8 +44,8 @@ const tabTop = () => H - safeArea().b - TAB_H;          // where the tab bar sta
 const hasTabs = () => ["home", "levels", "room", "album"].includes(screen) || (screen === "mycat" && S.setup);
 // Switch tab: a quick 150ms fade (none with calm motion).
 function goTab(where) {
-  if (where === "levels") showLevel(nextUnsolved());
-  if (where === "album") { albumTab = "chapters"; albumPage = 0; }
+  if (where === "levels" && page < 0) showLevel(nextUnsolved());
+  if (where !== "mycat") catFromShop = false;
   go(where);
   fade = S.calm ? 0 : 0.6;
 }
@@ -87,11 +87,47 @@ function drawTabBar() {
 }
 
 /* ---------- top bar: coins (opens the Shop), stars, and a quiet gear (Settings) ---------- */
-let shopFrom = "home";
-function openShop(from) { shopFrom = from; go("shop"); }
+let shopFrom = "home", catFromShop = false, shopDecorating = false, backupFrom = "home";
+function openShop(from = screen) {
+  if (!catFromShop) {
+    shopFrom = from;
+    shopDecorating = from === "room" && decorating;
+    shopTry = {};
+  }
+  catFromShop = false;
+  shopVel = 0; shopBox = null;
+  go("shop");
+}
+function leaveShop() {
+  go(shopFrom);
+  if (screen === "mycat") myCatFresh = false;
+  if (screen === "room") decorating = shopDecorating;
+}
+function visitMyCat() {
+  catFromShop = true;
+  go("mycat");
+}
+function readyChest(cx, y) {
+  for (let n = 0; n < chapCount(); n++) if (chestReady(n)) {
+    drawChest(cx, y + 26, 30, false);
+    label(t("open_chest"), cx, y + 37, 14, "#843B10", 800);
+    buttons.push({ x: cx - 34, y, w: 68, h: 46, onTap: () => openChest(n) });
+    break;
+  }
+}
+let homeFavorite = null, lastWin = null;
+function noticeFavorite(win) {
+  if (win === lastWin) return;
+  lastWin = win;
+  homeFavorite = S.favorites.length && shopList("favorites").find(q => !shopOwned(q) && shopPrice(q) <= S.coins);
+}
 function topBar() {
   coinPill(16, topY + 2);
-  buttons.push({ x: 16, y: topY, w: 86, h: 40, onTap: () => openShop(screen) });
+  buttons.push({ x: 16, y: topY - 2, w: 86, h: 44, onTap: () => openShop(screen) });
+  const middle = (W - 44) / 2;
+  if (screen === "home") {
+    pillButton(middle - 32, topY + 2, 64, 34, t("shop"), () => openShop(), false, { text: 0.46 });
+  } else readyChest(middle, topY - 2);
   starPill(W - 16 - 44 - 86, topY + 2);
   const gx = W - 16 - 22, gy = topY + 19;                     // the gear
   ctx.strokeStyle = SOFT; ctx.fillStyle = SOFT; ctx.lineWidth = 3.2; ctx.lineCap = "round";
@@ -218,7 +254,7 @@ function drawHome() {
   if (!S.calm) for (const f of h.fx) { ctx.globalAlpha = clamp01(f.life / f.max); ctx.fillStyle = "#FF5C8A"; drawHeart(f.x, f.y, 16); ctx.globalAlpha = 1; }
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
   buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, onTap: gift ? openGift : purrHome });
-  if (gift) buttons.push({ x: gpx - gs * 0.8, y: gpy - gs * 1.25, w: gs * 1.6, h: gs * 1.45, onTap: openGift });
+  if (gift) buttons.push({ ...tapBox(gpx - gs * 0.8, gpy - gs * 1.25, gs * 1.6, gs * 1.45), onTap: openGift });
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
   if (ready) {
@@ -244,13 +280,24 @@ function drawHome() {
   fitLabel(t("gift_week"), wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
   buttons.push({ x: wx - 36, y: py - ps * 0.5, w: 72, h: ps + 30, onTap: () => { overlay = { kind: "calendar", t: 1, delay: 0, at: time }; } });
 
+  readyChest(W - 58, stageTop + 8);
+  const fav = homeFavorite;
+  if (fav && S.favorites.includes(fav.id) && !shopOwned(fav) && shopPrice(fav) <= S.coins) {
+    const fw = Math.min(212, W - 126), fy = stageTop + 9;
+    rr(25, fy, fw, 32, 16); fs("#FFFDF9");
+    ctx.fillStyle = "#DB426D"; drawHeart(42, fy + 17, 20);
+    fitLabel(t("shop_fave", fav.name, shopPrice(fav)), 35 + fw / 2, fy + 16, 14, fw - 38, INK);
+    buttons.push({ x: 25, y: fy - 6, w: fw, h: 44, onTap: () => {
+      openShop(); shopFilter("favorites"); shopSelect(fav); S.shop.scroll.favorites = 0;
+    } });
+  }
   // the chapter she is in, with a thin bar: tapping it opens the Levels tab
   const ch = pageOf(next), from = ch * CHAPTER_SIZE, done = LEVELS.slice(from, from + CHAPTER_SIZE).filter((_, i) => S.stars[from + i]).length;
   fitLabel(t("chapter_line", ch + 1, chapterName(ch), done, Math.min(CHAPTER_SIZE, LEVELS.length - from)), W / 2, lineY + 10, 15, W - 40, INK, 800);
   const bw = Math.min(200, W - 80);
   rr(W / 2 - bw / 2, lineY + 24, bw, 6, 3); ctx.fillStyle = "rgba(20, 28, 90, 0.12)"; ctx.fill();
   rr(W / 2 - bw / 2, lineY + 24, Math.max(6, bw * done / CHAPTER_SIZE), 6, 3); ctx.fillStyle = "#5C9E6E"; ctx.fill();
-  buttons.push({ x: W / 2 - bw / 2 - 20, y: lineY - 6, w: bw + 40, h: 44, onTap: () => goTab("levels") });
+  buttons.push({ x: W / 2 - bw / 2 - 20, y: lineY - 6, w: bw + 40, h: 44, onTap: () => { showLevel(next); goTab("levels"); } });
   // the one big button
   const play = S.spot ? t("continue_level", S.spot.level + 1) : t("play", next + 1);
   pillButton(W / 2 - 130, playY, 260, playH, play, S.spot ? resumeSpot : () => startLevel(next), true, { text: 0.36 });
@@ -324,11 +371,11 @@ function drawLevels(next, y0, y1) {
   buttons.push({ x: bx, y: y0 + 2, w: bw, h: 44, onTap: openChapters });
 
   // 25 level buttons
-  const colsN = 5, gap = 10, room = y1 - (y0 + 54);
-  // never smaller than a fingertip, even on a very short screen
-  const bs = Math.max(24, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (room - gap * 4) / 5)));
+  const room = y1 - (y0 + 54), landscape = room < 256 && W >= 500;
+  const colsN = landscape ? 9 : 5, rowsN = Math.ceil(CHAPTER_SIZE / colsN), gap = landscape ? 6 : 10;
+  const bs = Math.max(24, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (room - gap * (rowsN - 1)) / rowsN)));
   const gw = colsN * bs + (colsN - 1) * gap, x0 = (W - gw) / 2;
-  const top = y0 + 54 + Math.max(0, Math.floor((room - gw) / 2));
+  const top = y0 + 54 + Math.max(0, Math.floor((room - rowsN * bs - (rowsN - 1) * gap) / 2));
   for (let i = 0; i < CHAPTER_SIZE; i++) {
     const n = page * CHAPTER_SIZE + i;
     if (n >= LEVELS.length) break;
@@ -342,7 +389,7 @@ function drawLevels(next, y0, y1) {
       nextCatMotion = beat < 2.6 ? time : time + 4.5 - beat;
     }
     levelBed(bx, by + down + bob, bs, n, S.stars[n] || 0, n === next, !!down);
-    buttons.push({ x: bx, y: by, w: bs, h: bs + 4, onTap: () => startLevel(n) });
+    buttons.push({ ...tapBox(bx, by, bs, bs + 4), onTap: () => startLevel(n) });
   }
 }
 
@@ -364,7 +411,7 @@ function rememberLook() {
     neck: tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck,
   };
 }
-const OUTFITS = HATS.map(h => ({ slot: "hat", id: h.id, price: h.price })).concat(NECKS.map(q => ({ slot: "neck", id: q.id, price: q.price })));
+const OUTFITS = HATS.map(h => ({ slot: "hat", ...h })).concat(NECKS.map(q => ({ slot: "neck", ...q })));
 const rowScroll = { cats: 0, outfits: 0, decor: 0, pick: 0 };   // how far each row has slid to the left, in pixels (decor and pick: My room)
 const myRows = {};                               // where each row is on screen, for dragging it (main.js)
 let rowDrag = null, myCatFresh = true;           // myCatFresh: the page was just opened (main.js sets it)
@@ -420,7 +467,7 @@ function drawRow(key, n, focus, y, cw, ch, cell) {
     if (cx + cw < x0 || cx > x0 + w) continue;
     const tap = cell(i, cx + cw / 2, y);
     const l = Math.max(x0, cx), r = Math.min(x0 + w, cx + cw);
-    if (r - l > 6) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: tap });
+    if (r - l >= 44) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: tap });
   }
   ctx.restore();
   rowArrows(key, x0, y, w, ch, Math.max(cw, w - cw));
@@ -436,7 +483,7 @@ function rowArrows(key, x0, y, w, ch, page) {
     ctx.fillStyle = "#FFFFFF"; oval(ax, ay, 14, 14); ctx.fill();
     ctx.strokeStyle = SOFT; ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath(); ctx.moveTo(ax - d * 2.5, ay - 5.5); ctx.lineTo(ax + d * 3, ay); ctx.lineTo(ax - d * 2.5, ay + 5.5); ctx.stroke();
-    buttons.push({ x: d < 0 ? x0 : x0 + w - 30, y, w: 30, h: ch + 4,
+    buttons.push({ x: d < 0 ? x0 - 8 : x0 + w - 36, y, w: 44, h: ch + 4,
       onTap: () => { rowScroll[key] = Math.max(0, Math.min(max, rowScroll[key] + d * page)); } });
   }
 }
@@ -456,7 +503,14 @@ function cellPrice(cx, ly, num, star) {
 
 function drawMyCat() {
   const s = safeArea(), setup = !S.setup;
-  if (!setup) { coinPill(16, topY + 11); buttons.push({ x: 16, y: topY + 9, w: 86, h: 40, onTap: () => openShop("mycat") }); }
+  if (catFromShop) {
+    roundButton(16, topY + 6, 44, "back", () => openShop("mycat"));
+    coinPill(W - 102, topY + 11);
+    buttons.push({ x: W - 102, y: topY + 6, w: 86, h: 44, onTap: () => openShop("mycat") });
+  } else if (!setup) {
+    coinPill(16, topY + 11);
+    buttons.push({ x: 16, y: topY + 6, w: 86, h: 44, onTap: () => openShop("mycat") });
+  }
   label(setup ? t("pick_cat") : t("mycat"), W / 2, topY + 28, 26, INK, 900);
 
   // Everything sits between the title and the tab bar (or the Start button). The big cat takes
@@ -495,9 +549,9 @@ function drawMyCat() {
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
-  nameBox = { x: W / 2 - 105, y, w: 210, h: 42 };
+  nameBox = { x: W / 2 - 105, y, w: 210, h: 44 };
   y += 50;
-  if (bioH) { fitLabel(t("b_" + S.hero), W / 2, y + 6, 13, W - 40, SOFT, 700); y += bioH; }
+  if (bioH) { fitLabel(t("b_" + S.hero), W / 2, y + 6, 14, W - 40, SOFT, 700); y += bioH; }
   y += more;
 
   // the cats: her own shows the name she gave it, the others their own names
@@ -520,9 +574,10 @@ function drawMyCat() {
   // the outfits: hats first, then neck things. One of each can be worn together.
   label(t("outfits"), 20, y + head / 2 - 1, 15, INK, 800, "left");
   y += head;
-  const wornAt = Math.max(0, OUTFITS.findIndex(q => q.id === (S.hat || S.neck)));
-  drawRow("outfits", OUTFITS.length, wornAt, y, cw, cellH, (i, cx, yy) => {
-    const q = OUTFITS[i], hat = q.slot === "hat", ly = yy + cellH - 9;
+  const outfits = OUTFITS.filter(q => !q.season || S[q.slot + "s"].includes(q.id));
+  const wornAt = Math.max(0, outfits.findIndex(q => q.id === (S.hat || S.neck)));
+  drawRow("outfits", outfits.length, wornAt, y, cw, cellH, (i, cx, yy) => {
+    const q = outfits[i], hat = q.slot === "hat", ly = yy + cellH - 9;
     const on = (hat ? S.hat : S.neck) === q.id, owned = (hat ? S.hats : S.necks).includes(q.id);
     const trying = !!tryOn && tryOn.slot === q.slot && tryOn.id === q.id;
     cellBox(cx, yy, cw, cellH, on, trying, false);
@@ -532,7 +587,7 @@ function drawMyCat() {
     return () => pickWear(q.slot, q.id);
   });
   y += cellH + 4;
-  if (tipH) fitLabel(tryOn ? t("buy_tip") : t("wear_tip"), W / 2, y + 12, 13, W - 32, SOFT, 700);
+  if (tipH) fitLabel(tryOn ? t("buy_tip") : t("wear_tip"), W / 2, y + 12, 14, W - 32, SOFT, 700);
   myCatFresh = false;
 
   // the first visit has a Start button; after that the tab bar takes you anywhere
@@ -548,6 +603,7 @@ function drawMyCat() {
 =================================================================== */
 let playerBox = null, codeBoxAt = null, restoreBoxAt = null, restoreArmed = 0, showCode = false;
 function openBackup() {
+  backupFrom = screen;
   go("backup");
   playerInput.value = S.player || "";
   codeBox.value = makeCode();
@@ -608,8 +664,9 @@ function useSave(got) {
   got.saved.at = Date.now(); got.saved.levels = Object.keys(got.stars).length;
   if (!save(got)) return;
   S = got;
+  homeFavorite = null; catFromShop = false; shopTry = {};
   nameInput.value = S.names[S.hero] || ""; nameInput.placeholder = CATS[S.hero].name;
-  page = -1; restoreArmed = 0; overlay = null;
+  page = -1; albumPage = 0; chapVisited = false; restoreArmed = 0; overlay = null;
   go("home");
   toast(refundMessage() || t("restored")); sfx.magic();
 }
@@ -652,18 +709,18 @@ function restoreFromCode() {
 
 function drawBackup() {
   const s = safeArea();
-  roundButton(16, topY + 6, 44, "back", () => go("home"));
+  roundButton(16, topY + 6, 44, "back", () => go(backupFrom));
   fitLabel(t("backup"), W / 2, topY + 28, 24, W - 2 * 76, INK, 900);
   const bw = Math.min(320, W - 40), x = (W - bw) / 2;
   let y = topY + 74;
   label(t("your_name"), W / 2, y, 14, INK, 800);
-  playerBox = { x, y: y + 12, w: bw, h: 42 };
+  playerBox = { x, y: y + 12, w: bw, h: 44 };
   y += 80;
   // the two big buttons: save, load
   pillButton(x, y, bw, 52, t("save_now"), saveToFile, true);
   y += 66;
   fitLabel(S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved"), W / 2, y, 14, bw, S.saved.at ? INK : "#B8234F", 800);
-  fitLabel(t("save_file_note"), W / 2, y + 20, 12, bw, SOFT, 700);
+  fitLabel(t("save_file_note"), W / 2, y + 20, 14, bw, SOFT, 700);
   y += 44;
   pillButton(x, y, bw, 46, t("load_file"), loadFromFile, false, { fill: "#FFFFFF" });
   y += 64;
@@ -692,48 +749,336 @@ function drawBackup() {
 const PU_ICON = { hint: ["bulb", "#F2A900"], snooze: ["clock", "#3B8BEF"], treat: ["fish", "#FF5C8A"] };
 function buyPowerup(id) {
   const name = t("pu_" + id), price = POWERUPS.find(q => q.id === id).price;
-  askBuy({ name, price, pic: ["pu", id] }, () => { S.pu[id]++; });
+  askBuy({ name, price, pic: ["pu", id] }, () => { S.pu[id] = (S.pu[id] || 0) + 1; });
 }
 
-function drawShop() {
-  roundButton(16, topY + 6, 44, "back", () => go(shopFrom || "home"));     // back to where it was opened (coins, or My room)
-  coinPill(W - 16 - 86, topY + 11);
-  label(t("shop"), W / 2, topY + 28, 26, INK, 900);
+// Shop entries refer to the original items. Prices and ownership are read again on each
+// purchase, so a gift or a piece bought in Decorate always counts towards a collection.
+const COLLECTIONS = [
+  { id: "first_nap", price: 180, ids: ["bow", "b_box", "y_yarn"] },
+  { id: "rainy_afternoon", price: 650, ids: ["cap", "b_rain", "c_round"] },
+  { id: "little_royalty", price: 1200, ids: ["crown", "bowtie", "d_gold"] },
+];
+const shopWear = q => q.kind === "hat" || q.kind === "neck";
+const shopDecor = q => q.kind === "room" || q.kind === "style";
+function shopOwned(q) {
+  if (shopWear(q)) return S[q.kind + "s"].includes(q.id);
+  if (q.kind === "style") return styleOwned(q.item);
+  if (q.kind === "room") return roomOwns(q.id);
+  if (q.kind === "set") return q.parts.every(shopOwned);
+  return false;
+}
+function shopUsing(q) {
+  if (shopWear(q)) return S[q.kind] === q.id;
+  if (q.kind === "room") return roomPut(q.item.spot) === q.id;
+  if (q.kind === "style") return styleNow(styleRoom(q.item)) === q.item;
+  return false;
+}
+const shopRetail = q => q.kind === "style" ? q.item.put.reduce((sum, id) => sum + roomItem(id).price, 0) : q.item.price;
+function shopPrice(q) {
+  if (q.kind === "style") return styleCost(q.item);
+  if (q.kind === "set") {
+    const credit = q.parts.reduce((sum, p) => sum + shopRetail(p) - shopPrice(p), 0);
+    return Math.max(0, q.item.price - credit);
+  }
+  return shopOwned(q) ? 0 : q.item.price;
+}
+function shopList(filter) {
+  if (filter === "favorites") {
+    const all = SHOP_FILTERS.slice(0, -1).flatMap(shopList);
+    const byId = new Map(all.map(q => [q.id, q]));
+    return S.favorites.map(id => byId.get(id)).filter(Boolean);
+  }
+  if (filter === "sets") {
+    const all = ["hat", "neck", "bedroom"].flatMap(shopList);
+    return COLLECTIONS.map(set => {
+      const parts = set.ids.map(id => all.find(q => q.id === id)).filter(Boolean);
+      const price = Math.min(set.price, parts.reduce((sum, p) => sum + shopRetail(p), 0));
+      return { kind: "set", id: set.id, name: t(set.id), item: { price }, parts };
+    }).filter(q => q.parts.length);
+  }
+  if (filter === "help") return POWERUPS.filter(p => puOpen(p.id)).map(item =>
+    ({ kind: "pu", id: item.id, name: t("pu_" + item.id), item }));
+  if (filter === "hat" || filter === "neck") {
+    return (filter === "hat" ? HATS : NECKS).filter(it => !it.season || S[filter + "s"].includes(it.id))
+      .map(item => ({ kind: filter, id: item.id, name: t(filter + "_" + item.id), item }));
+  }
+  const i = ROOMS.findIndex(r => r.id === filter), R = ROOMS[i];
+  if (!R || !roomOpen(i)) return [];
+  // Build the room order once. Keep ownership and prices live.
+  if (!R.catalog) {
+    const things = ROOM_ITEMS.filter(it => R.spots.includes(it.spot) && !R.pieces.includes(it.spot))
+      .sort((a, b) => R.decor.indexOf(a.spot) - R.decor.indexOf(b.spot))
+      .map(item => ({ kind: "room", id: item.id, name: t("ri_" + item.id), item }));
+    const styles = R.styles.map(item => ({ kind: "style", id: item.id, name: t("st_" + item.id), item }));
+    R.catalog = things.slice(0, 6).concat(styles, things.slice(6));
+  }
+  return R.catalog.filter(q => !q.item.secret || roomOwns(q.id));
+}
 
-  let y = topY + 72;
-  label(t("powerups"), W / 2, y, 16, INK, 800);
-  y += 20;
-  const rw = Math.max(200, Math.min(360, W - 32)), rx = (W - rw) / 2;
-  const list = POWERUPS.filter(p => puOpen(p.id));
-  // the rows fit a short screen: each row gets a little shorter (a very short one drops the description)
-  const step = Math.max(64, Math.min(86, (H - safeArea().b - y - 64) / list.length)), rh = step - 10;
-  list.forEach(p => {
-    const mid = y + rh / 2;
-    rr(rx, y + 4, rw, rh, 20); ctx.fillStyle = "#8FB4E3"; ctx.fill();
-    rr(rx, y, rw, rh, 20); ctx.fillStyle = "#FFFFFF"; ctx.fill();
-    ctx.fillStyle = "#EEF3FF"; oval(rx + 38, mid, 24, 24); ctx.fill();
-    drawIcon(PU_ICON[p.id][0], rx + 38, mid, 1.1, PU_ICON[p.id][1]);
-    const bw = 78, textW = rw - 74 - bw - 20;
-    const lines = rh >= 66 ? wrapLines(t("pu_" + p.id + "_d"), textW, 12, 700) : [];
-    const titleY = mid - 9 - lines.length * 7;
-    label(t("pu_" + p.id), rx + 74, titleY, 17, INK, 800, "left");
-    lines.forEach((line, i) => label(line, rx + 74, titleY + 17 + i * 14, 12, SOFT, 700, "left"));
-    label(t("have", S.pu[p.id]), rx + 74, titleY + 18 + lines.length * 14, 12, SOFT, 700, "left");
-    pillButton(rx + rw - bw - 12, mid - 20, bw, 36, "    " + p.price, () => buyPowerup(p.id), true, { text: 0.44 });
-    drawCoin(rx + rw - bw + 8, mid - 2 + (pressedIn(rx + rw - bw - 12, mid - 20, bw, 36) ? 4 : 0), 9);
-    y += step;
+// Try-ons live only in the dressing room. Tapping the action applies just the selected piece.
+let shopTry = {}, shopVel = 0, shopDrag = null, shopBox = null, lastFilter = "hat";
+function shopSelect(q) {
+  S.shop.picks[S.shop.filter] = q.id;
+  if (shopWear(q)) shopTry[q.kind] = q.id;
+}
+function shopFilter(filter) {
+  if (S.shop.filter !== "favorites") lastFilter = S.shop.filter;
+  if (["hat", "neck", "sets"].includes(filter)) S.shop.outfits = filter;
+  if (ROOMS.some(r => r.id === filter)) S.shop.room = filter;
+  S.shop.filter = filter;
+  shopVel = 0;
+}
+function shopFavorite(q) {
+  if (S.favorites.includes(q.id)) S.favorites = S.favorites.filter(id => id !== q.id);
+  else S.favorites.push(q.id);
+  save();
+}
+function takeCollection(q) {
+  for (const p of q.parts) {
+    if (shopOwned(p)) continue;
+    if (shopWear(p)) S[p.kind + "s"].push(p.id);
+    else for (const id of p.kind === "style" ? p.item.put : [p.id]) if (!roomOwns(id)) S.room.own.push(id);
+  }
+}
+function shopAction(id) {
+  if (overlay || screen !== "shop") return;
+  const q = shopList(S.shop.filter).find(it => it.id === id);
+  if (!q || shopUsing(q)) return;
+  if (q.kind === "set") {
+    if (!shopOwned(q)) askBuy({ name: q.name, price: shopPrice(q), pic: ["set", id] }, () => takeCollection(q));
+  } else if (q.kind === "pu") buyPowerup(id);
+  else if (shopWear(q)) {
+    tryOn = { slot: q.kind, id };
+    pickWear(q.kind, id);
+  } else if (q.kind === "room") {
+    roomTry = { spot: q.item.spot, id };
+    pickThing(q.item.spot, id);
+  } else {
+    roomTry = { style: id };
+    pickStyle(q.item);
+  }
+}
+function shopScroll(y) {
+  const pos = Math.max(0, Math.min(shopBox.max, y));
+  if (pos !== y) shopVel = 0;
+  S.shop.scroll[S.shop.filter] = pos;
+}
+function shopUpdate(dt) {
+  if (shopDrag || !shopVel || !shopBox || overlay) return;
+  shopScroll((S.shop.scroll[S.shop.filter] || 0) + shopVel * dt);
+  shopVel *= Math.exp(-dt * 4);
+  if (Math.abs(shopVel) < 8) shopVel = 0;
+}
+
+function shopPowerIcon(id, x, y, k) {
+  const p = POWERUPS.find(p => p.id === id), icon = PU_ICON[id] || p?.icon;
+  if (Array.isArray(icon)) drawIcon(icon[0], x, y, k, icon[1]);
+  else if (icon && ["bulb", "clock", "fish"].includes(icon)) drawIcon(icon, x, y, k, SOFT);
+  else { ctx.fillStyle = "#EC6088"; paw(x, y, 18 * k); }
+}
+// Draw accessories at their own scale, so even a tiny flower fills its tile.
+function shopArt(q, x, y, size) {
+  const id = q.id;
+  if (q.kind === "room") drawThingPreview(q.item.spot, id, x, y, size);
+  else if (q.kind === "style") drawStyleSwatch(q.item, x, y, size);
+  else if (q.kind === "pu") shopPowerIcon(id, x, y, size / 28);
+  else if (q.kind === "set") {
+    drawPresent(x, y + size * 0.42, size * 0.72, id === "little_royalty");
+    shopArt(q.parts[0], x + size * 0.25, y + size * 0.15, size * 0.43);
+  } else if (id === "sweater") {
+    drawCat(x, y, size, S.hero, { wake: 1, still: true, noShadow: true, neck: id });
+  } else if (q.kind === "hat") {
+    const pin = id === "bow" || id === "flower", k = size * (pin ? 0.89 : id === "crown" ? 0.7 : 0.51);
+    drawHat(id, x + k * (id === "bow" ? 0.69 : id === "flower" ? -0.69 : id === "cap" ? -0.17 : 0), y + k * (pin ? 0.87 : 1.12), k);
+  } else {
+    const k = size * (id === "bowtie" ? 0.96 : 0.55);
+    for (const front of [false, true]) drawNeck(id, x, y - k, k, front);
+  }
+}
+function shopStatus(q) {
+  if (shopUsing(q)) return t(shopWear(q) ? "wearing" : "placed");
+  if (shopOwned(q)) return t("owned");
+  if (shopPrice(q) > S.coins) return t("shop_need", shopPrice(q) - S.coins);
+  return "";
+}
+function shopButtonText(q) {
+  if (shopUsing(q) || (q.kind === "set" && shopOwned(q))) return shopStatus(q);
+  if (shopOwned(q)) return t(shopWear(q) ? "shop_wear" : "shop_place");
+  const price = shopPrice(q);
+  if (!price) return t("shop_free");
+  if (price > S.coins) return shopStatus(q);
+  return (shopWear(q) ? t("buy_wear") : shopDecor(q) ? t("buy_place") : t("shop_buy", q.name)) + " · " + price;
+}
+function shopCard(q, x, y, w, h, selected) {
+  const cx = x + w / 2;
+  rr(x, y + 3, w, h, 17); fs(selected ? "#DE8D42" : "#A5BADF");
+  rr(x, y, w, h, 17); fs(selected ? "#FFF1C6" : "#FFFDF9", selected ? "#E97F20" : null, 2.5);
+  const price = shopPrice(q), short = price > S.coins;
+  shopArt(q, cx, y + (short ? 21 : 29), short ? 32 : 43);
+  if (S.favorites.includes(q.id)) { ctx.fillStyle = "#D64069"; drawHeart(x + w - 14, y + 15, 19); }
+  const lines = twoLines(q.name, w - 10);
+  lines.forEach((line, i) => fitLabel(line, cx, y + (short ? 51 : 66) + (i - (lines.length - 1) / 2) * 15, 14, w - 8, INK, 800));
+  if (shopOwned(q) || !price) fitLabel(shopOwned(q) ? shopStatus(q) : t("get"), cx, y + 92, 14, w - 8, "#297454", 800);
+  else {
+    const py = y + (short ? 75 : 92);
+    drawCoin(cx - (price >= 1000 ? 21 : 16), py - 1, 8);
+    label(String(price), cx + 10, py, 15, short ? SOFT : "#904415", 800);
+    if (short) fitLabel(t("shop_short", price - S.coins), cx, y + 93, 14, w - 8, SOFT);
+  }
+}
+// Her room, cropped around the chosen spot. Draw directly in room units, without moving her pet.
+function shopRoomPreview(q, x, y, w, h) {
+  const style = q.kind === "style", R = style ? styleRoom(q.item) : ROOMS[roomOfSpot(q.item.spot)];
+  const [bx, by, bw, bh] = style ? [0, 0, RW, RH] : spotRect(q.item.spot);
+  const k = style ? Math.min(w / RW, h / RH) : Math.min(w / (bw + 38), h / (bh + 38));
+  const offset = (span, full, mid) => full * k < span ? (span - full * k) / 2 : Math.min(0, Math.max(span - full * k, span / 2 - mid * k));
+  ctx.save(); rr(x, y, w, h, 18); ctx.clip();
+  ctx.translate(x + offset(w, RW, bx + bw / 2), y + offset(h, RH, by + bh / 2)); ctx.scale(k, k);
+  clipRoom();
+  roomTry = style ? { style: q.id } : { spot: q.item.spot, id: q.id };
+  try {
+    R.base({});
+    const order = R.spots.filter(sp => SPOT_AT[sp].layer && roomShow(sp))
+      .sort((a, b) => SPOT_AT[a].layer - SPOT_AT[b].layer || (SPOT_AT[a].depth || 0) - (SPOT_AT[b].depth || 0));
+    for (const sp of order) {
+      const at = SPOT_AT[sp];
+      ctx.save(); ctx.translate(at.x, at.y); THINGS[roomShow(sp)](); ctx.restore();
+    }
+  } finally { roomTry = null; ctx.restore(); }
+}
+function shopPreview(q, x, y, w, h) {
+  const artW = Math.floor(w * 0.47), cx = x + artW / 2, tx = x + artW + (w - artW) / 2;
+  const textW = w - artW - 16, mid = y + h / 2, small = h < 135;
+  rr(x, y, w, h, 22); fs("#FFF8EA");
+  if (!q) return;
+  const set = q.kind === "set", help = q.kind === "pu";
+  if (shopDecor(q)) shopRoomPreview(q, x + 4, y + 4, artW - 4, h - 8);
+  else if (help) {
+    oval(cx, mid, h * 0.33, h * 0.33); fs("#E6EEFF");
+    shopArt(q, cx, mid, h * 0.44);
+  } else {
+    stageBackdrop(x + 3, y + 3, artW - 3, h - 6);
+    const wear = set ? Object.fromEntries(q.parts.filter(shopWear).map(p => [p.kind, p.id])) :
+      { hat: S.hat, neck: S.neck, ...shopTry, [q.kind]: q.id };
+    const ps = Math.min(artW * 0.78, h * (set ? 0.61 : 0.72)), base = y + h - (set ? h * 0.18 : ps * 0.14);
+    cushion(cx, base - ps * 0.23, ps * 0.91, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
+    drawCat(cx, base - ps * 0.49, ps, S.hero, { ...wear, wake: 1, still: true, noShadow: true, wag: 0 });
+    if (set) q.parts.filter(shopDecor).forEach((p, i) => shopArt(p, cx + (i ? 1 : -1) * artW * 0.26, y + h * 0.81, h * 0.3));
+  }
+  const fx = x + w - 24, fy = y + 23, liked = S.favorites.includes(q.id);
+  ctx.fillStyle = liked ? "#E74771" : "#FFFDF9"; drawHeart(fx, fy + 1, 29);
+  ctx.lineWidth = 2.2; ctx.strokeStyle = "#C83C65"; ctx.stroke();
+  buttons.push({ x: fx - 22, y: fy - 22, w: 44, h: 44, onTap: () => shopFavorite(q) });
+  fitLabel(q.name, tx - 18, fy, 18, textW - 36, INK, 900);
+  const priceLine = shopStatus(q) || t("shop_cost", shopPrice(q));
+  if (shopWear(q)) {
+    if (!small) {
+      fitLabel(catName(S.hero), tx, mid - 10, 18, textW, INK, 800);
+      fitLabel(priceLine, tx, mid + 12, 14, textW, SOFT);
+    }
+    pillButton(tx - 55, y + h - 48, 110, 36, small ? catName(S.hero) : t("mycat"), visitMyCat, false, { text: 0.42 });
+  } else {
+    const lines = set ? q.parts.map(p => p.name) :
+      help ? wrapLines(WORDS.en["pu_" + q.id + "_d"] || "", textW, 15, 700) :
+      [q.kind === "style" ? t("style") : t("rs_" + q.item.spot)];
+    const status = help ? t("have", S.pu[q.id] || 0) : small && set ? "" : priceLine;
+    const step = Math.min(21, (h - 43) / (lines.length + (status ? 1 : 0)));
+    const first = mid + 17 - (lines.length - (status ? 0 : 1)) * step / 2;
+    lines.forEach((name, i) => {
+      const yy = first + i * step, owned = set && shopOwned(q.parts[i]);
+      fitLabel(name, tx, yy, 15, textW - (owned ? 26 : 0), owned ? "#297454" : SOFT);
+      if (owned) line([[tx + textW / 2 - 11, yy], [tx + textW / 2 - 7, yy + 4], [tx + textW / 2 - 1, yy - 4]], "#297454", 2);
+    });
+    if (status) fitLabel(status, tx, first + lines.length * step, 14, textW, INK, 800);
+  }
+}
+function shopTabs(labels, active, x, y, w, choose, secondary) {
+  const step = w / labels.length;
+  if (secondary) { rr(x, y + 3, w, 38, 19); fs("rgba(255,255,255,0.65)"); }
+  labels.forEach(([id, name, unlock], i) => {
+    const left = x + i * step, on = id === active;
+    if (on && secondary) { rr(left + 2, y + 5, step - 4, 34, 17); fs("#FFE7AA", "#EEAF51", 1.5); }
+    if (on && !secondary) { rr(left + step * 0.21, y + 35, step * 0.58, 4, 2); fs("#CF5B16"); }
+    fitLabel(t(name), left + step / 2, y + (unlock ? 14 : secondary ? 22 : 19), secondary ? 15 : 18, step - 9, on ? "#893B0C" : INK, on ? 900 : 700);
+    if (unlock) fitLabel(t("shop_after", unlock), left + step / 2, y + 30, 14, step - 8, SOFT);
+    buttons.push({ x: left, y, w: step, h: 44, onTap: () => choose(id) });
   });
-
-  // hats and neckwear live with the cat
-  y += 10;
-  pillButton(rx, y, rw, 44, t("shop_outfits"), () => { rowScroll.outfits = 0; go("mycat"); myCatFresh = false; }, false, { fill: "#FFFFFF", text: 0.36 });
+}
+function drawShop() {
+  const m = S.shop, f = m.filter, favorites = f === "favorites", ri = ROOMS.findIndex(r => r.id === f);
+  const locked = ri >= 0 && !roomOpen(ri), help = f === "help";
+  const bottom = H - safeArea().b, wide = W > 570 && H < 520;
+  const w = Math.min(440, W - 28), x = (W - w) / 2;
+  roundButton(x + 3, topY + 2, 42, "back", leaveShop);
+  coinPill(x + w - 86, topY + 6);
+  label(t("shop"), W / 2, topY + 23, 26, INK, 900);
+  let y = topY + (bottom < 520 ? 48 : 51);
+  shopTabs([[m.outfits, "outfits"], [m.room, "t_room"], ["help", "shop_help"]], f, x, y, w, shopFilter);
+  y += 44;
+  if (!help && !favorites) {
+    shopTabs(ri >= 0 ? ROOMS.map((r, i) => [r.id, "room_" + i, !roomOpen(i) && ROOM_OPEN_AT[i]]) :
+      [["hat", "tab_hats"], ["neck", "neckwear"], ["sets", "collections"]], f, x, y, w, shopFilter, true);
+    y += 44;
+  }
+  const list = shopList(f).filter(q => !m.affordable || shopPrice(q) <= S.coins);
+  const selected = list.find(q => q.id === m.picks[f]) || list[0];
+  const foot = bottom - (bottom < 520 ? 64 : 68), px = wide ? 12 : x, pw = wide ? W / 2 - 20 : w;
+  const ph = Math.max(92, Math.min(foot - y - (wide ? 12 : 160), bottom < 700 ? 170 : 184));
+  shopPreview(selected, px, y + 4, pw, ph);
+  if (!selected) {
+    fitLabel(locked ? t("shop_open", ROOM_OPEN_AT[ri], t("room_" + ri)) :
+      t(favorites && !S.favorites.length ? "no_faves" : "shop_empty"), px + pw / 2, y + ph / 2, 16, pw - 20, INK, 700);
+  }
+  const gridX = wide ? W / 2 + 8 : x, width = wide ? pw : w;
+  y = wide ? y : y + ph + 6;
+  const toggle = (left, name, on, action) => {
+    const cx = left + width / 4;
+    rr(cx - 61, y + 13, 18, 18, 5); fs(on ? "#37775D" : "#FFFFFF", on ? "#37775D" : SOFT, 1.8);
+    if (on) line([[cx - 57, y + 22], [cx - 53, y + 26], [cx - 47, y + 18]], "#FFFFFF", 2.5);
+    fitLabel(name, cx + 13, y + 22, 15, width / 2 - 35, INK);
+    buttons.push({ x: left, y, w: width / 2, h: 44, onTap: action });
+  };
+  toggle(gridX, t("affordable"), m.affordable, () => { m.affordable = !m.affordable; m.scroll = {}; shopVel = 0; });
+  toggle(gridX + width / 2, t("favorites"), favorites, () => shopFilter(favorites ? lastFilter : "favorites"));
+  y += 44;
+  const step = 116, cw = (width - 18) / 3, height = foot - y;
+  shopBox = { x: gridX, y, w: width, h: height, max: Math.max(0, Math.ceil(list.length / 3) * step - height - 5) };
+  shopScroll(m.scroll[f] || 0);
+  const scroll = m.scroll[f];
+  ctx.save(); ctx.beginPath(); ctx.rect(gridX - 3, y, width + 6, height); ctx.clip();
+  const first = Math.floor(scroll / step) * 3, end = Math.min(list.length, Math.ceil((scroll + height) / step) * 3);
+  for (let i = first; i < end; i++) {
+    const q = list[i], left = gridX + i % 3 * (cw + 9), top = y + 2 + Math.floor(i / 3) * step - scroll;
+    shopCard(q, left, top, cw, 105, q === selected);
+    const hit = Math.max(y, top), h = Math.min(foot, top + 109) - hit;
+    if (h >= 44) buttons.push({ x: left, y: hit, w: cw, h, onTap: () => { shopSelect(q); sfx.peek(); } });
+  }
+  ctx.restore();
+  if (shopBox.max > 0) {
+    const thumb = Math.max(22, height * height / (height + shopBox.max));
+    rr(gridX + width + 5, y + (height - thumb) * scroll / shopBox.max, 4, thumb, 2); fs("#8194BF");
+  }
+  const action = selected ? () => shopAction(selected.id) : () => {
+    if (locked) shopFilter("bedroom");
+    else {
+      m.affordable = false;
+      if (favorites && !list.length) shopFilter(lastFilter);
+    }
+  };
+  const disabled = selected && (shopUsing(selected) || (selected.kind === "set" && shopOwned(selected)) || shopPrice(selected) > S.coins);
+  const caption = selected ? shopButtonText(selected) : t(locked ? "room_0" : "all_items");
+  if (disabled) {
+    rr(x, foot + 5, w, 52, 26); fs("#FFF8EC");
+    fitLabel(caption, W / 2, foot + 31, 18, w - 20, INK, 800);
+  } else pillButton(x, foot + 5, w, 52, caption, action, !!selected);
 }
 
 /* ==================================================================
    CHAPTERS: one row per chapter, scrolled by dragging. Tapping a row
    opens that chapter's page on the home screen.
 =================================================================== */
-let chapScroll = 0, chapVel = 0, chapDrag = null;
+let chapVisited = false, chapScroll = 0, chapVel = 0, chapDrag = null;
 const CHAP_ROW = 68;
 function chapterStars(n) {
   let got = 0;
@@ -746,9 +1091,9 @@ const chapCount = () => Math.max(1, Math.ceil(LEVELS.length / CHAPTER_SIZE));
 const chapMax = () => Math.max(0, chapCount() * CHAP_ROW - chapListBox().h + 8);
 function openChapters() {
   go("chapters");
-  const box = chapListBox(), here = pageOf(nextUnsolved());
-  chapScroll = Math.max(0, Math.min(chapMax(), here * CHAP_ROW - box.h / 2 + CHAP_ROW / 2));     // her chapter in the middle
-  chapVel = 0; chapDrag = null;
+  const box = chapListBox(), here = page < 0 ? pageOf(nextUnsolved()) : page;
+  if (!chapVisited) chapScroll = Math.max(0, Math.min(chapMax(), here * CHAP_ROW - box.h / 2 + CHAP_ROW / 2));
+  chapVel = 0; chapDrag = null; chapVisited = true;
 }
 function chaptersUpdate(dt) {
   if (chapDrag || !chapVel) return;
@@ -794,12 +1139,12 @@ function drawChapters() {
     leftLabel(mine ? t("chapter_n", n + 1) + ".  " + t("you_here") : t("chapter_n", n + 1), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterName(n), tx, y + 38 + down, 16, room, INK);
     const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);
-    if (bottom > top) buttons.push({ x: rx, y: top, w: rw, h: bottom - top, onTap: () => { page = n; go("levels"); } });
+    if (bottom - top >= 44) buttons.push({ x: rx, y: top, w: rw, h: bottom - top, onTap: () => { page = n; go("levels"); } });
     if (chestReady(n)) {                                    // 3 stars on all 25: a treasure chest waits here
       const cx = rx + rw - starsW / 2, cy = y + h / 2 + down;
       drawChest(cx, cy + 4, 34, false);
       label(t("open_chest"), cx, cy + 22, 12, "#9C3A00", 800);
-      if (bottom > top) buttons.push({ x: rx + rw - starsW, y: top, w: starsW, h: bottom - top, onTap: () => openChest(n) });
+      if (bottom - top >= 44) buttons.push({ x: rx + rw - starsW, y: top, w: starsW, h: bottom - top, onTap: () => openChest(n) });
     } else {
       drawStar(rx + rw - starsW + 6, y + h / 2 + down, 9, got > 0);
       label(`${got} / ${max}`, rx + rw - starsW + 20, y + h / 2 + 1 + down, 14, INK, 800, "left");
@@ -1302,11 +1647,15 @@ function drawBuy() {
   const cw = Math.max(200, Math.min(300, W - 40)), ch = 294;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
-  fitLabel(t("buy_q", it.name), W / 2, y + 38, 22, cw - 36, INK, 900);
+  fitLabel(t(it.price ? "buy_q" : "shop_get", it.name), W / 2, y + 38, 22, cw - 36, INK, 900);
   // what it is: the powerup's sign, or her cat wearing it
   const py = y + 106;
   ctx.fillStyle = "#EEF3FF"; oval(W / 2, py, 46, 46); ctx.fill();
-  if (kind === "pu") drawIcon(PU_ICON[id][0], W / 2, py, 2, PU_ICON[id][1]);
+  if (kind === "pu") shopPowerIcon(id, W / 2, py, 2);
+  else if (kind === "set") {
+    const parts = shopList("sets").find(q => q.id === id).parts;
+    parts.forEach((part, i) => shopArt(part, W / 2 + (i - (parts.length - 1) / 2) * 72, py, 54));
+  }
   else if (kind === "room") drawThingPreview(roomItem(id).spot, id, W / 2, py, 72);
   else if (kind === "style") drawStyleSwatch(styleById(id), W / 2, py, 72);
   else drawCat(W / 2, py + 12, 58, S.hero, { wake: cardWake(o), still: true, noShadow: true, seed: 5,
@@ -1317,10 +1666,10 @@ function drawBuy() {
   const tw = ctx.measureText(text).width;
   drawCoin(W / 2 - tw / 2 - 8, y + 176, 12);
   label(text, W / 2 + 12, y + 177, 22, INK, 800);
-  fitLabel(t("buy_have", S.coins), W / 2, y + 202, 14, cw - 36, SOFT, 700);
+  fitLabel(t("buy_left", S.coins - it.price), W / 2, y + 202, 14, cw - 36, SOFT, 700);
   const bw = (cw - 48 - 10) / 2;
   pillButton(x + 24, y + 222, bw, 46, t("buy_no"), buyNo, false);
-  pillButton(x + 24 + bw + 10, y + 222, bw, 46, t("buy_yes"), buyYes, true);
+  pillButton(x + 24 + bw + 10, y + 222, bw, 46, t(it.price ? "buy_yes" : "get"), buyYes, true);
   if (time - o.at < 0.3) buttons = [];                                  // a stray double tap can never buy by accident
 }
 
@@ -1386,12 +1735,21 @@ function drawSettings() {
 
 function drawToast() {
   if (!toastMsg) return;
-  const a = toastMsg.t < 0.15 ? toastMsg.t / 0.15 : toastMsg.t > 1.6 ? Math.max(0, (2 - toastMsg.t) / 0.4) : 1;
-  ctx.globalAlpha = a;
-  ctx.font = `800 15px ${FONT}`;
-  const w = Math.min(W - 40, ctx.measureText(toastMsg.text).width + 40), s = safeArea();
-  const y = H - s.b - 168;
-  rr((W - w) / 2, y, w, 40, 20); ctx.fillStyle = "rgba(37, 42, 92, 0.94)"; ctx.fill();
-  fitLabel(toastMsg.text, W / 2, y + 21, 15, w - 24, "#FFFFFF", 800);
-  ctx.globalAlpha = 1;
+  const { text, t: age, sticky } = toastMsg;
+  const game = screen === "game", margin = game ? (sticky ? 32 : 70) : 16;
+  const padding = sticky ? 42 : 24;
+  const lines = wrapLines(text, W - 2 * margin - padding, 15, 800);
+  const width = Math.max(...lines.map(line => ctx.measureText(line).width));
+  const w = Math.min(W - 2 * margin, Math.max(88, width + padding)), h = Math.max(44, lines.length * 18 + 16);
+  const x = (W - w) / 2, y = game || sticky ? topY + 2 : (hasTabs() ? tabTop() : H - safeArea().b) - h - 10;
+  ctx.save();
+  if (!sticky && !S.calm) ctx.globalAlpha = clamp01(Math.min(age / 0.15, (2 - age) / 0.4));
+  rr(x, y, w, h, 18); fs("rgba(37, 42, 92, 0.96)");
+  lines.forEach((line, i) => fitLabel(line, W / 2 - (sticky ? 9 : 0), y + h / 2 + 1 + (i - (lines.length - 1) / 2) * 18, 15, w - padding, "#FFFFFF", 800));
+  if (sticky) {
+    const cx = x + w - 16, cy = y + h / 2;
+    for (const d of [-1, 1]) line([[cx - 4, cy - d * 4], [cx + 4, cy + d * 4]], "#FFFFFF", 2);
+  }
+  ctx.restore();
+  buttons.push({ x, y, w, h, onTap: dismissToast });
 }

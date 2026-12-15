@@ -55,9 +55,23 @@ function layout() {
   gy = Math.round(top + Math.max(0, (availH - rows * cell) * 0.45));
 }
 
-// A short message near the bottom. Only for things she needs to know: why something did
-// not work, a hint that cannot be shown, and saving or loading.
-function toast(text) { toastMsg = { text, t: 0 }; }
+// One message on screen, one waiting. Storage failures stay until acknowledged.
+function toast(text) {
+  if (toastMsg && (toastMsg.text === text || toastMsg.next?.text === text)) return;
+  const msg = { text, t: 0, sticky: text === saveNotice || text === t("photo_full") };
+  if (!toastMsg) toastMsg = msg;
+  else if (msg.sticky && !toastMsg.sticky) {
+    msg.next = toastMsg;
+    delete toastMsg.next;
+    toastMsg = msg;
+  } else if (!toastMsg.next || msg.sticky) toastMsg.next = msg;
+}
+function dismissToast() { toastMsg = toastMsg?.next || null; }
+function updateToast(dt) {
+  if (saveNotice) { toast(saveNotice); saveNotice = ""; }
+  if (toastMsg?.homeOnly && (screen !== "home" || overlay)) dismissToast();
+  if (toastMsg && !toastMsg.sticky && (toastMsg.t += dt) >= 2) dismissToast();
+}
 
 // The words at the bottom of a teaching level. Only the first two levels keep them: they teach
 // the basic controls. Every twist is taught once, by its twist card and the finger demo.

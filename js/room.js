@@ -20,7 +20,7 @@ Object.assign(WORDS.en, {
   xmas_title: "A Christmas gift!", xmas_set: "A Santa hat and a cozy sweater",
   xmas_saved: "Yours to keep in My cat", xmas_wear: "Wear it",
   ri_p_photo: "My photo", ri_p_bean: "The real Bean", found_bean: "You found the real Bean! She is on your wall now.",
-  found_bean_away: "You found the real Bean! Hang her up in your Bedroom.", photo_add: "Tap to add a photo", photo_local: "Photos stay on this phone",
+  found_bean_away: "You found the real Bean! Hang her up in your Bedroom.", photo_add: "Tap to add a photo", photo_local: "Saved on this phone",
   photo_error: "Could not open this photo. Try another.",
   photo_full: "No space to save this photo.",
   feather_tip: "Drag your finger to play",
@@ -50,7 +50,7 @@ Object.assign(WORDS.en, {
   cal_tip: "Win the Daily nap and your cat brings a gift.", cal_tip2: "Missed a day? Your week waits. Day 7 is a big one.",
   open_gift: "Tap the gift",
   decorate: "Decorate", style: "Style", style_of: "{0} style", style_mix: "Now: your own mix",
-  try_tip: "Tap one to see it in your room", try_buy: "Like it? Tap it again to buy",
+  try_tip: "Tap to see it here", try_buy: "Tap again to buy",
   st_b_cozy: "Cozy", st_b_rain: "Rainy day", st_b_sunset: "Pink sunset", st_b_night: "Starry night", st_b_spring: "Spring",
   st_k_sunny: "Sunny", st_k_mint: "Mint", st_k_picnic: "Picnic", st_k_lemon: "Lemon", st_k_brick: "Warm brick",
   st_g_sunny: "Sunny", st_g_clover: "Clover", st_g_sunset: "Sunset", st_g_night: "Starry night", st_g_rainbow: "Rainbow",
@@ -101,7 +101,7 @@ let roomTry = null;
 let roomFocus = null;                            // the picker group whose spot glows ("style" or a spot id)
 function roomShow(spot) {
   const tr = roomTry;
-  if (tr && overlay && (overlay.kind === "roompick" || overlay.kind === "buy")) {
+  if (tr && (screen === "shop" || overlay?.kind === "roompick" || overlay?.kind === "buy")) {
     if (tr.spot === spot) return tr.id;
     if (tr.style) { const st = styleById(tr.style), i = st ? styleRoom(st).pieces.indexOf(spot) : -1; if (i >= 0) return st.put[i]; }
   }
@@ -1033,10 +1033,10 @@ ROOMS.push({ id: "bedroom", spots: ROOM_SPOTS, wallY: WALL_Y, base: drawRoomBase
   pieces: ["wall", "floor", "view"],
   styles: [
     { id: "b_cozy", put: ["w_plain", "f_wood", "v_day"] },           // free
-    { id: "b_rain", put: ["w_stripe", "f_tile", "v_rain"] },         // 300 + 250 + 400 = 950
-    { id: "b_sunset", put: ["w_dots", "f_check", "v_sunset"] },      // 650 + 700 + 1000 = 2350
-    { id: "b_night", put: ["w_fish", "f_carpet", "v_stars"] },       // 2400 + 1200 + 2200 = 5800
-    { id: "b_spring", put: ["w_flower", "f_bamboo", "v_rainbow"] },  // 1300 + 2000 + 4000 = 7300
+    { id: "b_rain", put: ["w_stripe", "f_tile", "v_rain"] },
+    { id: "b_sunset", put: ["w_dots", "f_check", "v_sunset"] },
+    { id: "b_night", put: ["w_fish", "f_carpet", "v_stars"] },
+    { id: "b_spring", put: ["w_flower", "f_bamboo", "v_rainbow"] },
   ],
   decor: ["bed", "cush", "rug", "lamp", "plant", "tree", "post", "pic", "shelf", "sill", "hang", "toy", "bowl"] });
 
@@ -1905,8 +1905,7 @@ function petButtons(p, box) {
     const [x, y, w, h] = sp === "sun" ? [BEAM_X - 60, BEAM_Y - 26, 120, 52] :
       sp === "fir" ? firRect(firSite(p.room)) :
       sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
-    const height = Math.max(42, h * k);
-    buttons.push({ x: ox + x * k, y: oy + (y + h) * k - height, w: w * k, h: height, onTap: () => petVisit(sp) });
+    buttons.push({ ...tapBox(ox + x * k, oy + y * k, w * k, h * k), onTap: () => petVisit(sp) });
   }
   const front = sp => petFront(sp) && (!p.at || p.at.sp !== sp);
   if (spots.includes("sun")) item("sun");
@@ -2044,7 +2043,7 @@ const chipName = d => (d.style ? t("style") : t("rs_" + d.spots[0]));
 function drawRoomScreen() {
   const R = curRoom();
   coinPill(16, topY + 11);
-  buttons.push({ x: 16, y: topY + 9, w: 86, h: 40, onTap: () => openShop("room") });
+  buttons.push({ x: 16, y: topY + 6, w: 86, h: 44, onTap: () => openShop("room") });
   fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
   drawRoomTabs(topY + 52);
   const tb = tabTop();
@@ -2104,13 +2103,13 @@ function drawRoomScreen() {
     const photo = R.id === "bedroom" && roomShow("pic") === "p_photo";
     const taps = R.spots.filter(sp => SPOT_AT[sp].layer > 0 || WINDOW_SPOTS[sp]).map(sp => [sp, spotRect(sp)])
       .sort((a, b) => b[1][2] * b[1][3] - a[1][2] * a[1][3]);
-    for (const [sp, r] of taps) buttons.push({ x: ox + r[0] * k, y: oy + r[1] * k, w: r[2] * k, h: r[3] * k,
+    for (const [sp, r] of taps) buttons.push({ ...tapBox(ox + r[0] * k, oy + r[1] * k, r[2] * k, r[3] * k),
       onTap: sp === "pic" && photo ? changeRoomPhoto : () => openPicker(sp), spotTap: true });
     if (photo && !roomPhoto) {
       const cx = ox + SPOT_AT.pic.x * k, cy = oy + 103 * k, width = Math.min(130, 150 * k);
       rr(cx - width / 2, cy - 10, width, 20, 10); fs("#FFFDF5", "#C98E58", 1.5);
-      fitLabel(t("photo_add"), cx, cy + 1, 12, width - 8, INK, 800);
-      buttons.push({ x: cx - width / 2, y: cy - 10, w: width, h: 20, onTap: changeRoomPhoto, spotTap: true });
+      fitLabel(t("photo_add"), cx, cy + 1, 14, width - 8, INK, 800);
+      buttons.push({ x: cx - width / 2, y: cy - 22, w: width, h: 44, onTap: changeRoomPhoto, spotTap: true });
     }
   }
   petButtons(p, petBounds);
@@ -2118,7 +2117,7 @@ function drawRoomScreen() {
   // One calm button under the room: Decorate. While decorating: a row of the room's spots, and Done.
   const by = tb - 56;
   if (!decorating) {
-    if (!S.feather) label(t("feather_tip"), W / 2, by - 12, 13, INK, 700);
+    if (!S.feather) label(t("feather_tip"), W / 2, by - 12, 14, INK, 700);
     const bw = Math.min(200, W - 64);
     pillButton(W / 2 - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
     return;
@@ -2148,7 +2147,7 @@ function drawDecorChips(R, y) {
       else { ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
       label(chipName(d), cx + cw / 2, y + ch / 2 + 1 + down, 13, INK, 800);
       const l = Math.max(x0, cx), r = Math.min(x0 + w, cx + cw);
-      if (r - l > 6) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: () => openPicker(d.spots[0]) });
+      if (r - l >= 44) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: () => openPicker(d.spots[0]) });
     }
     cx += cw + gap;
   });
@@ -2209,9 +2208,9 @@ function pickStyle(st) {
     useStyle(st);
   });
 }
-// A name in up to two lines that fit "maxW" at 12px.
+// A name in up to two lines that fit "maxW" at 14px.
 function twoLines(text, maxW) {
-  ctx.font = `700 12px ${FONT}`;
+  ctx.font = `700 14px ${FONT}`;
   if (ctx.measureText(text).width <= maxW) return [text];
   const words = text.split(" ");
   for (let n = words.length - 1; n > 0; n--) {
@@ -2225,7 +2224,10 @@ function drawRoomPick() {
   const { tw, th, h } = sheetSize(), y = H - h;
   // The room above stays live: tapping another spot there opens that one. Nothing else behind can be tapped.
   buttons = buttons.filter(b => b.spotTap && b.y < y - 8);
-  for (const b of buttons) b.h = Math.min(b.h, y - 8 - b.y);
+  for (const b of buttons) {
+    b.y = Math.min(b.y, y - 52);
+    b.h = Math.min(b.h, y - 8 - b.y);
+  }
   rr(0, y - 5, W, h + 40, 26); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
   rr(0, y, W, h + 40, 26); ctx.fillStyle = "#FFFFFF"; ctx.fill();
   const now = d.style ? styleNow(R) : null, doneW = 88;
@@ -2233,7 +2235,7 @@ function drawRoomPick() {
   const textW = W - 20 - doneW - 26;
   leftLabel(d.style ? t("style") : t("rs_" + spot), 20, y + 25, 20, textW, INK);
   const tip = trying ? t("try_buy") : spot === "pic" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
-  label(tip, 20, y + 49, 12, trying ? "#9C3A00" : SOFT, 800, "left");
+  label(tip, 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
   // the tiles, in a row that slides when there are more than fit
   const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot && (!it.secret || S.room.own.includes(it.id)))
@@ -2254,23 +2256,23 @@ function drawRoomPick() {
     rr(tx, top, tw, th, 16); ctx.fillStyle = on ? "#FFF0B3" : tried ? "#FFF7DE" : "#F1F5FF"; ctx.fill();
     if (on) { ctx.strokeStyle = "#FF8A1F"; ctx.lineWidth = 3; ctx.stroke(); }
     else if (tried) { ctx.setLineDash([6, 4]); ctx.strokeStyle = "#FF8A1F"; ctx.lineWidth = 2.6; ctx.stroke(); ctx.setLineDash([]); }
-    const py = top + th * 0.3, ps = Math.min(tw * 0.62, th * 0.46);
+    const py = top + th * 0.26, ps = Math.min(tw * 0.6, th * 0.41);
     if (st) drawStyleSwatch(st, tx + tw / 2, py, ps);
     else if (id) drawThingPreview(spot, id, tx + tw / 2, py, ps);
     else { oval(tx + tw / 2, py, ps * 0.36, ps * 0.36); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#8FA0D8"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]); }
     // its name (two lines at most), and the price while it is not hers
     const lines = twoLines(st ? t("st_" + id) : id ? t("ri_" + id) : t("no_hat"), tw - 10);
-    const ny = top + th * 0.62 + (lines.length > 1 || !owned ? 0 : 6);
-    lines.forEach((ln, j) => label(ln, tx + tw / 2, ny + j * 13, 12, INK, 700));
+    const ny = top + th * 0.55 + (lines.length > 1 ? 0 : 7);
+    lines.forEach((ln, j) => fitLabel(ln, tx + tw / 2, ny + j * 15, 14, tw - 8, INK, 700));
     if (!owned) {
       const num = String(st ? styleCost(st) : roomItem(id).price);
-      ctx.font = `800 12px ${FONT}`;
+      ctx.font = `800 14px ${FONT}`;
       const lx = tx + tw / 2 - (ctx.measureText(num).width + 16) / 2, ly = top + th - 13;
       drawCoin(lx + 6, ly - 1, 6.5);
-      label(num, lx + 16, ly, 12, INK, 800, "left");
+      label(num, lx + 16, ly, 14, INK, 800, "left");
     }
     const l = Math.max(x0, tx), r = Math.min(x0 + w, tx + tw);
-    if (r - l > 6) buttons.push({ x: l, y: ty, w: r - l, h: th, onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
+    if (r - l >= 44) buttons.push({ x: l, y: ty, w: r - l, h: th, onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
   });
   ctx.restore();
   rowArrows("pick", x0, ty, w, th, Math.max(tw + gap, w - tw - gap));

@@ -3,7 +3,7 @@
    DROP THE BEAN - self-test. One tap checks a whole update:
    - every level is replayed from its stored solution (tools/solutions.json)
    - the level data is checked for mistakes
-   - every screen and pop-up card is drawn at five screen sizes, with an
+   - every screen and pop-up card is drawn at six screen sizes, with an
      empty save and a full save, with Calm motion off and on
    - backup codes are made, read back, damaged and restored
    - every sound file the game names is fetched
@@ -21,6 +21,7 @@
   const SIZES = [
     [375, 812, "iPhone 11 Pro size", { t: 47, b: 34 }],
     [390, 844, "iPhone 14 size", { t: 47, b: 34 }],
+    [430, 932, "large iPhone", { t: 59, b: 34 }],
     [320, 480, "small old phone", { t: 20, b: 0 }],
     [667, 375, "phone on its side", { t: 0, b: 0 }],
     [1280, 600, "computer window", { t: 0, b: 0 }],
@@ -415,8 +416,147 @@
     },
     album(tab) { openAlbum(); albumTab = tab; albumPage = 0; this.frames(2); albumPage = 99; this.frames(1); },
     shop() {
-      go("shop"); this.frames(3);
+      openShop();
+      for (const f of SHOP_FILTERS) this.step(f, () => {
+        shopFilter(f);
+        this.frames(1);
+        if (buttons.some(b => b.w < 44 || b.h < 44)) throw new Error("small tap area");
+        if (shopBox.max) { shopScroll(shopBox.max); this.frames(1); }
+      });
+      S.shop.affordable = true; shopFilter("hat"); this.frames(1);
+      shopPowerIcon("unknown", 30, 30, 1);
       if (POWERUPS.some(p => p.id === "hammer") || puOpen("hammer")) throw new Error("the Shop or a gift can still offer a Hammer");
+    },
+    shopFlows() {
+      this.reset(this.emptySave(), true);
+      S.setup = true; S.coins = 6000; S.xmasGift = xmasYear;
+      openShop();
+      const check = (ok, why) => { if (!ok) throw new Error(why); };
+      const pick = (f, id) => {
+        shopFilter(f);
+        const q = shopList(f).find(p => p.id === id);
+        check(q, "missing " + id);
+        shopSelect(q);
+        return q;
+      };
+      const buy = (q, cost) => {
+        const before = S.coins;
+        shopAction(q.id);
+        check(overlay?.kind === "buy" && overlay.item.price === cost && S.coins === before, "wrong offer for " + q.id);
+        this.frames(1, 0.4);
+        buyYes(); buyYes();
+        check(S.coins === before - cost, "charged twice for " + q.id);
+        if (q.kind !== "pu") {
+          check(shopOwned(q), "missing purchase " + q.id);
+          shopAction(q.id);
+          check(!overlay && S.coins === before - cost, "duplicate offer for " + q.id);
+        }
+      };
+      check(!shopList("kitchen").length && !shopList("garden").length, "locked rooms");
+      check(!shopList("bedroom").some(q => q.item.secret), "secret for sale");
+      check(!shopList("hat").some(q => q.item.season), "Christmas gift for sale");
+      S.favorites = ["p_bean"];
+      check(!shopList("favorites").length, "secret in favorites");
+      S.favorites = [];
+      // Leave just the hidden frame unowned and force both gift rolls to try furniture.
+      const random = Math.random;
+      try {
+        S.room.own = ROOM_ITEMS.filter(it => it.price && !it.secret).map(it => it.id);
+        Math.random = () => 0;
+        for (const day of [1, 7]) check(!rollGift(day).item, "secret as a gift");
+      } finally { Math.random = random; S.room.own = []; }
+      for (const R of ROOMS) for (const style of R.styles) {
+        const cost = styleCost(style);
+        check(!cost || (cost >= 350 && cost <= 1800), "style price " + style.id);
+      }
+      const sets = shopList("sets");
+      check(sets.map(shopPrice).join() === "180,650,1200", "collection prices");
+      const bow = pick("hat", "bow"), collar = pick("neck", "collar");
+      this.frames(1);
+      check(!S.hat && !S.neck && shopTry.hat === bow.id && shopTry.neck === collar.id, "try-on changed her outfit");
+      shopAction(collar.id); buyNo();
+      check(!S.neck && !S.necks.length && S.coins === 6000, "cancel bought a collar");
+      buy(collar, 80); buy(pick("hat", bow.id), 60);
+      check(S.hat === bow.id && S.neck === collar.id, "did not wear purchase");
+      check(shopPrice(sets[0]) === 120, "missing credit for bow");
+      buy(pick("sets", sets[0].id), 120);
+      check(S.hats.length === 1 && roomOwns("b_box") && roomOwns("y_yarn"), "collection duplicates");
+      const bed = pick("bedroom", "b_basket");
+      this.frames(1);
+      check(!roomPut("bed"), "preview placed furniture");
+      buy(bed, 300);
+      check(roomPut("bed") === bed.id, "did not place purchase");
+      shopAction("b_box");
+      check(!overlay && roomPut("bed") === "b_box", "owned bed");
+      S.room.own.push("w_stripe");
+      check(shopPrice(sets[1]) === 500, "no credit for part of a style");
+      buy(pick("bedroom", "b_rain"), 300);
+      check(styleNow(ROOMS[0]).id === "b_rain" && shopPrice(sets[1]) === 200, "style credit");
+      buy(pick("sets", sets[1].id), 200);
+      check(new Set(S.room.own).size === S.room.own.length, "room duplicates");
+      const pu = shopList("help")[0], count = S.pu[pu.id];
+      buy(pick("help", pu.id), pu.item.price);
+      check(S.pu[pu.id] === count + 1, "consumable count");
+      S.timer = false;
+      check(!shopList("help").some(q => q.id === "snooze"), "relaxed Snooze");
+      S.coins = 35;
+      const fave = pick("hat", "flower");
+      shopFavorite(fave); shopAction(fave.id);
+      check(!overlay && S.coins === 35 && !shopOwned(fave), "unaffordable purchase");
+      toastMsg = null;
+      S.coins = 120; noticeFavorite({});
+      check(homeFavorite?.id === fave.id, "favorite after a win");
+      S.room.own.push("p_bean");
+      check(shopOwned(pick("bedroom", "p_bean")), "owned secret missing");
+      this.frames(1); shopScroll(98); save();
+      for (const sv of [readCode(makeCode()), loadSave()]) {
+        check(sv.favorites.join() === "flower" && sv.shop.filter === "bedroom" && sv.shop.scroll.bedroom === 98, "lost Shop memory");
+      }
+    },
+    shopNavigation() {
+      this.reset(this.emptySave(), true);
+      S.setup = true; S.xmasGift = xmasYear;
+      goTab("levels"); page = 2;
+      const back = () => { this.frames(1); buttons[0].onTap(); };
+      openBackup(); back();
+      if (screen !== "levels" || page !== 2) throw new Error("backup origin");
+      openShop(); shopFilter("bedroom"); this.frames(1); shopScroll(125);
+      shopFilter("neck"); visitMyCat(); back();
+      if (screen !== "shop" || S.shop.filter !== "neck" || S.shop.scroll.bedroom !== 125) throw new Error("shop return");
+      back();
+      if (screen !== "levels" || page !== 2) throw new Error("lost Shop origin");
+      goTab("room"); decorating = true; rowScroll.decor = 85;
+      openShop(); back();
+      if (screen !== "room" || !decorating || rowScroll.decor !== 85) throw new Error("lost Decorate");
+      goTab("album"); albumTab = "stickers"; albumPage = 1;
+      goTab("home"); goTab("album");
+      if (albumTab !== "stickers" || albumPage !== 1) throw new Error("album reset");
+      for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
+      for (const tab of ["home", "levels"]) {
+        goTab(tab); this.frames(1);
+        const x = tab === "home" ? W - 58 : (W - 44) / 2;
+        const y = topY + (tab === "home" ? (H < 600 ? 98 : 110) : 18);
+        const chest = buttons.slice().reverse().find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+        if (!chest || chest.w < 44 || chest.h < 44) throw new Error("missing chest on " + tab);
+        chest.onTap();
+        if (chestReady(0) || overlay?.kind !== "chest" || overlay.item?.includes("p_bean")) throw new Error("chest on " + tab);
+        if (tab === "home") { S.chests = []; overlay = null; }
+      }
+    },
+    toastQueue() {
+      this.reset(this.emptySave());
+      toast("One"); toast("One"); toast("Two"); toast("Three");
+      if (toastMsg.text !== "One" || toastMsg.next?.text !== "Two" || toastMsg.next.next) throw new Error("toast order or limit");
+      updateToast(2.1);
+      if (toastMsg.text !== "Two") throw new Error("queued message missing");
+      saveNotice = "Could not save on this phone.";
+      updateToast(5);
+      if (!toastMsg.sticky) throw new Error("lost save error");
+      startLevel(0); render();
+      const tap = buttons[buttons.length - 1];
+      if (tap.y + tap.h > gy - 12 || tap.h < 44) throw new Error("toast over board");
+      tap.onTap(); updateToast(3);
+      if (toastMsg) throw new Error("toast did not clear");
     },
     anyScreen(name) { go(name); this.frames(3); },
 
@@ -800,7 +940,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 13 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
+    planned = N + 16 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -844,6 +984,9 @@
     record("codes", "A spot keeps spent powerups and 60 undos, and clears on a fresh start", attempt(g, () => g.lib.spotPowerups()));
     record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
     await codeChecks(g);
+    record("screens", "Shop previews, purchases, collections and backups", attempt(g, () => g.lib.shopFlows()));
+    record("screens", "Navigation memory and ready chests", attempt(g, () => g.lib.shopNavigation()));
+    record("screens", "Toast queue and persistent save errors", attempt(g, () => g.lib.toastQueue()));
 
     /* ----- every screen and card ----- */
     for (const saveName of ["empty save", "full save"]) {
@@ -1092,6 +1235,7 @@
       // In the Christmas season the restored player may already have been given the Santa hat.
       if (s.hat !== "bow" || String(s.hats.filter(h => h !== "santa")) !== "bow,cap") wrong.push("hats");
       if (JSON.stringify(s.wear) !== "{}") wrong.push("other cats should wear nothing");
+      if (s.favorites.length || s.shop.filter !== "hat") wrong.push("Shop defaults");
       if (s.spot || Object.keys(s.mem).length) wrong.push("unexpected spot or chapter memory");
       if (s.player !== "Liza") wrong.push("player name");
       if (s.daily.last !== "2026-01-02" || s.daily.streak !== 5) wrong.push("daily streak");

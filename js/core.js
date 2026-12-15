@@ -83,31 +83,31 @@ const puOpen = id => id === "hint" || id === "treat" || (id === "snooze" && !!S.
    never change or reuse one, only add new numbers at the end. The pictures are in js/room.js. */
 const ROOM_SPOTS = ["wall", "floor", "view", "pic", "shelf", "hang", "sill", "lamp", "plant", "tree", "rug", "post", "bed", "cush", "toy", "bowl"];
 const ROOM_ITEMS = [
-  { n: 0, id: "w_plain", spot: "wall", price: 0 }, { n: 1, id: "w_stripe", spot: "wall", price: 300 }, { n: 2, id: "w_dots", spot: "wall", price: 650 },
-  { n: 3, id: "w_flower", spot: "wall", price: 1300 }, { n: 4, id: "w_fish", spot: "wall", price: 2400 },
-  { n: 5, id: "f_wood", spot: "floor", price: 0 }, { n: 6, id: "f_tile", spot: "floor", price: 250 }, { n: 7, id: "f_check", spot: "floor", price: 700 },
-  { n: 8, id: "f_carpet", spot: "floor", price: 1200 }, { n: 9, id: "f_bamboo", spot: "floor", price: 2000 },
-  { n: 10, id: "v_day", spot: "view", price: 0 }, { n: 11, id: "v_rain", spot: "view", price: 400 }, { n: 12, id: "v_sunset", spot: "view", price: 1000 },
-  { n: 13, id: "v_stars", spot: "view", price: 2200 }, { n: 14, id: "v_rainbow", spot: "view", price: 4000 },
-  { n: 15, id: "p_fish", spot: "pic", price: 150 }, { n: 16, id: "p_heart", spot: "pic", price: 350 }, { n: 17, id: "p_hills", spot: "pic", price: 700 },
-  { n: 18, id: "p_cat", spot: "pic", price: 1800 },
-  { n: 19, id: "s_books", spot: "shelf", price: 120 }, { n: 20, id: "s_jar", spot: "shelf", price: 400 }, { n: 21, id: "s_vine", spot: "shelf", price: 800 },
-  { n: 22, id: "s_trophy", spot: "shelf", price: 2500 },
-  { n: 23, id: "h_lantern", spot: "hang", price: 250 }, { n: 24, id: "h_plant", spot: "hang", price: 700 }, { n: 25, id: "h_mobile", spot: "hang", price: 1500 },
-  { n: 26, id: "l_cactus", spot: "sill", price: 100 }, { n: 27, id: "l_flower", spot: "sill", price: 450 }, { n: 28, id: "l_fishbowl", spot: "sill", price: 1200 },
-  { n: 29, id: "m_round", spot: "lamp", price: 300 }, { n: 30, id: "m_tall", spot: "lamp", price: 800 }, { n: 31, id: "m_mush", spot: "lamp", price: 2000 },
-  { n: 32, id: "t_fern", spot: "plant", price: 150 }, { n: 33, id: "t_snake", spot: "plant", price: 450 }, { n: 34, id: "t_leaf", spot: "plant", price: 1000 },
-  { n: 35, id: "t_banana", spot: "plant", price: 2200 },
-  { n: 36, id: "r_small", spot: "tree", price: 900 }, { n: 37, id: "r_tall", spot: "tree", price: 3000 }, { n: 38, id: "r_castle", spot: "tree", price: 7500 },
-  { n: 39, id: "u_round", spot: "rug", price: 200 }, { n: 40, id: "u_stripe", spot: "rug", price: 500 }, { n: 41, id: "u_paw", spot: "rug", price: 1100 },
-  { n: 42, id: "u_rainbow", spot: "rug", price: 3000 },
-  { n: 43, id: "o_rope", spot: "post", price: 200 }, { n: 44, id: "o_fish", spot: "post", price: 900 }, { n: 45, id: "o_cactus", spot: "post", price: 1800 },
-  { n: 46, id: "b_box", spot: "bed", price: 100 }, { n: 47, id: "b_basket", spot: "bed", price: 400 }, { n: 48, id: "b_round", spot: "bed", price: 800 },
-  { n: 49, id: "b_cave", spot: "bed", price: 1800 }, { n: 50, id: "b_cloud", spot: "bed", price: 5000 },
-  { n: 51, id: "c_round", spot: "cush", price: 150 }, { n: 52, id: "c_heart", spot: "cush", price: 500 }, { n: 53, id: "c_star", spot: "cush", price: 1000 },
-  { n: 54, id: "c_bean", spot: "cush", price: 2500 },
-  { n: 55, id: "y_yarn", spot: "toy", price: 100 }, { n: 56, id: "y_mouse", spot: "toy", price: 250 }, { n: 57, id: "y_track", spot: "toy", price: 900 },
-  { n: 58, id: "d_basic", spot: "bowl", price: 120 }, { n: 59, id: "d_double", spot: "bowl", price: 600 }, { n: 60, id: "d_gold", spot: "bowl", price: 3500 },
+  { n: 0, id: "w_plain", spot: "wall", price: 0 }, { n: 1, id: "w_stripe", spot: "wall", price: 150 }, { n: 2, id: "w_dots", spot: "wall", price: 250 },
+  { n: 3, id: "w_flower", spot: "wall", price: 500 }, { n: 4, id: "w_fish", spot: "wall", price: 450 },
+  { n: 5, id: "f_wood", spot: "floor", price: 0 }, { n: 6, id: "f_tile", spot: "floor", price: 100 }, { n: 7, id: "f_check", spot: "floor", price: 250 },
+  { n: 8, id: "f_carpet", spot: "floor", price: 350 }, { n: 9, id: "f_bamboo", spot: "floor", price: 550 },
+  { n: 10, id: "v_day", spot: "view", price: 0 }, { n: 11, id: "v_rain", spot: "view", price: 200 }, { n: 12, id: "v_sunset", spot: "view", price: 300 },
+  { n: 13, id: "v_stars", spot: "view", price: 500 }, { n: 14, id: "v_rainbow", spot: "view", price: 750 },
+  { n: 15, id: "p_fish", spot: "pic", price: 150 }, { n: 16, id: "p_heart", spot: "pic", price: 250 }, { n: 17, id: "p_hills", spot: "pic", price: 350 },
+  { n: 18, id: "p_cat", spot: "pic", price: 600 },
+  { n: 19, id: "s_books", spot: "shelf", price: 120 }, { n: 20, id: "s_jar", spot: "shelf", price: 250 }, { n: 21, id: "s_vine", spot: "shelf", price: 400 },
+  { n: 22, id: "s_trophy", spot: "shelf", price: 800 },
+  { n: 23, id: "h_lantern", spot: "hang", price: 250 }, { n: 24, id: "h_plant", spot: "hang", price: 350 }, { n: 25, id: "h_mobile", spot: "hang", price: 600 },
+  { n: 26, id: "l_cactus", spot: "sill", price: 100 }, { n: 27, id: "l_flower", spot: "sill", price: 300 }, { n: 28, id: "l_fishbowl", spot: "sill", price: 500 },
+  { n: 29, id: "m_round", spot: "lamp", price: 300 }, { n: 30, id: "m_tall", spot: "lamp", price: 450 }, { n: 31, id: "m_mush", spot: "lamp", price: 850 },
+  { n: 32, id: "t_fern", spot: "plant", price: 150 }, { n: 33, id: "t_snake", spot: "plant", price: 300 }, { n: 34, id: "t_leaf", spot: "plant", price: 450 },
+  { n: 35, id: "t_banana", spot: "plant", price: 700 },
+  { n: 36, id: "r_small", spot: "tree", price: 450 }, { n: 37, id: "r_tall", spot: "tree", price: 1000 }, { n: 38, id: "r_castle", spot: "tree", price: 2500 },
+  { n: 39, id: "u_round", spot: "rug", price: 200 }, { n: 40, id: "u_stripe", spot: "rug", price: 300 }, { n: 41, id: "u_paw", spot: "rug", price: 500 },
+  { n: 42, id: "u_rainbow", spot: "rug", price: 900 },
+  { n: 43, id: "o_rope", spot: "post", price: 200 }, { n: 44, id: "o_fish", spot: "post", price: 400 }, { n: 45, id: "o_cactus", spot: "post", price: 600 },
+  { n: 46, id: "b_box", spot: "bed", price: 100 }, { n: 47, id: "b_basket", spot: "bed", price: 300 }, { n: 48, id: "b_round", spot: "bed", price: 450 },
+  { n: 49, id: "b_cave", spot: "bed", price: 700 }, { n: 50, id: "b_cloud", spot: "bed", price: 2000 },
+  { n: 51, id: "c_round", spot: "cush", price: 150 }, { n: 52, id: "c_heart", spot: "cush", price: 300 }, { n: 53, id: "c_star", spot: "cush", price: 500 },
+  { n: 54, id: "c_bean", spot: "cush", price: 850 },
+  { n: 55, id: "y_yarn", spot: "toy", price: 100 }, { n: 56, id: "y_mouse", spot: "toy", price: 250 }, { n: 57, id: "y_track", spot: "toy", price: 450 },
+  { n: 58, id: "d_basic", spot: "bowl", price: 120 }, { n: 59, id: "d_double", spot: "bowl", price: 350 }, { n: 60, id: "d_gold", spot: "bowl", price: 1100 },
 ];
 /* ---------- two more rooms: the Kitchen and the Garden ----------
    Each spot id is used by one room only, so all rooms share one "put" list in the save.
@@ -115,40 +115,40 @@ const ROOM_ITEMS = [
 const KITCHEN_SPOTS = ["kwall", "kfloor", "kview", "kshelf", "kpans", "kclock", "kfridge", "kcounter", "kstove", "ktable", "krug", "kbowl"];
 const GARDEN_SPOTS = ["gsky", "gground", "gfence", "glamp", "gtree", "gbird", "gflower", "gbench", "gpond", "ghammock", "gpot", "gtoy"];
 ROOM_ITEMS.push(
-  { n: 61, id: "kw_cream", spot: "kwall", price: 0 }, { n: 62, id: "kw_mint", spot: "kwall", price: 300 }, { n: 63, id: "kw_lemon", spot: "kwall", price: 900 },
-  { n: 64, id: "kw_check", spot: "kwall", price: 1800 }, { n: 65, id: "kw_brick", spot: "kwall", price: 3200 },
-  { n: 66, id: "kf_tile", spot: "kfloor", price: 0 }, { n: 67, id: "kf_wood", spot: "kfloor", price: 400 }, { n: 68, id: "kf_check", spot: "kfloor", price: 1100 },
-  { n: 69, id: "kf_terra", spot: "kfloor", price: 2400 },
-  { n: 70, id: "kv_day", spot: "kview", price: 0 }, { n: 71, id: "kv_rain", spot: "kview", price: 500 }, { n: 72, id: "kv_sunset", spot: "kview", price: 1200 },
-  { n: 73, id: "kv_snow", spot: "kview", price: 3000 },
-  { n: 74, id: "ksh_jars", spot: "kshelf", price: 200 }, { n: 75, id: "ksh_plates", spot: "kshelf", price: 550 }, { n: 76, id: "ksh_herbs", spot: "kshelf", price: 1200 },
-  { n: 77, id: "ksh_teapots", spot: "kshelf", price: 2600 },
-  { n: 78, id: "kp_pans", spot: "kpans", price: 350 }, { n: 79, id: "kp_garlic", spot: "kpans", price: 700 }, { n: 80, id: "kp_copper", spot: "kpans", price: 1500 },
-  { n: 81, id: "kk_round", spot: "kclock", price: 300 }, { n: 82, id: "kk_fish", spot: "kclock", price: 900 }, { n: 83, id: "kk_cat", spot: "kclock", price: 2200 },
-  { n: 84, id: "kr_white", spot: "kfridge", price: 900 }, { n: 85, id: "kr_mint", spot: "kfridge", price: 2500 }, { n: 86, id: "kr_retro", spot: "kfridge", price: 5500 },
-  { n: 87, id: "kc_wood", spot: "kcounter", price: 600 }, { n: 88, id: "kc_blue", spot: "kcounter", price: 1600 }, { n: 89, id: "kc_marble", spot: "kcounter", price: 3800 },
-  { n: 90, id: "ks_white", spot: "kstove", price: 800 }, { n: 91, id: "ks_red", spot: "kstove", price: 2200 }, { n: 92, id: "ks_copper", spot: "kstove", price: 4800 },
-  { n: 93, id: "kt_round", spot: "ktable", price: 500 }, { n: 94, id: "kt_square", spot: "ktable", price: 1300 }, { n: 95, id: "kt_picnic", spot: "ktable", price: 2900 },
-  { n: 96, id: "kru_stripe", spot: "krug", price: 250 }, { n: 97, id: "kru_fish", spot: "krug", price: 700 }, { n: 98, id: "kru_lemon", spot: "krug", price: 1500 },
-  { n: 99, id: "kb_fish", spot: "kbowl", price: 150 }, { n: 100, id: "kb_twin", spot: "kbowl", price: 450 }, { n: 101, id: "kb_stand", spot: "kbowl", price: 1300 },
-  { n: 102, id: "kb_fountain", spot: "kbowl", price: 3800 },
-  { n: 103, id: "gs_day", spot: "gsky", price: 0 }, { n: 104, id: "gs_sunset", spot: "gsky", price: 800 }, { n: 105, id: "gs_night", spot: "gsky", price: 2200 },
-  { n: 106, id: "gs_rainbow", spot: "gsky", price: 4000 },
-  { n: 107, id: "gg_grass", spot: "gground", price: 0 }, { n: 108, id: "gg_clover", spot: "gground", price: 500 }, { n: 109, id: "gg_stone", spot: "gground", price: 1400 },
-  { n: 110, id: "gg_flowers", spot: "gground", price: 2600 },
-  { n: 111, id: "gf_white", spot: "gfence", price: 400 }, { n: 112, id: "gf_wood", spot: "gfence", price: 900 }, { n: 113, id: "gf_hedge", spot: "gfence", price: 2000 },
-  { n: 114, id: "gf_bamboo", spot: "gfence", price: 3500 },
-  { n: 115, id: "gl_bulbs", spot: "glamp", price: 500 }, { n: 116, id: "gl_paper", spot: "glamp", price: 1200 }, { n: 117, id: "gl_star", spot: "glamp", price: 2600 },
-  { n: 118, id: "gt_round", spot: "gtree", price: 1200 }, { n: 119, id: "gt_mango", spot: "gtree", price: 3500 }, { n: 120, id: "gt_cherry", spot: "gtree", price: 6000 },
-  { n: 121, id: "gt_house", spot: "gtree", price: 9000 },
-  { n: 122, id: "gh_box", spot: "gbird", price: 350 }, { n: 123, id: "gh_house", spot: "gbird", price: 900 }, { n: 124, id: "gh_bath", spot: "gbird", price: 1800 },
-  { n: 125, id: "gb_daisy", spot: "gflower", price: 300 }, { n: 126, id: "gb_tulip", spot: "gflower", price: 700 }, { n: 127, id: "gb_sun", spot: "gflower", price: 1500 },
-  { n: 128, id: "gb_rose", spot: "gflower", price: 2800 },
-  { n: 129, id: "gn_wood", spot: "gbench", price: 600 }, { n: 130, id: "gn_iron", spot: "gbench", price: 1600 }, { n: 131, id: "gn_swing", spot: "gbench", price: 3200 },
-  { n: 132, id: "gp_small", spot: "gpond", price: 1200 }, { n: 133, id: "gp_lily", spot: "gpond", price: 3000 }, { n: 134, id: "gp_koi", spot: "gpond", price: 5500 },
-  { n: 135, id: "gm_rope", spot: "ghammock", price: 1500 }, { n: 136, id: "gm_stripe", spot: "ghammock", price: 2800 }, { n: 137, id: "gm_rainbow", spot: "ghammock", price: 5000 },
-  { n: 138, id: "gpt_fern", spot: "gpot", price: 200 }, { n: 139, id: "gpt_cactus", spot: "gpot", price: 450 }, { n: 140, id: "gpt_bamboo", spot: "gpot", price: 1100 },
-  { n: 141, id: "gy_ball", spot: "gtoy", price: 150 }, { n: 142, id: "gy_tunnel", spot: "gtoy", price: 650 }, { n: 143, id: "gy_butterfly", spot: "gtoy", price: 1400 },
+  { n: 61, id: "kw_cream", spot: "kwall", price: 0 }, { n: 62, id: "kw_mint", spot: "kwall", price: 150 }, { n: 63, id: "kw_lemon", spot: "kwall", price: 300 },
+  { n: 64, id: "kw_check", spot: "kwall", price: 550 }, { n: 65, id: "kw_brick", spot: "kwall", price: 600 },
+  { n: 66, id: "kf_tile", spot: "kfloor", price: 0 }, { n: 67, id: "kf_wood", spot: "kfloor", price: 150 }, { n: 68, id: "kf_check", spot: "kfloor", price: 300 },
+  { n: 69, id: "kf_terra", spot: "kfloor", price: 500 },
+  { n: 70, id: "kv_day", spot: "kview", price: 0 }, { n: 71, id: "kv_rain", spot: "kview", price: 200 }, { n: 72, id: "kv_sunset", spot: "kview", price: 400 },
+  { n: 73, id: "kv_snow", spot: "kview", price: 700 },
+  { n: 74, id: "ksh_jars", spot: "kshelf", price: 200 }, { n: 75, id: "ksh_plates", spot: "kshelf", price: 300 }, { n: 76, id: "ksh_herbs", spot: "kshelf", price: 450 },
+  { n: 77, id: "ksh_teapots", spot: "kshelf", price: 800 },
+  { n: 78, id: "kp_pans", spot: "kpans", price: 250 }, { n: 79, id: "kp_garlic", spot: "kpans", price: 350 }, { n: 80, id: "kp_copper", spot: "kpans", price: 600 },
+  { n: 81, id: "kk_round", spot: "kclock", price: 250 }, { n: 82, id: "kk_fish", spot: "kclock", price: 400 }, { n: 83, id: "kk_cat", spot: "kclock", price: 700 },
+  { n: 84, id: "kr_white", spot: "kfridge", price: 450 }, { n: 85, id: "kr_mint", spot: "kfridge", price: 900 }, { n: 86, id: "kr_retro", spot: "kfridge", price: 2000 },
+  { n: 87, id: "kc_wood", spot: "kcounter", price: 350 }, { n: 88, id: "kc_blue", spot: "kcounter", price: 600 }, { n: 89, id: "kc_marble", spot: "kcounter", price: 1200 },
+  { n: 90, id: "ks_white", spot: "kstove", price: 450 }, { n: 91, id: "ks_red", spot: "kstove", price: 850 }, { n: 92, id: "ks_copper", spot: "kstove", price: 1500 },
+  { n: 93, id: "kt_round", spot: "ktable", price: 300 }, { n: 94, id: "kt_square", spot: "ktable", price: 500 }, { n: 95, id: "kt_picnic", spot: "ktable", price: 950 },
+  { n: 96, id: "kru_stripe", spot: "krug", price: 250 }, { n: 97, id: "kru_fish", spot: "krug", price: 350 }, { n: 98, id: "kru_lemon", spot: "krug", price: 600 },
+  { n: 99, id: "kb_fish", spot: "kbowl", price: 150 }, { n: 100, id: "kb_twin", spot: "kbowl", price: 300 }, { n: 101, id: "kb_stand", spot: "kbowl", price: 500 },
+  { n: 102, id: "kb_fountain", spot: "kbowl", price: 1200 },
+  { n: 103, id: "gs_day", spot: "gsky", price: 0 }, { n: 104, id: "gs_sunset", spot: "gsky", price: 300 }, { n: 105, id: "gs_night", spot: "gsky", price: 750 },
+  { n: 106, id: "gs_rainbow", spot: "gsky", price: 1000 },
+  { n: 107, id: "gg_grass", spot: "gground", price: 0 }, { n: 108, id: "gg_clover", spot: "gground", price: 350 }, { n: 109, id: "gg_stone", spot: "gground", price: 500 },
+  { n: 110, id: "gg_flowers", spot: "gground", price: 800 },
+  { n: 111, id: "gf_white", spot: "gfence", price: 250 }, { n: 112, id: "gf_wood", spot: "gfence", price: 450 }, { n: 113, id: "gf_hedge", spot: "gfence", price: 700 },
+  { n: 114, id: "gf_bamboo", spot: "gfence", price: 1100 },
+  { n: 115, id: "gl_bulbs", spot: "glamp", price: 300 }, { n: 116, id: "gl_paper", spot: "glamp", price: 500 }, { n: 117, id: "gl_star", spot: "glamp", price: 900 },
+  { n: 118, id: "gt_round", spot: "gtree", price: 500 }, { n: 119, id: "gt_mango", spot: "gtree", price: 1100 }, { n: 120, id: "gt_cherry", spot: "gtree", price: 2200 },
+  { n: 121, id: "gt_house", spot: "gtree", price: 3000 },
+  { n: 122, id: "gh_box", spot: "gbird", price: 250 }, { n: 123, id: "gh_house", spot: "gbird", price: 450 }, { n: 124, id: "gh_bath", spot: "gbird", price: 700 },
+  { n: 125, id: "gb_daisy", spot: "gflower", price: 200 }, { n: 126, id: "gb_tulip", spot: "gflower", price: 350 }, { n: 127, id: "gb_sun", spot: "gflower", price: 500 },
+  { n: 128, id: "gb_rose", spot: "gflower", price: 800 },
+  { n: 129, id: "gn_wood", spot: "gbench", price: 350 }, { n: 130, id: "gn_iron", spot: "gbench", price: 600 }, { n: 131, id: "gn_swing", spot: "gbench", price: 1200 },
+  { n: 132, id: "gp_small", spot: "gpond", price: 500 }, { n: 133, id: "gp_lily", spot: "gpond", price: 1000 }, { n: 134, id: "gp_koi", spot: "gpond", price: 2000 },
+  { n: 135, id: "gm_rope", spot: "ghammock", price: 600 }, { n: 136, id: "gm_stripe", spot: "ghammock", price: 900 }, { n: 137, id: "gm_rainbow", spot: "ghammock", price: 1500 },
+  { n: 138, id: "gpt_fern", spot: "gpot", price: 200 }, { n: 139, id: "gpt_cactus", spot: "gpot", price: 300 }, { n: 140, id: "gpt_bamboo", spot: "gpot", price: 500 },
+  { n: 141, id: "gy_ball", spot: "gtoy", price: 150 }, { n: 142, id: "gy_tunnel", spot: "gtoy", price: 350 }, { n: 143, id: "gy_butterfly", spot: "gtoy", price: 600 },
   { n: 144, id: "p_photo", spot: "pic", price: 0 },
   // A secret: the real Bean in a frame. Never sold or gifted; found by petting her cat (js/room.js).
   { n: 145, id: "p_bean", spot: "pic", price: 1, secret: true },
@@ -310,6 +310,21 @@ let xmasYear = christmasYear();
 
 /* ---------- saved on this device ---------- */
 const SAVE_KEY = "dropthebean.save.v2";
+const SHOP_FILTERS = ["hat", "neck", "sets", "bedroom", "kitchen", "garden", "help", "favorites"];
+// No room scripts are loaded yet. Check the ids against the visible catalog when opening it.
+const shopId = id => typeof id === "string" && /^[a-z0-9_]{1,32}$/.test(id);
+function cleanShop(shop = {}) {
+  const filter = SHOP_FILTERS.includes(shop?.filter) ? shop.filter : "hat";
+  const picks = {}, scroll = {};
+  for (const key of SHOP_FILTERS) {
+    if (shopId(shop?.picks?.[key])) picks[key] = shop.picks[key];
+    if (shop?.scroll?.[key] > 0) scroll[key] = Math.min(10000, Math.round(shop.scroll[key]));
+  }
+  const outfits = ["hat", "neck", "sets"].includes(shop?.outfits) ? shop.outfits : "hat";
+  const room = ["bedroom", "kitchen", "garden"].includes(shop?.room) ? shop.room : "bedroom";
+  return { filter, outfits, room, picks, scroll, affordable: shop?.affordable === true };
+}
+const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function freshSave() {
   return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0 }, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
     neck: "", necks: [], sound: true, music: true, track: 0, meow: 0, timer: true, shapes: false, calm: false,
@@ -317,7 +332,7 @@ function freshSave() {
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
-    xmasGift: 0,
+    xmasGift: 0, favorites: [], shop: cleanShop(),
     notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
@@ -456,6 +471,8 @@ function loadSave() {
     saveNotice = "Could not open your save. Restore in Name and saving.";
     return { ...freshSave(), setup: true };
   }
+  base.favorites = cleanFavorites(base.favorites);
+  base.shop = cleanShop(base.shop);
   base.meow = fixMeow(base.meow);
   base.xmasGift = cleanXmasYear(base.xmasGift);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
@@ -562,6 +579,8 @@ function makeCode() {
   data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(S.twists);                                      // twist cards seen
   data.rx = S.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
+  if (S.favorites.length) data.fav = S.favorites;
+  data.shop = cleanShop(S.shop);
   if (S.feather) data.ft = 1;
   const body = b64(new TextEncoder().encode(JSON.stringify(data)));
   return "BEAN-" + body + "-" + codeSum(body);
@@ -652,6 +671,8 @@ function readCode(text) {
   out.roll = count(ro[0], 99999); out.rollBest = Math.max(out.roll, count(ro[1], 99999));
   out.twists = unpackBits(d.tw, 32);                                  // older codes: no twist cards seen yet
   out.relaxSeen = d.rx === 1;
+  out.favorites = cleanFavorites(d.fav);
+  out.shop = cleanShop(d.shop);
   out.feather = d.ft === 1;
   return out;
 }
@@ -746,7 +767,14 @@ const WORDS = {
     thinking: "Thinking", hint_lost: "Try undo or restart",
     pick_cat: "Pick your cat", name_cat: "Tap the name to change it", no_hat: "None",
     tab_cats: "Cats", tab_hats: "Hats", tab_neck: "Neck", wear_tip: "Tap one to try it on or wear it.", buy_tip: "Tap it again to buy it.", outfits: "Outfits",
-    shop_outfits: "Hats and bow ties are in My cat",
+    shop_help: "Help", neckwear: "Neckwear", collections: "Collections", favorites: "Favorites",
+    first_nap: "First nap", rainy_afternoon: "Rainy afternoon", little_royalty: "Little royalty",
+    affordable: "I can afford", owned: "Owned", wearing: "Wearing", placed: "In room",
+    shop_short: "Need {0} more", shop_need: "Need {0} more coins", shop_wear: "Wear it", shop_place: "Place it",
+    buy_wear: "Buy and wear", buy_place: "Buy and place", shop_buy: "Buy {0}", buy_left: "{0} coins left after buying",
+    shop_fave: "{0} · {1} coins", shop_empty: "Nothing in this price range yet",
+    no_faves: "Tap a heart to save a favorite", all_items: "Show all", shop_open: "Finish level {0} to open the {1}",
+    shop_after: "After level {0}", shop_free: "Get collection", shop_get: "Get {0}?", get: "Get", shop_cost: "{0} coins",
     hat_bow: "Bow", hat_cap: "Nightcap", hat_flower: "Flower", hat_party: "Party hat", hat_crown: "Crown",
     hat_beanie: "Beanie", hat_tophat: "Top hat", hat_wizard: "Wizard hat", hat_santa: "Santa hat",
     neck_collar: "Bell collar", neck_bowtie: "Bow tie", neck_scarf: "Scarf", neck_sweater: "Christmas sweater",
@@ -793,7 +821,7 @@ const WORDS = {
     new_room: "New room: the {0}!",
     note_title: "A note for you", note_from: "Chapter {0}: {1}", note_where: "Read it again any time in the Album.",
     notes_none: "Finish a chapter to unlock your first note.", notes_count: "{0} of {1} notes unlocked",
-    save_now: "Save my progress", save_file_note: "Saves a small file. Keep it in Files, Notes or a chat with yourself.",
+    save_now: "Save my progress", save_file_note: "Keep the file in Files or Notes.",
     load_file: "Load a saved file", or_code: "Or use a code", last_saved: "Last saved: {0}", never_saved: "Not saved yet",
     saved_ok: "Saved! Keep that file somewhere safe.", saved_copy: "Saved as a code. Paste it somewhere safe.",
     load_sure: "This file has {0} stars. Replace this phone's progress with it?", load_yes: "Yes, load it", load_no: "Not now",
