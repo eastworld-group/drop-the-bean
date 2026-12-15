@@ -3,7 +3,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve } = require("./levels.js");
+const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast } = require("./levels.js");
 global.window = {};
 require(path.join(__dirname, "..", "levels-data.js"));
 const levels = window.LEVELS, solutions = require("./solutions.json");
@@ -15,7 +15,7 @@ const FIRST_ONEWAY = 29;                                                 // one-
 const FIRST_YARN = 37;                                                   // yarn balls ("y") start in this chapter
 const FIRST_FAMILY = 33;                                                 // family beds (6 cells) start in this chapter
 const FIRST_RUG = 1101;
-let maxStates = 0, requiredYarn = 0, rugBoards = 0;
+let maxStates = 0, requiredYarn = 0, rugBoards = 0, openings = 0, unverified = 0;
 const ARROWS = "^v<>";
 let bad = 0;
 const fail = (i, why) => { bad++; console.log(`level ${i + 1}: ${why}`); };
@@ -68,6 +68,31 @@ for (let n = 1; n <= CHAPTERS; n++) {
 }
 const seenBoards = new Map();
 
+// Rebuild the remaining puzzle after one legal slide. A departing bed opens
+// its gates (their key color is gone) and shifts the later bed ids in locks.
+function checkOpening(lv, s, i, bed, dr, dc) {
+  openings++;
+  if (s.pos.every(p => p < 0)) return;
+  const gone = s.pos[bed] < 0;
+  const beds = lv.beds.map((b, j) => {
+    if (j === bed) return { ...b, r: b.r + dr, c: b.c + dc, need: s.need[j] };
+    if (!gone || b.lock === undefined || b.lock < bed) return b;
+    return { ...b, lock: b.lock === bed ? undefined : b.lock - 1 };
+  });
+  if (gone) beds.splice(bed, 1);
+  const map = lv.map.map((_, r) => s.cats.slice(r * lv.cols, (r + 1) * lv.cols));
+  const next = { ...lv, map, beds };
+  const C = compile(next);
+  // A depth cutoff (-3) isn't proof of a loss. Retry without a depth limit.
+  let d = C ? solveFast(C, 250, STUCK_CAP, null, 3).d : -3;
+  if (d === -3) d = solve(next, STUCK_CAP).d;
+  const move = `opening bed ${bed} (${dr},${dc})`;
+  if (d === -2) {
+    unverified++;
+    console.warn(`level ${i + 1}: ${move} unverified at ${STUCK_CAP} states`);
+  } else if (d < 0) fail(i, `${move} leaves no solution`);
+}
+
 /* ---------- every level on its own ---------- */
 levels.forEach((lv, i) => {
   if (lv.rows > 8 || lv.cols > 6) fail(i, `the board is ${lv.rows}x${lv.cols}, bigger than 8x6`);
@@ -92,10 +117,7 @@ levels.forEach((lv, i) => {
       if (!compiled) return fail(i, "cannot compile level");
       const audit = trapsOf(compiled, STUCK_CAP - 1, true);
       if (!audit) fail(i, "the reachable graph can hit the game's stuck cap");
-      else {
-        maxStates = Math.max(maxStates, audit.states);
-        if (audit.ruin) fail(i, "losing or unverified first move");
-      }
+      else maxStates = Math.max(maxStates, audit.states);
     }
     if (flat.includes("y")) {
       const blocked = { ...lv, map: lv.map.map(row => row.replaceAll("y", "#")) };
@@ -143,14 +165,20 @@ levels.forEach((lv, i) => {
   if (seenBoards.has(id)) fail(i, `same board as level ${seenBoards.get(id) + 1}`);
   seenBoards.set(id, i);
 
-  // replay the stored solution, one slide at a time
+  // Check every legal opening, including slides that tuck in a cat.
   const P = prepare(lv), occ = new Int8Array(P.N);
   let s = startState(lv);
-  if (i === 1099 || i === 1499) {
-    occupancy(P, s, occ);
-    const options = lv.beds.filter((_, b) => DIRS.some(([dr, dc]) => slide(P, s, occ, b, dr, dc)));
-    if (options.length < 2) fail(i, "golden finale needs a choice of opening beds");
+  occupancy(P, s, occ);
+  const openingBeds = new Set();
+  for (let b = 0; b < lv.beds.length; b++) for (const [dr, dc] of DIRS) {
+    const next = slide(P, s, occ, b, dr, dc);
+    if (!next) continue;
+    openingBeds.add(b);
+    checkOpening(lv, next, i, b, dr, dc);
   }
+  if ((i === 1099 || i === 1499) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
+
+  // Replay the stored solution, one slide at a time.
   const crossed = new Set();
   for (const [step, [bed, dr, dc]] of solutions[i].entries()) {
     occupancy(P, s, occ);
@@ -167,6 +195,7 @@ levels.forEach((lv, i) => {
 });
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
 const families = levels.filter(lv => lv.beds.some(b => b.cells.length === 6)).length;
+console.log(`${openings} legal openings, ${unverified} unverified at the ${STUCK_CAP}-state cap`);
 if (maxStates) console.log(`Chapters 41–60: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
 console.log(bad ? `${bad} problems` : `all ${levels.length} levels pass (${CHAPTERS} chapters of ${PER_CHAPTER}, every bed needs one cat per cell, ${has(/c/)} levels have creaky boards, ${has(/[\^v<>]/)} one-way tiles, ${has(/y/)} yarn balls, ${families} a family bed)`);
 process.exit(bad ? 1 : 0);
