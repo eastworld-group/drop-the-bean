@@ -101,41 +101,76 @@ function topBar() {
 }
 
 /* ---------- the stage ---------- */
-// Her cat on the home stage. Keep the short gestures smooth even during idle frames.
-const homeCat = { blinkAt: 2, tiltAt: 9, side: 1, squishT: -9, fx: [], box: null };
+// Each gesture has its own rest interval. The neck and tail keep their own
+// clocks so a second tap can prolong the purr without restarting the hop.
+const homeCat = { blinkAt: 2, tiltAt: 1, side: 1, earAt: 3.5, ear: -1, pawAt: 5, paw: -1,
+  curlAt: 1.7, wrapAt: 10, squishT: -9, purrUntil: -9, purr: 0, neck: {}, fx: [], box: null };
 function homeUpdate(dt) {
   if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
   const h = homeCat;
-  if (time - h.blinkAt > 0.27) h.blinkAt = time + 4 + Math.random() * 4;
-  if (time - h.tiltAt > 1.8) { h.tiltAt = time + 6.2 + Math.random() * 7; h.side *= -1; }
+  if (S.calm) {
+    h.fx.length = 0; h.purr = 0; h.squishT = h.purrUntil = -9;
+    return;
+  }
+  h.purr = time > h.purrUntil + 0.56 ? 0 : clamp01(h.purr + (time < h.purrUntil ? dt / 0.18 : -dt / 0.56));
+  if (time - h.blinkAt > 0.62) h.blinkAt = time + 3 + Math.random() * 4;
+  if (time - h.tiltAt > 2.9) {
+    h.tiltAt = time + 2.5 + Math.random() * 5;
+    h.side = Math.random() < 0.5 ? 1 : -1;
+  }
+  if (time - h.earAt > 0.55) {
+    h.earAt = time + 2.5 + Math.random() * 6;
+    h.ear = Math.random() < 0.5 ? 1 : -1;
+  }
+  if (time - h.pawAt > 2.2) {
+    h.pawAt = time + 6 + Math.random() * 8;
+    h.paw *= -1; h.knead = Math.random() < 0.55;
+  }
+  if (time - h.curlAt > 1.5) h.curlAt = time + 2 + Math.random() * 5;
+  if (time - h.wrapAt > 6) h.wrapAt = time + 10 + Math.random() * 12;
   for (const f of h.fx) { f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt; }
-  h.fx = h.fx.filter(f => f.life > 0);
+  if (h.fx.length) h.fx = h.fx.filter(f => f.life > 0);
 }
-const homeBusy = () => !S.calm && (homeCat.fx.length > 0 || Math.abs(time - homeCat.blinkAt) < 0.3 ||
-  (time >= homeCat.tiltAt && time - homeCat.tiltAt < 1.8));
+// Even between gestures the plume sways and her weight shifts.
+const homeBusy = () => !S.calm;
 function purrHome() {
   const h = homeCat, b = h.box;
   sfx.purr();
   if (S.calm) return;
-  h.squishT = time;
+  if (!h.purr) h.squishT = time;
+  h.purrUntil = time + 1.64;
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 1.1, max: 1.1 });
 }
 function drawHomeCat(cx, cy, s) {
   const h = homeCat, seed = 3 + HEROES.indexOf(S.hero) * 1.7;
   const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, breath: 1, wag: 0 };
   if (!S.calm) {
-    const t = time + seed, glance = t % 12, tap = time - h.squishT;
-    const tilt = h.side * catPulse(time - h.tiltAt, 1.8);
-    const squint = catEase(tap, 0.11) - catEase(tap - 0.44, 0.17);
-    const jump = catPulse(tap - 0.09, 0.38);
-    const press = catPulse(tap, 0.17) * 0.05 + catPulse(tap - 0.41, 0.19) * 0.04;
-    pose.look = (catPulse(glance - 1, 2.6) - catPulse(glance - 7, 2.9) + tilt * 0.3) * (1 - squint);
-    pose.tilt = tilt * 0.135 + pose.look * 0.025;
-    pose.wag = 0.065 * Math.sin(t * 1.35) + 0.025 * Math.sin(t * 2.1) + jump * 0.035;
-    pose.blink = Math.max(catPulse(time - h.blinkAt, 0.27), squint);
-    pose.happy = squint > 0.8;
-    pose.sx = 1 + press * 0.65; pose.sy = 1 - press;
-    pose.hop = jump * 7;
+    const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
+    const purr = catEase(h.purr, 1);
+    const tilt = h.side * catPulse(glance - 0.38, 2.3) * (1 - purr);
+    const blink = catEase(time - h.blinkAt, 0.22) - catEase(time - h.blinkAt - 0.31, 0.31);
+    const jump = catPulse(tap - 0.1, 0.42);
+    const press = catPulse(tap, 0.2) * 0.076 + catPulse(tap - 0.46, 0.23) * 0.056 - jump * 0.044;
+    const twitch = catPulse(time - h.earAt, 0.24) - 0.33 * catPulse(time - h.earAt - 0.24, 0.31);
+    const flatten = 1.65 * catPulse(tap, 0.24) - 0.42 * catPulse(tap - 0.24, 0.3);
+    const wrap = (catEase(time - h.wrapAt, 1.45) - catEase(time - h.wrapAt - 4.4, 1.6))
+      * (1 - catEase(tap, 0.42) * purr);
+    const idle = catPulse(time - h.pawAt, 2.2) * (1 - purr) * (1 - wrap);
+    const knead = Math.max(h.knead ? idle : 0, purr * catEase(tap - 0.42, 0.32)) * Math.sin(t * 8.1);
+    pose.neckJoint = h.neck;
+    pose.look = h.side * (catEase(glance, 0.47) - catEase(glance - 1.9, 1)) * (1 - purr);
+    pose.tilt = tilt * 0.128 + pose.look * 0.026 - 0.039 * knead;
+    pose.nod = 1.9 * blink - 1.7 * jump + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
+    pose.shift = 1.24 * Math.sin(t * 0.92) + 1.65 * knead - h.paw * idle;
+    pose.haunch = jump * 1.8 - press * 14;
+    pose.earL = flatten - 0.25 * pose.look + (h.ear < 0 ? twitch : 0);
+    pose.earR = flatten * 0.87 + 0.3 * pose.look + (h.ear > 0 ? twitch : 0);
+    pose.sway = 1; pose.clock = t; pose.swish = tap; pose.wrap = wrap;
+    pose.curl = catPulse(time - h.curlAt, 1.5) + 0.65 * jump;
+    pose.pawLift = h.knead ? 0 : idle * 0.86; pose.pawSide = h.paw;
+    pose.kneadL = knead; pose.kneadR = -knead; pose.tuck = 0.56 * jump;
+    pose.blink = Math.max(blink, purr); pose.smile = purr;
+    pose.sx = 1 + press * 0.65; pose.sy = 1 - press; pose.hop = jump * 7;
     cy += press * s * 0.4;
   }
   drawCat(cx, cy, s, S.hero, pose);
@@ -249,7 +284,7 @@ function levelBed(x, y, s, n, stars, isNext, pressed) {
     label(text, x + s / 2, y + s * 0.6, Math.round(s * (text.length > 2 ? 0.27 : 0.32)), INK);
     return;
   }
-  if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { seed: 2, wake: 1, hat: S.hat, neck: S.neck, noShadow: true });
+  if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { seed: 2, wake: 1, sway: S.calm ? undefined : 0.7, hat: S.hat, neck: S.neck, noShadow: true });
   else drawCat(x + s / 2, y + s * 0.44, s * 0.64, skin(CAST[(n * 3 + 1) % CAST.length]), { seed: n, noShadow: true, hat: hatFor(skin(CAST[(n * 3 + 1) % CAST.length])), neck: neckFor(skin(CAST[(n * 3 + 1) % CAST.length])) });
   // number tag
   const numSize = Math.max(12, Math.round(s * 0.2)), th = numSize + 5;
@@ -297,6 +332,7 @@ function drawLevels(next, y0, y1) {
     if (n >= LEVELS.length) break;
     const bx = x0 + (i % colsN) * (bs + gap), by = top + Math.floor(i / colsN) * (bs + gap);
     const down = pressedIn(bx, by, bs, bs) ? 4 : 0;
+    if (n === next && !S.calm) nextCatMotion = time;
     const bob = n === next && !down && !S.calm ? Math.sin(time * 2.6) * 2.5 - 1 : 0;   // the next level gently bobs
     levelBed(bx, by + down + bob, bs, n, S.stars[n] || 0, n === next, !!down);
     buttons.push({ x: bx, y: by, w: bs, h: bs + 4, onTap: () => startLevel(n) });
@@ -425,8 +461,8 @@ function drawMyCat() {
   cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
   const age = time - wiggleT, wiggle = S.calm ? 0 : catPulse(age, 0.56);
   drawCat(W / 2, base - ps * 0.52, ps, S.hero, { wake: 1, hat: tryHat, neck: tryNeck, noShadow: true,
-    seed: 3, still: true, breath: 1, wag: S.calm ? 0 : 0.045 * Math.sin((time + 3) * 1.5),
-    lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, happy: wiggle > 0.8 });
+    seed: 3, still: true, breath: 1, sway: S.calm ? undefined : 0.7, clock: time + 3,
+    lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle });
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
@@ -832,7 +868,7 @@ function drawFloorCat(r, c, cat, sc) {
     const peek = !S.calm && cat.peek < 1 ? 0.6 + 0.4 * easeOutBack(cat.peek) : 1;
     const lost = overlay && overlay.kind === "lose";
     drawCat(cx, cy, cell * 0.95, key, { seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      nap: !lost, wake: lost ? (S.calm ? 1 : clamp01(overlay.t * 3)) : 0, wag: 0, breath: 1 });
+      nap: !lost, wake: lost ? (S.calm ? 1 : catEase(overlay.t, 1 / 3)) : 0, wag: 0, breath: 1 });
     if (S.shapes) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
       ctx.fillStyle = CATS[key].dark; oval(sx, sy, sr + 1.5, sr + 1.5); ctx.fill();
@@ -1160,7 +1196,7 @@ function drawOverlay() {
     const wake = !win ? 0 : S.calm ? 1 : catEase(o.t - i * 0.035, 0.3);
     drawCat(W / 2 + (i - middle) * step, y - 22, 64, k,
       { seed: i * 0.7, wake, noShadow: true, hat: hatFor(k), neck: neckFor(k), still: true, breath: 1,
-        hop, lean, wag: S.calm ? 0 : Math.sin(time * 1.8 + i) * 0.045 });
+        hop, lean, sway: win && !S.calm ? 0.7 : undefined, clock: time + i, wag: 0 });
   });
   card(x, y, cw, ch);
   label(win ? t("win") : t("lose"), W / 2, y + 44, 29, INK, 900);
