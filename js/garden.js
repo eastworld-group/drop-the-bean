@@ -115,10 +115,10 @@ ROOMS.push({ id: "garden", spots: GARDEN_SPOTS, wallY: GWALL_Y, base: drawGarden
   pieces: ["gsky", "gground"],
   styles: [
     { id: "g_sunny", put: ["gs_day", "gg_grass"] },          // free
-    { id: "g_clover", put: ["gs_day", "gg_clover"] },        // 500
-    { id: "g_sunset", put: ["gs_sunset", "gg_stone"] },      // 800 + 1400 = 2200
-    { id: "g_night", put: ["gs_night", "gg_clover"] },       // 2200 + 500 = 2700
-    { id: "g_rainbow", put: ["gs_rainbow", "gg_flowers"] },  // 4000 + 2600 = 6600
+    { id: "g_clover", put: ["gs_day", "gg_clover"] },
+    { id: "g_sunset", put: ["gs_sunset", "gg_stone"] },
+    { id: "g_night", put: ["gs_night", "gg_clover"] },
+    { id: "g_rainbow", put: ["gs_rainbow", "gg_flowers"] },
   ],
   decor: ["gtree", "gbench", "ghammock", "gpond", "gflower", "gpot", "gbird", "glamp", "gfence", "gtoy"] });
 

@@ -111,6 +111,11 @@ function pressedIn(x, y, w, h) {
   return !!press && !press.moved && press.x >= x && press.x <= x + w && press.y >= y && press.y <= y + h;
 }
 
+// Expand small drawings around their center without changing the artwork.
+function tapBox(x, y, w, h) {
+  const width = Math.max(44, w), height = Math.max(44, h);
+  return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
+}
 function roundButton(x, y, size, icon, onTap, o) {
   o = o || {};
   const down = !o.dim && pressedIn(x, y, size, size) ? 3 : 0;
@@ -126,7 +131,7 @@ function roundButton(x, y, size, icon, onTap, o) {
     ctx.fillStyle = "#FFFFFF"; ctx.font = `800 13px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(o.badge), bx, by + 1);
   }
-  if (!o.dim) buttons.push({ x: x - 4, y: y - 4, w: size + 8, h: size + 12, onTap });
+  if (!o.dim) buttons.push({ ...tapBox(x - 4, y - 4, size + 8, size + 12), onTap });
 }
 
 // One button system: "primary" is orange and filled (the main thing to do), the rest are cream
@@ -145,7 +150,7 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
   label(text, x + w / 2, y + h / 2 + 1 + down, Math.round(h * (o.text || 0.38)),
     primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20);
   ctx.restore();
-  if (!o.dim) buttons.push({ x, y, w, h: h + 5, onTap });
+  if (!o.dim) buttons.push({ ...tapBox(x, y, w, h + 5), onTap });
 }
 
 function pill(x, y, w, h, fill) {

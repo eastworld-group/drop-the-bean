@@ -126,10 +126,10 @@ ROOMS.push({ id: "kitchen", spots: KITCHEN_SPOTS, wallY: KWALL_Y, base: drawKitc
   pieces: ["kwall", "kfloor", "kview"],
   styles: [
     { id: "k_sunny", put: ["kw_cream", "kf_tile", "kv_day"] },       // free
-    { id: "k_mint", put: ["kw_mint", "kf_wood", "kv_rain"] },        // 300 + 400 + 500 = 1200
-    { id: "k_picnic", put: ["kw_check", "kf_wood", "kv_day"] },      // 1800 + 400 = 2200
-    { id: "k_lemon", put: ["kw_lemon", "kf_check", "kv_sunset"] },   // 900 + 1100 + 1200 = 3200
-    { id: "k_brick", put: ["kw_brick", "kf_terra", "kv_snow"] },     // 3200 + 2400 + 3000 = 8600
+    { id: "k_mint", put: ["kw_mint", "kf_wood", "kv_rain"] },
+    { id: "k_picnic", put: ["kw_check", "kf_wood", "kv_day"] },
+    { id: "k_lemon", put: ["kw_lemon", "kf_check", "kv_sunset"] },
+    { id: "k_brick", put: ["kw_brick", "kf_terra", "kv_snow"] },
   ],
   decor: ["kfridge", "kcounter", "kstove", "ktable", "krug", "kshelf", "kpans", "kclock", "kbowl"] });
 

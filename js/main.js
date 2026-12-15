@@ -34,6 +34,12 @@ cv.addEventListener("pointerdown", e => {
   drag = null;
   press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
   if (overlay) { if (overlay.kind === "roompick") rowDrag = rowAt(e.clientX, e.clientY, ["pick"]); return; }   // the picker's tiles slide too
+  if (screen === "shop" && shopBox) {
+    shopVel = 0;
+    const b = shopBox;
+    if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y && press.y <= b.y + b.h)
+      shopDrag = { scroll: S.shop.scroll[S.shop.filter] || 0, y: press.y, t: time };
+  }
   if (screen === "chapters") { chapDrag = { y0: e.clientY, s0: chapScroll, y: e.clientY, t: time }; chapVel = 0; }
   if (screen === "mycat") rowDrag = rowAt(e.clientX, e.clientY, ["cats", "outfits"]);   // a row of cats or outfits can slide sideways
   if (screen === "room") rowDrag = rowAt(e.clientX, e.clientY, ["decor"]);           // and the row of spot names in My room
@@ -54,6 +60,12 @@ cv.addEventListener("pointermove", e => {
   if (drag && !overlay) dragTo(e.clientX, e.clientY);
   if (screen === "room") roomStroke(e.clientX, e.clientY);          // stroking her cat in My room
   if (rowDrag && press.moved) dragRow(e.clientX);                     // sliding a row (My cat, My room)
+  if (shopDrag && press.moved) {
+    const dt = Math.max(1 / 120, time - shopDrag.t);
+    shopVel = lerp(shopVel, (shopDrag.y - e.clientY) / dt, 0.5);
+    shopDrag.y = e.clientY; shopDrag.t = time;
+    shopScroll(shopDrag.scroll + press.y - e.clientY);
+  }
   if (chapDrag && press.moved) {                      // dragging the chapter list
     const dt = Math.max(1 / 120, time - chapDrag.t);
     chapVel = lerp(chapVel, -(e.clientY - chapDrag.y) / dt, 0.5);
@@ -66,6 +78,10 @@ function release() {
   wakeSound();                                        // an iPhone only lets sound start as a finger lifts
   if (drag && beds.includes(drag.bed)) { drag.bed.dropT = time; sfx.drop(); }   // put down: a little squish and a soft thud
   drag = null; rowDrag = null;
+  if (shopDrag) {
+    if (!press?.moved || S.calm || time - shopDrag.t > 0.12) shopVel = 0;
+    shopDrag = null;
+  }
   if (chapDrag) { if (!press || !press.moved || time - chapDrag.t > 0.12) chapVel = 0; chapDrag = null; }
   // A card that opened under her finger needs a tap of its own.
   if (press && !press.moved && press.overlay === overlay) {
@@ -93,6 +109,7 @@ cv.addEventListener("pointerup", e => { if (ours(e)) release(); });
 cv.addEventListener("pointercancel", e => {
   if (!ours(e)) return;
   drag = null; press = null; chapDrag = null; rowDrag = null;
+  shopDrag = null; shopVel = 0;
   if (typeof chapVel !== "undefined") chapVel = 0;
   if (typeof strokeAt !== "undefined") strokeAt = null;
   if (typeof pet !== "undefined" && pet) pet.rub = 0;
@@ -121,10 +138,11 @@ function update(dt) {
     xmasYear = christmasYear();
   }
   if (fade > 0) fade = Math.max(0, fade - dt * 4);
-  if (toastMsg && toastMsg.homeOnly && (screen !== "home" || overlay)) toastMsg = null;
-  if (toastMsg) { toastMsg.t += dt; if (toastMsg.t > 2) toastMsg = null; }
+  updateToast(dt);
   if (screen === "room") roomUpdate(dt);
   if (screen === "chapters") chaptersUpdate(dt);
+  if (screen === "shop") shopUpdate(dt);
+  if (overlay?.kind === "win") noticeFavorite(overlay);
   if (screen !== "game") {
     // Hold the dimmed stage while the card keeps its own clock. Input
     // guards, toasts and music still use elapsed time.
@@ -224,8 +242,6 @@ function frame(now) {
   try {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now; time += dt;
-    // Give a save warning its own turn, even if a reminder came up too.
-    if (typeof saveNotice !== "undefined" && saveNotice && !toastMsg) { toast(saveNotice); saveNotice = ""; }
     update(dt);
     musicTick();
     // When nothing is moving and nobody is touching, draw less often to save battery.
@@ -233,8 +249,8 @@ function frame(now) {
       popups.length || time - lastPushT < 0.6 || leaving.length || confetti.length || introT < 2 ||
       (overlay && (overlay.t < 2 || (!S.calm && overlay.kind === "win"))));
     const stageBusy = overlay ? overlay.t < 0.6 : (screen === "home" && homeBusy()) ||
-      (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel);
-    const busy = fade > 0 || toastMsg || time - lastInput < 2.5 || time >= nextCatMotion ||
+      (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel);
+    const busy = fade > 0 || (toastMsg && !toastMsg.sticky) || time - lastInput < 2.5 || time >= nextCatMotion ||
       boardBusy || stageBusy || (screen === "room" && roomBusy());
     if (busy || screen !== drawnScreen || now - lastDraw >= IDLE_MS) {
       lastDraw = now; drawnScreen = screen;
