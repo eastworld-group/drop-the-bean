@@ -39,7 +39,11 @@ function go(where) {
   if (where === "home" && screen !== "home" && typeof maybeRemindSave === "function") setTimeout(maybeRemindSave, 600);
   if (where === "home") saveProgress();
   else save();                                        // keeps the time played and anything else that changed
+  opening = discovery = tapPulse = null;
+  uiUntil = 0;
+  finishStickers();
   screen = where;
+  if (!hasTabs()) indicators.clear();
   purchase = null;
   screenAt = time;
   exitFrame = null;
@@ -439,7 +443,7 @@ function doStep(bed, dr, dc) {
     if (pendingSteps.length > SPOT_UNDO) pendingSteps.shift();
     checkStuck();
   }
-  if (catsLeft === 0 && !overlay) finish("win", LEAVE + 0.1);
+  if (catsLeft === 0 && !overlay) finish("win", S.calm ? 0 : 0.30);
   return true;
 }
 
@@ -479,8 +483,8 @@ function comboStep(bed) {
     popups = popups.filter(p => p.kind !== "combo");     // one bubble at a time: the newest
     // Keep the cheer clear of the faces, even on a tall bed at the edge.
     const [x] = bedCenter(bed, gx + bed.c * cell, gy + bed.r * cell);
-    const y = gy + bed.r * cell - Math.min(17, cell * 0.33);
-    popups.push({ kind: "combo", text: "x" + n, x, y, t: 0, life: 1.1 });
+    const row = bed.r + Math.min(...bed.cells.map(([r]) => r));
+    popups.push({ kind: "combo", text: "x" + n, col: (x - gx) / cell, row, t: 0, life: 1.1 });
   }
   if (n >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
@@ -589,32 +593,31 @@ function finish(kind, delay) {
 
 function burst(x, y, type, color, n) {
   if (S.calm) return;
-  n = Math.min(n, 36 - effects.length);
+  n = Math.min(n, FX_LIMIT - effects.length - confetti.length);
   const small = type === "heart" || type === "glint" || type === "spark";
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, sp = small ? 40 + Math.random() * 80 : 50 + Math.random() * 130;
     const life = type === "heart" ? 0.8 : type === "glint" ? 0.45 : type === "spark" ? 0.4 : 0.55;
-    effects.push({ type, color, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (type === "heart" ? 110 : 30),
+    effects.push({ type, tint: type === "heart" ? 2 : type === "puff" ? 1 : i % 3, x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - (type === "heart" ? 110 : 30),
       life, max: life, rot: Math.random() * 6 });
   }
 }
 // An ordinary win: a few soft gold sparkles drift up and fade. Calm motion: none.
 function softSparkle() {
   if (S.calm) return;
-  confetti.length = 0;
+  effects.length = confetti.length = 0;
   for (let i = 0; i < 9; i++) {
     confetti.push({ soft: true, x: W / 2 + (Math.random() - 0.5) * Math.min(W, 320), y: H * (0.3 + Math.random() * 0.4), vx: (Math.random() - 0.5) * 8,
-      vy: -14 - Math.random() * 16, rot: 0, spin: 0, life: 0.85 + Math.random() * 0.35, max: 1.2, r: 3 + Math.random() * 3, color: "#FFD23F" });
+      vy: -14 - Math.random() * 16, rot: 0, spin: 0, life: 0.9, max: 0.9, r: 4 + Math.random() * 3, tint: i % 3 });
   }
 }
 function throwConfetti() {
   if (S.calm) return;
-  const palette = ["#FFD780", "#FFA6B9", "#BFE8CD", "#E3DAFF"];
-  confetti.length = 0;
-  for (let i = 0; i < 24; i++) {
+  effects.length = confetti.length = 0;
+  for (let i = 0; i < FX_LIMIT; i++) {
     confetti.push({ x: Math.random() * W, y: -12 - Math.random() * 80, vx: (Math.random() - 0.5) * 56,
       vy: 145 + Math.random() * 175, rot: Math.random() * 6, spin: (Math.random() - 0.5) * 8,
-      w: 5, h: 9, color: palette[i % palette.length], life: 1.2 });
+      tint: i % 3, life: 0.9, max: 0.9 });
   }
 }
 

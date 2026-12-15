@@ -239,6 +239,7 @@
       dt = dt || 1 / 60;
       for (let i = 0; i < n; i++) {
         time += dt; if (typeof frameNo === "number") frameNo++; update(dt); render();
+        if (particlesDrawn > 24 || S.calm && particlesDrawn) throw new Error("visible particle budget");
         if (overlay && !(overlay.delay > 0)) (window.__kindsDrawn = window.__kindsDrawn || new Set()).add(overlay.kind);   // which cards really got drawn
       }
     },
@@ -255,7 +256,7 @@
       S.sound = false; S.music = false; S.calm = !!calm;
       overlay = null; toastMsg = null; paused = false; aim = null; thinking = null; drag = null; press = null;
       stuck = false; stuckJob = null; hinting = false; chapDrag = null; chapVel = 0; page = -1; fade = 0;
-      purchase = exitFrame = null; uiUntil = 0; stickerAt.clear(); screen = "home"; layout();
+      opening = discovery = purchase = exitFrame = tapPulse = null; uiUntil = stickerEnd = 0; stickerAt.clear(); indicators.clear(); screen = "home"; layout();
     },
     emptySave() { return JSON.stringify(freshSave()); },
     // A save with everything: 3 stars and a paw stamp on every level, lots of coins, every cat,
@@ -634,6 +635,77 @@
       overlay = { kind: "loadsave", t: 0, delay: 0, at: time - 1, got };
       this.frames(2);
     },
+    motionChecks(steps, crowded) {
+      const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+      S.setup = true; S.xmasGift = xmasYear;
+      screen = "home"; opening = { t: 0 };
+      this.frames(1, 0.16);
+      check(opening && !buttons.length && !particlesDrawn, "opening controls or effects");
+      if (typeof PointerEvent !== "undefined") {
+        for (const type of ["pointerdown", "pointerup"])
+          cv.dispatchEvent(new PointerEvent(type, { pointerId: 8, clientX: W / 2, clientY: H / 2 }));
+      } else finishOpening();
+      check(!opening && screen === "home" && !press, "intro skip");
+      opening = { t: 0 };
+      overlay = { kind: "calendar", t: 0, delay: 0, at: time };
+      const original = drawCat;
+      let cats = 0;
+      try {
+        drawCat = (...args) => { cats++; original(...args); };
+        const end = S.calm ? 0.4 : 2.2;
+        for (let i = 1; i < end * 30 - 0.01; i++) this.frames(1, 1 / 30);
+        check(opening && !buttons.length && !overlay.t, "opening hid or advanced a pending card");
+        check(S.calm ? !cats : cats > 0, "title-only Calm opening");
+        this.frames(1, 1 / 30);
+        check(!opening && !overlay.t, "opening duration");
+      } finally { drawCat = original; }
+      const tap = () => { press = { x: W / 2, y: H / 2, overlay, moved: false, at: time }; release(); };
+      for (const age of [0.02, 0.50]) {
+        overlay = null;
+        const why = this.replay(0, steps, false);
+        check(!why, why);
+        this.frames(1, age);
+        if (S.calm && age > CARD_IN) continue;
+        const card = overlay, coins = S.coins;
+        tap(); this.frames(2);
+        check(card === overlay && card.rang && !card.delay && card.starsRung === card.stars &&
+          !feedbackBusy() && S.coins === coins, "partial win skip");
+        check(!effects.length && !confetti.length && !popups.length && !flying.length &&
+          !leaving.length && !particlesDrawn, "win effects after skip");
+      }
+      go("home");
+      giveChristmasGift();
+      this.frames(1, 0.02); tap(); this.frames(1);
+      check(overlay?.skipped && cardWake(overlay) === 1 && buttons.length === 2 && !particlesDrawn, "early unwrap skip");
+      startLevel(14); this.closeStartCard(); this.frames(1, 2);
+      for (const [id, dr, dc] of crowded.slice(0, 6)) {
+        doStep(beds.find(b => b.id === id), dr, dc);
+        this.frames(1, 0.12);
+      }
+      check(popups.length === 1 && comboLane(popups[0]).y < gy, "crowded combo lane");
+      go("room"); S.roomView = 0; this.frames(1, 0.4);
+      S.room.own = S.room.own.filter(id => id !== "p_bean");
+      foundRealBean(); this.frames(1, 0.27);
+      check(S.calm ? !discovery : !!discovery, "discovery timing");
+      if (!S.calm) tap();
+      check(!discovery && roomPut("pic") === "p_bean", "discovery skip");
+      S.coins = 1000; S.hats = []; S.hat = "";
+      openShop(); shopFilter("hat"); shopAction("bow"); buyYes();
+      this.frames(1, 0.08);
+      const paid = S.coins;
+      let dispatched = false;
+      buttons = [{ x: 0, y: 0, w: W, h: H, onTap: () => { dispatched = true; } }];
+      tap();
+      check(!dispatched && !purchase && S.hat === "bow" && S.coins === paid, "purchase skip fell through");
+      openAlbum(); albumTab = "stickers"; this.frames(1, 0.04); tap(); this.frames(1);
+      check(!stickerPlaying() && !particlesDrawn && !feedbackBusy(), "sticker skip");
+      const distances = [30, 60, 120].map(hz => {
+        let v = 800, x = 0;
+        for (let i = 0; i < 2 * hz; i++) { x += coastDistance(v, 1 / hz); v *= Math.exp(-4 / hz); }
+        return x;
+      });
+      check(distances.every(x => Math.abs(x - 198) < 1e-7), "refresh-dependent coast");
+    },
     rewardFrames() {
       const check = (ok, msg) => { if (!ok) throw new Error(msg); };
       const tap = (x, y) => { press = { x, y, overlay, moved: false, at: time }; release(); };
@@ -681,7 +753,7 @@
       startLevel(0);
       burst(100, 100, "spark", "#FFFFFF", 100);
       throwConfetti();
-      check(effects.length <= 36 && confetti.length <= 24, "burst budget");
+      check(effects.length + confetti.length <= 24, "burst budget");
       check(!S.calm || (!effects.length && !confetti.length), "particles in calm mode");
       overlay = { kind: "win", t: 0, delay: 0, stars: 3, coins: 25, left: 20, room: 1, party: true, perfect: true };
       sample();
@@ -705,7 +777,7 @@
         buyYes();
         this.frames(1, 0.23);
         if (!purchase?.target || !purchase.bank || S.coins !== left) throw new Error("purchase flight " + id);
-        this.frames(1, 0.31); this.frames(1, 0.13); this.frames(1, 0.32);
+        this.frames(1, 0.31); this.frames(1, 0.13); this.frames(1, 0.34);
         if (purchase || S.coins !== left) throw new Error("purchase did not settle " + id);
       }
     },
@@ -1206,7 +1278,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5;
+    planned = N + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -1287,6 +1359,10 @@
               g.lib.daily(solutions[di]);
             });
             record("screens", `Daily nap, played to the win card [${where}]`, why);
+          }
+          if ([320, 375, 430].includes(w)) {
+            const missing = kinds.filter(k => !g.ev("window.__kindsDrawn").has(k));
+            record("screens", "All card kinds rendered [" + where + "]", missing.length ? missing.join(", ") : null);
           }
           // Cards found in the code that this page has no setup for: fine if the game opened them
           // itself during the tests above; otherwise try a bare one.
@@ -1381,6 +1457,7 @@
     card("buy", "Buy card for every powerup, hat, neck thing and a room thing", g => g.lib.buy());
     card("note", "Love note cards", g => g.lib.note());
     card("loadsave", "Load a save card", g => g.lib.loadsave());
+    card("win", "Opening, Calm, skips and scroll timing", g => g.lib.motionChecks(LAST_LEVEL_GUESS.first, LAST_LEVEL_GUESS.crowded));
     card("gift", "Gift, chest, note, calendar and result transitions", g => g.lib.rewardFrames());
     card("buy", "Coin and item flights, wear and place", g => g.lib.purchaseFrames());
     card("chest", "Treasure chest cards", g => g.lib.chest());
@@ -1396,6 +1473,8 @@
 
   function dataChecks(LEVELS, solutions, CH, CAST, floorTiles, g) {
     const N = LEVELS.length;
+    LAST_LEVEL_GUESS.first = solutions[0];
+    LAST_LEVEL_GUESS.crowded = solutions[14];
     LAST_LEVEL_GUESS.i = Math.min(N - 1, CH - 1); LAST_LEVEL_GUESS.steps = solutions[LAST_LEVEL_GUESS.i] || [];
     const list = (bad, what) => (bad.length ? plural(bad.length, what) + ": " + bad.slice(0, 5).join("; ") + (bad.length > 5 ? "; ..." : "") : null);
     record("data", `There are ${N} levels and ${solutions.length} stored solutions`, N === solutions.length ? null : "the counts are different");

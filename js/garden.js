@@ -106,7 +106,7 @@ function drawGardenBase() {
   if (xmasYear) {
     ctx.fillStyle = roomShade(GROUND_Y, RH - GROUND_Y, "rgba(242,250,255,0.87)", "rgba(224,242,255,0.46)");
     ctx.fillRect(0, GROUND_Y, RW, RH - GROUND_Y);
-    drawSnow(0, 0, RW, RH, 46, 1.25);
+    weatherSnow(0, 0, RW, RH, 12, 1.25);
   }
 }
 

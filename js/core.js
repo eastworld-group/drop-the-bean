@@ -16,7 +16,27 @@ const MEOW_COUNT = 3;                // meow sounds to choose from (MEOW_FILES, 
 const LEAVE = 0.95;                 // seconds a full bed takes to wake its cats, cheer and go
 const lerp = (a, b, v) => a + (b - a) * v;
 const clamp01 = v => Math.max(0, Math.min(1, v));
-const easeOutBack = v => { const c = 1.70158; return 1 + (c + 1) * Math.pow(v - 1, 3) + c * Math.pow(v - 1, 2); };
+function easeOutBackK(u, k = 1.2) {
+  const v = clamp01(u) - 1;
+  return 1 + (k + 1) * v ** 3 + k * v ** 2;
+}
+const easeOutBack = u => easeOutBackK(u);
+const easeInCubic = u => clamp01(u) ** 3;
+const easeInOutSine = u => (1 - Math.cos(Math.PI * clamp01(u))) / 2;
+const arcHeight = u => 4 * u * (1 - u);
+
+// One clock for parcels, purchases, badges and discoveries. The drawing
+// owns the endpoints, so resizing never invalidates a flight.
+const REWARD_LAND = 0.80, REWARD_END = 1, STAGGER = 0.14;
+function rewardBeat(age) {
+  if (S.calm) age = REWARD_END;
+  const u = easeInOutSine((age - 0.33) / 0.47);
+  const settle = catPulse(age - REWARD_LAND, 0.20);
+  return {
+    u, arc: arcHeight(u), landed: age >= REWARD_LAND,
+    scale: 1 - 0.08 * catPulse(age, 0.15) + 0.30 * catPulse(age - 0.15, 0.18) + 0.12 * settle,
+  };
+}
 
 /* ---------- canvas ---------- */
 const cv = document.getElementById("game");
