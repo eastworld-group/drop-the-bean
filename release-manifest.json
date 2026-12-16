@@ -1,5 +1,5 @@
 {
-  "release": "drop-the-bean-v37",
+  "release": "drop-the-bean-v38",
   "entries": {
     "./": {
       "size": 3431,
@@ -14,20 +14,20 @@
       "sha256": "b329f8d2a63ea72357e06137bc46b427b71b0d86290b45029277cd3444a66d81"
     },
     "js/core.js": {
-      "size": 110028,
-      "sha256": "22728459725bc449d51bea14cd531d9ed764515e7ea78c4943940b2b64558889"
+      "size": 112331,
+      "sha256": "88225bb62577c371bed2e7af633eb1af072e0ae7451d9b0a7b770c64ffe9dea7"
     },
     "js/art.js": {
       "size": 112406,
       "sha256": "50fc86a57fb1d9e8530e7fb73f85ac5460d02699b01f542bae7b78d8b2a3665c"
     },
     "js/play.js": {
-      "size": 61655,
-      "sha256": "c7dea7850bf524dede495234dd0a21cb106bcda3ff059d17fff13336dce9b702"
+      "size": 62722,
+      "sha256": "e49a4f3022aba65e30a0a0c45e132890566632325474e791a05ea6e21329bc31"
     },
     "js/screens.js": {
-      "size": 168077,
-      "sha256": "a002fd995c605a61b04e2c041d76f3626810182a266e9a742dac418d9ad478d0"
+      "size": 170948,
+      "sha256": "14d2ca40e40a552fbd280ee6fd8a5a590f6ad8a01ff03394725351cbb627b51e"
     },
     "js/room.js": {
       "size": 187872,
