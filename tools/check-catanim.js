@@ -2901,6 +2901,104 @@ roomBGame().guard();
 function roomBGame(ref=null) { return companionGame(ref,12345,roomBFixture); }
 // ----- END ROOM-B -----
 
+// Replay a level that reaches every tier before the last cat.
+// Peak-stretch bounds must clear both the current and destination tiles.
+function comboChecks() {
+  return path => {
+    opening = null;
+    for (const [w,h,top,bottom] of [[320,568,20,0],[375,667,0,0],[430,932,59,34]]) {
+      Object.assign(window, {innerWidth:w,innerHeight:h,devicePixelRatio:1});
+      safeArea = () => ({ t:top, b:bottom });
+      resize();
+      for (const calm of [false,true]) {
+        S = freshSave();
+        Object.assign(S,{setup:true, sound:false, music:false, calm});
+        startLevel(24);
+        const advance = frames => {
+          for (let i = 0; i < frames; i++) { time += 1/60; update(1/60); }
+          render();
+          assert(particlesDrawn <= (calm ? 0 : 24));
+        };
+        function inspect() {
+          const p = popups[0], lane = p?.lane;
+          assert(lane && (!p.word || lane.bw > lane.badge), [w,h,calm,p?.count]);
+          const {x,y,half,head} = lane;
+          assert(x >= half && x <= W - half && y >= topY + 112 + head && y <= H - bottom - 92 - head);
+          const clear = (r,c) => assert(Math.abs(gx+(c+.5)*cell-x) >= half+cell/2 ||
+            Math.abs(gy+(r+.5)*cell-y) >= head+cell/2, [w,calm,p.count,r,c]);
+          for (const b of beds.concat(leaving)) for (const [r,c] of b.cells) {
+            clear(b.r+r, b.c+c);
+            clear(b.y+r, b.x+c);
+          }
+          floorCats.forEach((row,r) => row.forEach((cat,c) => { if (cat) clear(r,c); }));
+        }
+        advance(120);
+        const seen = [];
+        for (const [id,dr,dc] of path) {
+          const before = catsLeft;
+          assert(doStep(beds.find(b => b.id === id), dr, dc));
+          advance(10);
+          if (before !== catsLeft && combo >= 3) {
+            inspect();
+            if (popups[0].word) seen.push(combo);
+          }
+          if (combo === 10) break;
+        }
+        assert.deepEqual(seen, [3,5,7,10]);
+        advance(115);
+        assert(popups[0].finale);
+        inspect();
+      }
+    }
+    // Exercise the actual bell scheduling with a silent Web Audio stand-in.
+    const notes = [], muted = [];
+    actx = { state:"running", currentTime:1, createGain:() => ({
+      connect(){}, gain:{setTargetAtTime:v => muted.push(v)}
+    }) };
+    tone = (f,d,o) => notes.push([f,o.at,o.vol]);
+    sfx.combo(1); sfx.cascade(10);
+    assert.equal(notes.length,0);
+    S.sound = true;
+    for (const calm of [false,true]) {
+      S.calm = calm;
+      notes.length = 0;
+      sfx.cascade(10);
+      const fundamental = notes.filter((_,i) => i % (calm ? 2 : 3) === 0);
+      assert.equal(fundamental.length,calm ? 4 : 8);
+      fundamental.forEach(([freq,at,vol],i) => {
+        assert(!i || freq > fundamental[i-1][0]);
+        assert(Math.abs(at - 1 - i*.08) < 1e-8);
+        assert(!calm || vol < .05);
+      });
+      cancelCombo();
+      assert.equal(bellBus,null);
+    }
+    assert.deepEqual(muted,[0,0]);
+    const recordings = [];
+    playRec = (id,o) => { recordings.push([id,o.rate,o.delay,o.vol]); return true; };
+    for (const calm of [false,true]) {
+      S.calm = calm;
+      for (let i = 0; i <= 10; i++) {
+        notes.length = 0;
+        const delay = i % 2 ? .09 : 0;
+        sfx.tuck(i, delay);
+        assert.deepEqual(recordings.pop(), [i ? "tuck2" : "tuck", 2 ** (Math.min(i,8)/12), delay, delay ? .75 : 1]);
+        assert.equal(notes.length > 0, i > 0 && (!calm || i % 2 === 0));
+      }
+    }
+    S.music = true;
+    for (const id of TRACK_IDS) {
+      S.track = id;
+      notes.length = 0;
+      sfx.cascade(4);
+      assert(Number.isFinite(BELL_ROOT[id]));
+      assert.equal(notes[0][0], 440 * 2 ** ((BELL_ROOT[id] - 69) / 12));
+    }
+    console.log("Tuck tiers, chain end, phone clearances, muted and Calm bells pass");
+  };
+}
+companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
+
 const checks = game(null, poseCanvas());
 companionGame().guard();
 game(null,poseCanvas()).jointGuard();

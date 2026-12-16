@@ -396,9 +396,9 @@ function freshSave() {
     daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
-    // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
+    // stats: cats tucked in, seconds played, longest daily streak, gifts opened, longest tuck chain.
     xmasGift: 0, favorites: [], shop: cleanShop(), legacyChapterStickers: 0,
-    notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
+    notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0, bestChain: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
     // roll: perfect levels in a row now (3 stars, no powerups). rollBest: the most ever in a row.
@@ -595,6 +595,7 @@ function loadSave() {
   }
   return unpackSave(got, raw);
 }
+const cleanChain = n => Number.isSafeInteger(n) && n > 0 && n <= 999 ? n : 0;
 function unpackSave(got, raw) {
   const base = freshSave();
   if (got) {
@@ -626,6 +627,7 @@ function unpackSave(got, raw) {
   if (base.dailySpot && !base.dailySpot.daily) base.dailySpot = null;
   protectSpots(base, original);
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
+  base.stats.bestChain = cleanChain(base.stats.bestChain);
   base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
   base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
     waiting: Math.max(0, Math.min(99999, Math.floor(Number(base.gift.waiting) || 0))) };
@@ -718,6 +720,7 @@ const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
   const data = { ...game, stats: { ...game.stats } };
   delete data.stats.time;
+  delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
   for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
   return JSON.stringify(data);
@@ -731,7 +734,8 @@ function withPreferences(progress, base, local, remote) {
   out.track = fixTrack(out.track);
   out.quietMusic = out.quietMusic === true;
   out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
-  out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time) };
+  out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time),
+    bestChain: Math.max(...[base, local, remote].map(g => cleanChain(g.stats.bestChain))) };
   const hero = choose(base.hero, local.hero, remote.hero);
   if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
   const clothes = (g, k) => k === g.hero ? [g.hat, g.neck] : g.wear[k] || ["", ""];
@@ -889,6 +893,7 @@ function writeSave(head, body) {
     if (sameValue(S[key], local[key])) S[key] = result[key];
   }
   S.stats.time = Math.max(S.stats.time, result.stats.time);
+  S.stats.bestChain = Math.max(S.stats.bestChain, result.stats.bestChain);
   remember(S, next);
   return true;
 }
@@ -950,7 +955,7 @@ function makeCode() {
   data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
   if (S.gift.waiting) data.gf.push(S.gift.waiting);
   if (S.xmasGift) data.xg = S.xmasGift;
-  data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts];
+  data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts, S.stats.bestChain];
   data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(S.twists);                                      // twist cards seen
   data.rx = S.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
@@ -1044,7 +1049,7 @@ function readCode(text) {
   out.gift.waiting = count(gf[3], 99999);
   out.xmasGift = cleanXmasYear(d.xg);
   const st = Array.isArray(d.st) ? d.st : [];
-  out.stats = { cats: count(st[0], 1e9), time: count(st[1], 1e9), best: Math.max(count(st[2], 99999), out.daily.streak), gifts: count(st[3], 1e9) };
+  out.stats = { cats: count(st[0], 1e9), time: count(st[1], 1e9), best: Math.max(count(st[2], 99999), out.daily.streak), gifts: count(st[3], 1e9), bestChain: cleanChain(st[4]) };
   const ro = Array.isArray(d.ro) ? d.ro : [];                         // older codes have no "ro": no streak yet
   out.roll = count(ro[0], 99999); out.rollBest = Math.max(out.roll, count(ro[1], 99999));
   out.twists = unpackBits(d.tw, 32);                                  // older codes: no twist cards seen yet
@@ -1290,7 +1295,7 @@ function tone(freq, dur, o) {
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(o.vol || 0.15, t0 + (o.attack || 0.012));
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  osc.connect(g); g.connect(o.music ? musicOut() : sfxOut());
+  osc.connect(g); g.connect(o.bus || (o.music ? musicOut() : sfxOut()));
   osc.start(t0); osc.stop(t0 + dur + 0.03);
 }
 // Each cat has its own voice: higher or lower.
@@ -1392,14 +1397,50 @@ function playRec(name, o) {
   return true;
 }
 
+// Major pentatonics, by save ID. Tiptoe uses E minor (= G major).
+// 5–10 follow the recordings' pitch classes (A G F C B D). A failed
+// download actually plays Lullaby. Keep the first strike near C5.
+const BELL_ROOT = [72, 72, 67, 72, 72, 69, 67, 65, 72, 71, 74, 74, 65, 67, 69, 70, 75];
+const BELL_STEPS = [0, 2, 4, 7, 9];
+const BELL_GAP = .08;
+const cascadeLength = count => Math.min(count, S.calm ? 4 : 8);
+let bellBus = null;
+function stopBells() {
+  if (!bellBus) return;
+  // Fade even already scheduled strikes without touching the tuck recordings.
+  bellBus.gain.setTargetAtTime(0, actx.currentTime, .004);
+  bellBus = null;
+}
+function comboBell(step, delay, run, last) {
+  if (!S.sound) return;
+  const a = audio();
+  if (!a || a.state !== "running") return;
+  if (!bellBus) { bellBus = a.createGain(); bellBus.connect(sfxOut()); }
+  const id = S.music && !usingFallback(S.track) ? S.track : 0;
+  const root = BELL_ROOT[id] ?? 72;
+  const pitch = root + BELL_STEPS[step % 5] + 12 * Math.floor(step / 5);
+  // Roll the upper octave back into a softer lower one on long chains.
+  const midi = pitch > 96 ? 85 + (pitch - 85) % 12 : pitch;
+  const f = 440 * 2 ** ((midi - 69) / 12);
+  const vol = (run ? .112 : .158) * (S.calm ? .38 : 1) * Math.min(1, (1100 / f) ** .52);
+  const at = a.currentTime + delay;
+  // Rounded bar resonance, octave shimmer and a short glassy mallet strike.
+  const ring = (ratio, amp, dur, attack) => tone(f * ratio, dur, { at, vol: vol * amp, attack, bus: bellBus });
+  ring(1, 1, last ? .79 : run ? .34 : .48, .006);
+  ring(2.004, last ? .28 : .21, last ? .64 : .21, .004);
+  if (!S.calm) {
+    ring(4.14, .105, .085, .003);
+    if (!run && midi > 87) ring(.5, (midi - 87) * .075, .37, .009);
+  }
+}
+
 let lastBump = 0;
 const sfx = {
   slide:  () => tone(320, 0.035, { type: "triangle", vol: 0.018 }),
   // a cat hops into bed. n = how many came right before it (1, 2, 3 ...): each one a step higher
   tuck:   (n, delay = 0) => {
     const rate = Math.pow(2, Math.min(n, 8) / 12);
-    if (playRec(n ? "tuck2" : "tuck", { rate, delay, vol: delay ? 0.75 : 1 })) return;
-    sfx.tuckTone(delay);
+    if (!playRec(n ? "tuck2" : "tuck", { rate, delay, vol: delay ? 0.75 : 1 })) sfx.tuckTone(delay);
     if (n) sfx.combo(n, delay);
   },
   tuckTone: delay => { tone(520, 0.13, { to: 900, vol: 0.15, delay }); tone(780, 0.1, { to: 1350, vol: 0.05, delay: delay + 0.03 }); },
@@ -1424,8 +1465,15 @@ const sfx = {
   pick:   () => playRec("pickup") || tone(560, 0.07, { to: 760, vol: 0.05, type: "triangle" }),
   drop:   () => playRec("drop") || sfx.dropTone(),
   dropTone: () => { tone(170, 0.09, { to: 110, vol: 0.04 }); tone(340, 0.04, { vol: 0.012, type: "triangle", delay: 0.01 }); },
-  // cats tucked in one after another: each one a step higher (n = 1, 2, 3 ...)
-  combo:  (n, delay) => { const f = 660 * Math.pow(2, Math.min(n, 9) * 2 / 12); tone(f, 0.12, { vol: 0.06, type: "triangle", delay: delay + 0.06 }); tone(f * 2, 0.08, { vol: 0.02, delay: delay + 0.08 }); },
+  // Let the original pluck speak first. Calm accents every other tuck.
+  combo: (n, delay = 0) => {
+    if (!S.calm || n % 2 === 0) comboBell(n - 1, delay + .048, false, false);
+  },
+  cascade: (count, delay = 0) => {
+    if (!S.sound) return;
+    const notes = cascadeLength(count);
+    for (let i = 0; i < notes; i++) comboBell(i, delay + i * BELL_GAP, true, i === notes - 1);
+  },
   // a star lands on the win card (i = 0, 1, 2)
   star:   i => playRec("star", { rate: [1, 1.12, 1.26][i] || 1.26 }) || sfx.starTone(i),
   starTone: i => { tone([784, 988, 1175][i] || 1175, 0.14, { vol: 0.09, type: "triangle" }); tone(([784, 988, 1175][i] || 1175) * 1.5, 0.1, { vol: 0.03, delay: 0.02 }); },
