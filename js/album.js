@@ -214,7 +214,8 @@ function closeNote() {
 function drawNote() {
   const o = overlay;
   buttons = [];
-  const cw = Math.max(220, Math.min(320, W - 40)), lines = wrapLines(noteText(o.n), cw - 48, 18, 700);
+  const compact = W > H && H < 460;
+  const cw = Math.max(220, Math.min(compact ? 510 : 320, W - 40)), lines = wrapLines(noteText(o.n), cw - 48, 18, 700);
   const ch = 150 + lines.length * 26 + 96;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
@@ -236,13 +237,25 @@ function drawNote() {
 /* ---------- stickers: 21 things to collect. Each is worked out from what she has done ---------- */
 const levelsDone = () => Object.keys(S.stars).length;
 const chaptersDone = () => { let n = 0; for (let c = 0; c * CHAPTER_SIZE < LEVELS.length; c++) if (chapterDone(c)) n++; return n; };
+// Before v35 a starred finale counted as a chapter for stickers. Snapshot
+// only the two earned badges, before any new wins can change the answer.
+// Zero is a completed migration too. Stats and chests still check all beds.
+function migrateChapterStickers() {
+  if (S.legacyChapterStickers === undefined && levelsReady) {
+    let finales = 0;
+    for (let i = CHAPTER_SIZE - 1; i < LEVELS.length; i += CHAPTER_SIZE) if (S.stars[i]) finales++;
+    S.legacyChapterStickers = finales >= 10 ? 10 : finales ? 1 : 0;
+  }
+  return S.legacyChapterStickers;
+}
+const chapterSticker = n => migrateChapterStickers() >= n || chaptersDone() >= n;
 const perfectCount = () => Object.keys(S.perfect).length;
 const STICKERS = [
   { id: "first", icon: "paw", col: "#FF8A1F", name: "First nap", how: "Win your first level", got: () => levelsDone() >= 1 },
   { id: "lv100", icon: "num", num: "100", col: "#3B8BEF", name: "100 levels", how: "Win 100 levels", got: () => levelsDone() >= 100 },
   { id: "lv500", icon: "num", num: "500", col: "#6431BD", name: "500 levels", how: "Win 500 levels", got: () => levelsDone() >= 500 },
-  { id: "ch1", icon: "book", col: "#2B8261", name: "Chapter done", how: "Finish a chapter", got: () => chaptersDone() >= 1 },
-  { id: "ch10", icon: "num", num: "10", col: "#2B8261", name: "10 chapters", how: "Finish 10 chapters", got: () => chaptersDone() >= 10 },
+  { id: "ch1", icon: "book", col: "#2B8261", name: "Chapter done", how: "Finish a chapter", got: () => chapterSticker(1) },
+  { id: "ch10", icon: "num", num: "10", col: "#2B8261", name: "10 chapters", how: "Finish 10 chapters", got: () => chapterSticker(10) },
   { id: "stars500", icon: "star", col: "#D9920C", name: "500 stars", how: "Collect 500 stars", got: () => totalStars() >= 500 },
   { id: "cats500", icon: "cat", col: "#FF8A1F", name: "500 cats", how: "Tuck in 500 cats", got: () => S.stats.cats >= 500 },
   { id: "cats2500", icon: "cat", col: "#B4296B", name: "2500 cats", how: "Tuck in 2500 cats", got: () => S.stats.cats >= 2500 },
@@ -322,8 +335,10 @@ function drawChapterCard(n, x, y, w, h, done) {
 }
 // A paged grid: works out how many fit, draws the page arrows, and calls "cellAt" for each.
 // "extra" pages (after the grid's own) are drawn by the caller; returns { pages, onExtra }.
+// 40px round arrows own 4px above and 8px below, plus a gap to content.
+const PAGER_SPACE = 52 + 8;
 function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
-  const rowsN = Math.max(1, Math.floor((bottom - top - 50 + gap) / (chh + gap))), per = colsN * rowsN;
+  const rowsN = Math.max(1, Math.floor((bottom - top - PAGER_SPACE + gap) / (chh + gap))), per = colsN * rowsN;
   const gridPages = Math.max(1, Math.ceil(count / per)), pages = gridPages + (extra || 0);
   albumPage = Math.max(0, Math.min(pages - 1, albumPage));
   const gw = colsN * cw + (colsN - 1) * gap, x0 = (W - gw) / 2;
@@ -333,12 +348,12 @@ function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
     cellAt(n, x0 + (i % colsN) * (cw + gap), top + Math.floor(i / colsN) * (chh + gap));
   }
   if (pages > 1) {
-    const py = Math.max(top, Math.min(bottom - 44, top + rowsN * (chh + gap) + 2));
+    const py = bottom - 48;
     roundButton(W / 2 - 96, py, 40, "back", () => { albumPage--; }, { dim: albumPage === 0 });
     roundButton(W / 2 + 56, py, 40, "fwd", () => { albumPage++; }, { dim: albumPage >= pages - 1 });
     label(t("page_of", albumPage + 1, pages), W / 2, py + 20, 14, INK, 800);
   }
-  return { pages, onExtra: albumPage >= gridPages };
+  return { pages, onExtra: albumPage >= gridPages, extraIndex: albumPage - gridPages };
 }
 const chapterCount = () => Math.min(MAX_CHAPTERS, Math.ceil(LEVELS.length / CHAPTER_SIZE));
 const noteUnlocked = n => !!S.stars[(n + 1) * CHAPTER_SIZE - 1] || S.notes.includes(n);
@@ -404,19 +419,27 @@ const statsBlockH = () => 4 * STATS_ROW + 14;
 function drawAlbumStickers(top, bottom) {
   const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i));
   const perRow = Math.max(1, Math.floor((W - 12) / 44)), size = Math.min(50, (W - 12) / Math.max(1, Math.min(perRow, met.length)));
-  fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
-  met.forEach((i, j) => {
-    const row = Math.floor(j / perRow), count = Math.min(perRow, met.length - row * perRow);
-    const tx = W / 2 + (j % perRow - (count - 1) / 2) * size, y = top + 18 + row * size;
-    drawTwistPic(TWISTS[i][1], tx, y + size / 2, size - 6);
-    buttons.push({ x: tx - size / 2, y, w: size, h: size, onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
-  });
   const colsN = W >= 560 ? 7 : W >= 340 ? 4 : 3, gap = 8;
-  const cw = Math.max(52, Math.min(84, (W - 24 - gap * (colsN - 1)) / colsN)), chh = cw * 0.68 + 37;
-  const gTop = top + 24 + Math.ceil(met.length / perRow) * size, rowsAll = Math.ceil(STICKERS.length / colsN);
+  const stripH = 24 + Math.ceil(met.length / perRow) * size;
+  const available = bottom - top - PAGER_SPACE;
+  const cw = Math.max(52, Math.min(84, (W - 24 - gap * (colsN - 1)) / colsN, (available - 37) / .68));
+  const chh = cw * .68 + 37;
+  const separate = available < stripH + Math.max(chh, 22 + statsBlockH());
+  const gTop = separate ? top : top + stripH, rowsAll = Math.ceil(STICKERS.length / colsN);
+  function drawTwists(top) {
+    fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
+    met.forEach((i, j) => {
+      const row = Math.floor(j / perRow), count = Math.min(perRow, met.length - row * perRow);
+      const tx = W / 2 + (j % perRow - (count - 1) / 2) * size, y = top + 18 + row * size;
+      drawTwistPic(TWISTS[i][1], tx, y + size / 2, size - 6);
+      buttons.push({ x: tx - size / 2, y, w: size, h: size, onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
+    });
+  }
+  if (!separate) drawTwists(top);
   const gridH = rowsAll * chh + (rowsAll - 1) * gap, statsH = statsBlockH();
   let arrival = 0;
   const sticker = (n, x, y) => {
+    if (separate && available < 2 * chh + gap) y += Math.max(0, (available - chh) / 2);
     const st = STICKERS[n], got = st.got(), r = cw * 0.3;
     const cx = x + cw / 2, cy = y + r + 3;
     if (got && !stickerAt.has(n)) {
@@ -448,8 +471,9 @@ function drawAlbumStickers(top, bottom) {
     drawStatsBlock(Math.max(gTop + gridH + 12, bottom - statsH - 4));
     return;
   }
-  const grid = albumGrid(STICKERS.length, colsN, cw, chh, gap, gTop, bottom, sticker, 1);
-  if (grid.onExtra) {                                       // the last page: her stats
+  const grid = albumGrid(STICKERS.length, colsN, cw, chh, gap, gTop, bottom, sticker, separate ? 2 : 1);
+  if (separate && grid.extraIndex === 0) drawTwists(top + Math.max(0, (available - stripH) / 2));
+  else if (grid.onExtra) {
     label(t("stats_title"), W / 2, gTop + 8, 15, INK, 900);
     drawStatsBlock(gTop + 22);
   }

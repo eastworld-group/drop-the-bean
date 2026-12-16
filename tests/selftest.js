@@ -466,6 +466,9 @@
       showGuideAgain();
       if (!guideRuns.length || guideRuns[0].path.length !== 1) return "Show me again did not restore the guide";
       if (i === 1) {
+        // PLAYFIX2: only the automatic lesson fades on quick independent moves.
+        setGuide(L.guide);
+        // END PLAYFIX2
         const b = beds[guideRuns[0].bed];
         drag = { bed: b, snap: snapshot(), saved: false };
         for (const g of guideRuns.slice(0, 4)) doStep(b, ...g.path[0]);
@@ -827,6 +830,12 @@
         if (S.calm && age > CARD_IN) continue;
         const card = overlay, coins = S.coins;
         tap(); this.frames(2);
+        // PLAYFIX2: a center tap on the rotation prompt belongs to the prompt.
+        if (beforeTurn) {
+          check(card === overlay && !card.skipped && S.coins === coins, "skipped a hidden reward");
+          continue;
+        }
+        // END PLAYFIX2
         check(card === overlay && card.rang && !card.delay && card.starsRung === card.stars &&
           !feedbackBusy() && S.coins === coins, "partial win skip");
         check(!effects.length && !confetti.length && !popups.length && !flying.length &&
@@ -1608,6 +1617,198 @@
       if (contrast(mix(smallPrimary, "#FFFFFF", .07), "#FFFFFF") < 4.5) return "active chip contrast";
     },
   };
+  /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */
+  Object.assign(playChecks, {
+    purchaseShield() {
+      S.setup = true; go("mycat");
+      pickCat("o"); pickHat("bow"); pickHat("bow");
+      if (toastMsg || overlay?.kind !== "buy") return "locked cat notice followed Bow";
+      saveNotice = "No room to save."; this.frames(1, .5);
+      const size = [W, H];
+      const point = type => cv.dispatchEvent(new PointerEvent(type, { pointerId: 3, isPrimary: true, clientX: 375, clientY: 274 }));
+      try {
+        W = 667; H = 375; layout(); this.frames(1, .15);
+        if (buttons.length) return "Buy armed during rotation";
+        point("pointerdown"); this.frames(1, .3); point("pointerup");
+        if (S.coins !== 60 || buttons.length !== 2 || toastMsg.t || buttons.some(b => b.notice)) return "obscured or premature debit";
+        point("pointerdown"); point("pointerup");
+        if (S.coins || S.hat !== "bow") return "visible Buy failed";
+        this.frames(1, 2);
+        if (!toastMsg?.sticky || !buttons.some(b => b.notice)) return "lost suspended warning";
+        let hit = false;
+        buttons = [{ x: 0, y: 0, w: W, h: H, onTap: () => { hit = true; } }];
+        dismissToast(); toast("Wait"); updateToast(1.9); drawToast();
+        const b = buttons.at(-1);
+        const tap = type => cv.dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: b.x + b.w / 2, clientY: b.y + b.h / 2 }));
+        tap("pointerdown"); updateToast(.2); buttons.pop(); tap("pointerup");
+        if (hit) return "a fading notice passed the tap through";
+      } finally { [W, H] = size; layout(); }
+    },
+    firstBowBalance() {
+      go("mycat"); pickHat("bow");
+      const words = [], original = label;
+      try {
+        label = (text, ...args) => { words.push(text); original(text, ...args); };
+        render();
+        if (!words.includes("60 coins to start") || overlay) return "no balance during preview";
+        pickHat("bow"); this.frames(1, .5);
+        if (!words.includes(t("buy_left", 0)) || S.coins !== 60) return "remaining balance";
+      } finally { label = original; }
+    },
+    legacyChapterStickers() {
+      const got = id => STICKERS.find(st => st.id === id).got();
+      for (const count of [0, 1, 9, 10]) {
+        const old = freshSave();
+        delete old.legacyChapterStickers;
+        for (let i = 1; i <= count; i++) old.stars[25 * i - 1] = 1;
+        this.reset(JSON.stringify(old));
+        if (chaptersDone() || got("ch1") !== !!count || got("ch10") !== (count === 10)) return "lost old sticker or inflated stats";
+        for (let i = 1; i <= 10; i++) S.stars[25 * i - 1] = 1;
+        save(); this.reset(localStorage.getItem(SAVE_KEY));
+        if (got("ch1") !== !!count || got("ch10") !== (count === 10)) return "repeated migration";
+      }
+    },
+    completedReplay(solutions) {
+      this.reset(this.fullSave()); startLevel(1499);
+      for (const [id, dr, dc] of solutions[1499].slice(0, 2)) doStep(beds.find(b => b.id === id), dr, dc);
+      goHome(); this.reset(localStorage.getItem(SAVE_KEY));
+      const original = pillButton, actions = new Map();
+      try {
+        pillButton = (...args) => { actions.set(args[4], args[5]); original(...args); };
+        render();
+        if (homeUI.play.box.onTap !== resumeSpot || !actions.has("Choose a level")) return "lost replay choices";
+        actions.get("Choose a level")();
+        if (page !== 59) return "lost chapter after reload";
+        page = 2; openChapters(); render(); actions.get(t("where"))();
+        if (page !== 59) return "Where I am ignored spot";
+        homeUI.play.box.onTap();
+        if (slides !== 2 || levelIndex !== 1499) return "did not continue the replay";
+        delete S.spot; go("levels"); page = 46; openChapters(); render(); actions.get(t("where"))();
+        if (page !== 46) return "lost last chapter";
+      } finally { pillButton = original; }
+    },
+    requestedLesson() {
+      S.stars[0] = 3; startLevel(0); showGuideAgain(); render();
+      const supply = S.pu.hint;
+      if (buttons.some(b => b.onTap === useHint)) return "paid Hint active over free lesson";
+      useHint(); hintBed(beds[0]); this.settleSearch();
+      if (usedPowerup || S.pu.hint !== supply || !freeGuideActive()) return "duplicate Hint charged";
+      startLevel(1, false, false, true); doStep(beds[0], 0, 1);
+      showGuideAgain(); this.settleSearch();
+      if (guideRuns.length !== 7) return "detour setup";
+      for (const g of guideRuns.slice(0, 4)) {
+        const bed = beds.find(b => b.id === g.bed);
+        drag = { bed }; time += .15; doStep(bed, ...g.path[0]); drag = null;
+      }
+      goHome(); resumeSpot();
+      if (!freeGuideActive() || guideRuns.length - guideIdx !== 3) return "requested lesson faded";
+      paused = true; overlay = { kind: "pause", t: 1, delay: 0 }; render();
+      buttons[5].onTap();
+      if (guideRuns.length || paused || usedPowerup) return "guide dismissal";
+    },
+    stickerPager() {
+      this.reset(this.fullSave(), true);
+      const size = [W, H];
+      try {
+        W = 667; H = 375; openAlbum(); albumTab = "stickers";
+        for (let i = 0; i < 5; i++) {
+          albumPage = i; buttons = []; drawAlbumStickers(topY + 104, tabTop() - 8);
+          if (buttons.some((a, j) => a.y + a.h > tabTop() || buttons.slice(0, j).some(b =>
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h))) return "shared taps on page " + i;
+          if (i === 0) {
+            finishStickers();
+            const ten = buttons[4];
+            press = { x: ten.x + ten.w / 2, y: ten.y + ten.h - 12, overlay, at: time };
+            release();
+            if (albumPage || !toastMsg?.text.startsWith("10 chapters")) return "label advanced the pager";
+          }
+          if (i === 3 && buttons.length !== TWISTS.length + 2) return "missing twist page";
+        }
+      } finally { [W, H] = size; layout(); }
+    },
+    promptHome(solutions) {
+      const size = [W, H];
+      try {
+        for (const i of [0, 24]) {
+          [W, H] = size; layout();
+          const why = this.replay(i, solutions[i], false);
+          if (why) return why;
+          W = 667; H = 375; layout(); this.frames(1, .1);
+          for (const type of ["pointerdown", "pointerup"])
+            cv.dispatchEvent(new PointerEvent(type, { pointerId: 6, isPrimary: true, clientX: 330, clientY: 250 }));
+          if (i === 24) {
+            if (overlay?.kind !== "note" || !S.notes.includes(0)) return "missed pending note";
+            this.frames(1, 2); buttons[0].onTap();
+          }
+          if (screen !== "home" || beforeTurn || S.spot) return "Home took two taps";
+        }
+      } finally { [W, H] = size; layout(); }
+    },
+    timedContinue() {
+      S.timer = true; startLevel(2); goHome(); homeUI.settings.onTap();
+      const words = [], original = label;
+      try {
+        label = (text, ...args) => { words.push(text); original(text, ...args); };
+        render(); buttons[2].onTap(); overlay = null; render();
+        if (!words.some(w => String(w).includes("Timer for new games")) || !words.includes("Continue level 3 · Timed")) return "timer labels";
+        homeUI.play.box.onTap();
+        if (S.timer || !attemptTimer) return "changed an existing clock";
+      } finally { label = original; }
+    },
+    pauseAccess(solutions) {
+      S.timer = true; startLevel(708); this.closeStartCard();
+      const [id, dr, dc] = solutions[708][0];
+      doStep(beds.find(b => b.id === id), dr, dc); this.frames(1, .5);
+      const left = timeLeft, board = boardStamp();
+      buttons[0].onTap(); this.frames(1, .5);
+      buttons[5].onTap(); this.frames(1, 1); buttons[6].onTap(); this.frames(1, 1);
+      if (!S.shapes || !S.calm || !paused || overlay.kind !== "pause" || left !== timeLeft || board !== boardStamp()) return "pause settings changed the attempt";
+      buttons[0].onTap();
+      if (paused || overlay || board !== boardStamp()) return "Resume lost board";
+    },
+    recordingFallback() {
+      const Original = Audio, oldContext = actx;
+      let reject, play, fail;
+      try {
+        Audio = class {
+          constructor() { this.paused = true; }
+          addEventListener(type, fn) { if (type === "playing") play = fn; else if (type === "error") fail = fn; }
+          pause() { this.paused = true; }
+          play() { return { catch(fn) { reject = fn; } }; }
+        };
+        actx = null;
+        chooseTrack(5); reject();
+        if (synthTrack() !== 0 || !musicLabel().includes(t("m_0")) || trackBroken(5) || S.track !== 5) return "silent rejection";
+        recordedMusic(true); players[5].paused = false; play();
+        if (synthTrack() !== -1 || !musicLabel().includes(t("m_5"))) return "no touch retry";
+        fail();
+        if (!trackBroken(5) || synthTrack() !== 0 || !musicLabel().includes(t("m_0"))) return "file error";
+        chooseTrack(6); chooseTrack(11); reject();
+        if (usingFallback(6) || synthTrack() !== 11) return "stale rejection";
+      } finally {
+        S.music = false; recordedMusic(false); actx = oldContext; Audio = Original;
+        for (const id of [5, 6]) { delete players[id]; delete brokenAt[id]; retryOnTouch.delete(id); }
+      }
+    },
+    quietMusicLevel() {
+      const sound = S.sound, gain = { value: 1 };
+      const original = pillButton, marked = [];
+      try {
+        players[5] = { volume: trackVol(5) };
+        songBus = { gain }; songId = 11;
+        pillButton = (...args) => { if (args[7]?.download) marked.push(args[4]); original(...args); };
+        overlay = { kind: "choose", what: "music", group: MUSIC_GROUPS[2], at: time - 1, t: 1, delay: 0, checkedDownloads: true };
+        downloadedMusic.add(6); render();
+        if (!marked.includes(t("m_5")) || marked.includes(t("m_6"))) return "first download markers";
+        buttons.find(b => b.onTap === toggleMusicLevel).onTap();
+        if (gain.value >= SONGS[11].mix || players[5].volume >= trackVol(5) || S.sound !== sound || !loadSave().quietMusic) return "music level";
+      } finally {
+        pillButton = original; songBus = null; songId = -1;
+        delete players[5]; downloadedMusic.delete(6); S.quietMusic = false; applyMusicLevel();
+      }
+    },
+  });
+  /* ----- END PLAYFIX2 ----- */
   Object.assign(LIB, playChecks);
 
   /* ----- end PLAYFIX regression checks ----- */
