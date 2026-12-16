@@ -975,6 +975,14 @@ function plumePath() {
 // Intersect the two exclusions separately so overlapping toes don't cancel.
 const pawMasks = new Float64Array(4 * 5);
 let pawCount = -1;
+// Preserve each final forepaw in fitted-root coordinates for touch. The
+// garment masks are shared scratch space and include hidden hind feet.
+function catTouchPaw(o, side, x, y, angle, sx, sy) {
+  if (!o?.touchPaws) return;
+  const paw = o.touchPaws[side];
+  paw.x = x; paw.y = y; paw.angle = angle;
+  paw.rx = 8 * sx; paw.ry = 6 * sy;
+}
 function catPawMask(x, y, angle = 0, sx = 1, sy = 1) {
   if (pawCount < 0 || pawCount >= pawMasks.length) return;
   pawMasks[pawCount++] = x; pawMasks[pawCount++] = y; pawMasks[pawCount++] = angle;
@@ -1031,6 +1039,10 @@ function catHindLegs(C, paint, o, lw, detail) {
   }
 }
 
+function catChestEdge(x, y) {
+  ctx.moveTo(x - 12, y - 5);
+  ctx.quadraticCurveTo(x, y + 5, x + 12, y - 5);
+}
 // Slide the shoulder blade (or hip) under the fur. Constrain the angle
 // at the root, never by shortening a planted foot's world-space reach.
 const CAT_FAR_HIDE = .86;
@@ -1056,22 +1068,43 @@ function catWalkLeg(C, paint, o, d, rear, lw, detail) {
     ctx.quadraticCurveTo(x, edge + 4, x + 16, edge - 4);
     ctx.lineTo(x + 16, 60); ctx.lineTo(x - 16, 60); ctx.closePath(); ctx.clip();
   }
+  let hem;
   if (far && profile) {
     // Slide the far mitten under the chest. Swap layers only when the
     // visible window has closed, then admit the inside edge below the flank.
     const inset = catEase(walk, CAT_FAR_HIDE);
     const behind = rear || walk >= CAT_FAR_HIDE;
-    const top = rear ? -40 : behind ? 31 - 71 * catEase(walk - CAT_FAR_HIDE, 1 - CAT_FAR_HIDE) :
-      y - 8 + 16 * catEase(walk - .1, CAT_FAR_HIDE - .1);
-    ctx.beginPath(); ctx.rect(-60 + 39 * inset, top, 120 - 78 * inset, (behind ? 31 : 60) - top); ctx.clip();
+    if (behind) {
+      const top = rear ? -40 : 31 - 71 * catEase(walk - CAT_FAR_HIDE, 1 - CAT_FAR_HIDE);
+      ctx.beginPath(); ctx.rect(-60 + 39 * inset, top, 120 - 78 * inset, 31 - top); ctx.clip();
+    } else {
+      // Curl the chest over the far sock. The opening closes from the
+      // middle out, leaving a rounded edge and the knit seam on top.
+      // First follow the wrist, then meet the lower chest at y=33.
+      const fold = y - 7 + 14 * catEase(walk + .035, .63);
+      hem = lerp(fold, 33, catEase(walk - .22, .22)) + 6 * catEase(walk - .44, CAT_FAR_HIDE - .44);
+      ctx.beginPath(); catChestEdge(x, hem);
+      ctx.lineTo(x + 12, 60); ctx.lineTo(x - 12, 60); ctx.closePath(); ctx.clip();
+    }
   }
   if (walk) catForeleg(C, x - dx * walk, y - dy * walk,
     Math.atan2(dy, dx), Math.hypot(dx, dy), walk, dir * (rear ? -0.44 : 0.44), lw);
+  const seam = hem != null && hem < y + 4 * size;
+  if (seam) ctx.save();
+  if (!rear && !(far && profile && walk >= CAT_FAR_HIDE) && !(hem > y))
+    catTouchPaw(o, d, x, y, dir * lift * .11, size * (1 + .045 * flat), size * (1 - .065 * flat));
   catPawMask(x, y, dir * lift * .11, size * (1 + .045 * flat), size * (1 - .065 * flat));
   ctx.translate(x, y); ctx.rotate(dir * lift * 0.11);
   ctx.scale(size * (1 + 0.045 * flat), size * (1 - 0.065 * flat));
   ctx.translate(0, -35);
   catPaw(C, paint, 0, 35, lw, detail && !far);
+  if (seam) {
+    ctx.restore();
+    ctx.beginPath(); catPawPath(x, y); ctx.clip();
+    ctx.beginPath(); catChestEdge(x, hem);
+    ctx.strokeStyle = o.neck === "sweater" ? "#8A2039" : C.dark;
+    ctx.lineWidth = 1.4 * lw; ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -1178,6 +1211,20 @@ function catLeg(C, paint, o, d, lw, detail, w) {
   // reaching gesture or raising the shoulder over the sweater.
   const gesture = target?.ledge ? 0 : contact;
   const bend = seated * Math.max(lift, tuck, stretch, reach, Math.abs(knead), gesture, stand);
+  const curl = target?.curl || 0;
+  const angle = seated * (-pitch - dir * 0.12 * stretch + d * lift * 0.23 + stand * dir * (0.25 + 0.34 * curl));
+  const size = 1 - 0.12 * stand;
+  const mitten = Math.max(stand, gesture, reach, lift, stretch);
+  const sx = size * (1 + .07 * knead), sy = size * (1 - .08 * knead + .35 * mitten);
+  if (stretch && o.floorY != null) {
+    // Project the rounded toe and its outline onto the screen vertical
+    // before solving the elbow. Preserve forward reach and the room clip.
+    const { b, d: down, f } = ctx.getTransform();
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const bottom = Math.hypot((b * cos + down * sin) * sx * (8 + .41 * lw),
+      (down * cos - b * sin) * sy * (6 + .41 * lw));
+    if (down > 0) y = Math.min(y, (o.floorY - f - b * x - bottom) / down);
+  }
   if (bend) {
     // The scratch target rounds the flank early. Unfold the wrist while
     // it is still under the chest, before the mitten clears the silhouette.
@@ -1215,12 +1262,8 @@ function catLeg(C, paint, o, d, lw, detail, w) {
       Math.atan2(dy, dx), length * k, unfold, d, lw, o.neck === "sweater" ? unfold * (o.neckAlpha ?? 1) : 0);
   }
   ctx.save(); ctx.translate(x, y);
-  const curl = target?.curl || 0;
-  const angle = seated * (-pitch - dir * 0.12 * stretch + d * lift * 0.23 + stand * dir * (0.25 + 0.34 * curl));
   ctx.rotate(angle);
-  const size = 1 - 0.12 * stand;
-  const mitten = Math.max(stand, gesture, reach, lift, stretch);
-  const sx = size * (1 + .07 * knead), sy = size * (1 - .08 * knead + .35 * mitten);
+  catTouchPaw(o, d, x, y, angle, sx, sy);
   catPawMask(x, y, angle, sx, sy);
   ctx.scale(sx, sy);
   ctx.translate(0, -35);
@@ -1228,7 +1271,7 @@ function catLeg(C, paint, o, d, lw, detail, w) {
   ctx.restore();
 }
 
-function catPaws(C, paint, w, lw, detail, o) {
+function catPaws(C, paint, w, lw, detail, o, touch) {
   const alpha = ctx.globalAlpha;
   if (!detail && w < 0.4) ctx.globalAlpha *= w / 0.4;
   // The far shoulder passes behind the near mitten at the scratching post.
@@ -1239,6 +1282,7 @@ function catPaws(C, paint, w, lw, detail, o) {
     if (o && w > 0.6) catLeg(C, paint, o, d * near, lw, detail, w);
     else {
       const x = lerp(-13 + d * 8, d * 11, w), y = lerp(20 - d, 35, w);
+      catTouchPaw(touch, d, x, y, 0, 1, 1);
       catPawMask(x, y);
       catPaw(C, paint, x, y, lw, detail);
     }
@@ -1789,7 +1833,7 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     catWalkLeg(C, paint, o, dir, true, lw, detail);
     if (!farBehind) catWalkLeg(C, paint, o, -dir, false, lw, detail);
     catWalkLeg(C, paint, o, dir, false, lw, detail);
-  } else catPaws(C, paint, w, lw, detail, legs ? o : null);
+  } else catPaws(C, paint, w, lw, detail, legs ? o : null, o);
   // Keep the white tip in front of both socks until it clears the feet.
   if (o.wrap > 0.65 || (unfold && !o.perch && w < 0.63)) {
     ctx.save(); ctx.globalAlpha = coatAlpha;

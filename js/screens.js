@@ -546,6 +546,8 @@ function beanPose(b, o, weight = 1) {
 function beanDraw(b, x, y, size, key, o) {
   const h = b.bounds, ratio = cv.width / W || 1, root = ctx.getTransform();
   if (S.calm) o.sway = 0; // sample the same plume joints, with no oscillation
+  o.touchPaws = h.mittens || (h.mittens = { "-1": {}, 1: {} });
+  h.mittens[-1].rx = h.mittens[1].rx = 0;
   h.ratio = ratio; h.nose = CATS[key].mark === "bean" ? 6 : 8.5;
   o.expression = h.expression || (h.expression = pose => {
     const face = ctx.getTransform(), ratio = h.ratio, nose = h.nose;
@@ -578,8 +580,7 @@ function beanDraw(b, x, y, size, key, o) {
     h.plume[2*i] = tx + shift - dir * .19 * stretch * ty;
     h.plume[2*i+1] = ty * (1 + .13 * stretch) - .025 * shift * (1 - (o.stride || 0)) * tx - (o.haunch || 0) - 8 * stretch;
   }
-  h.wake = o.wake; h.contact = o.contact; h.stretch = stretch * dir;
-  h.paws = o.stride && o.paws; h.knead = o.kneadL || 0; h.tuck = o.tuck || 0;
+  h.wake = o.wake; h.knead = o.kneadL || 0;
 }
 function beanHit(b, x, y) {
   const h = b.bounds;
@@ -588,12 +589,12 @@ function beanHit(b, x, y) {
   const u = (dx * h.d - dy * h.c) / det, v = (dy * h.a - dx * h.b) / det;
   const side = u < 0 ? -1 : 1;
   if (Math.hypot(x - h.nx, y - h.ny) < 8 * h.unit) return { zone: "nose", side };
-  for (let d = -1; d <= 1; d += 2) {
-    const c = h.contact?.side === d ? h.contact : h.contact?.[d], a = c?.amount || 0;
-    const foot = h.paws && h.paws[d < 0 ? 0 : 1];
-    const px = foot ? foot.x : lerp(d * (11 - 3*h.tuck) + 20*h.stretch, c?.x || 0, a);
-    const py = foot ? foot.y : lerp(35 - 7*h.tuck + 5.8*Math.min(0, -d*h.knead), c?.y || 0, a);
-    if (h.wake > .6 && Math.hypot(u - px, v - py) < 9) return { zone: "paw", side: d };
+  if (h.wake > .6) for (let d = -1; d <= 1; d += 2) {
+    const paw = h.mittens[d];
+    if (!paw.rx) continue;
+    const c = Math.cos(paw.angle), s = Math.sin(paw.angle), px = u - paw.x, py = v - paw.y;
+    if (Math.hypot((c*px + s*py) / paw.rx, (c*py - s*px) / paw.ry) <= 1)
+      return { zone: "paw", side: d };
   }
   const head = Math.hypot((x - h.hx) / 34, (y - h.hy) / 29) < h.unit && (v < 15 || h.wake < .6);
   if (head) return { zone: "head", side };
@@ -619,13 +620,18 @@ function beanDown(e) {
   if (!b || (screen === "room" && decorating)) return;
   const x = e.clientX, y = e.clientY;
   beanInput(b);
+  const hit = beanHit(b, x, y);
   for (let i = buttons.length - 1; i >= 0; i--) {
     const box = buttons[i];
     if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
-    if (box.bean !== b) return;
-    break;
+    if (box.bean === b) break;
+    if (!box.visit) return;
+    // The reaching mitten can extend beyond the body button. Foreground
+    // toys and bowls still own their ink when drawn over the cat.
+    if (hit?.zone === "paw" && !petFront(box.visit)) break;
+    beanPointer = { id: e.pointerId, visit: box.visit, room: pet.room, item: roomShow(box.visit), b };
+    return;
   }
-  const hit = beanHit(b, x, y);
   if (!hit) return;
   beanPointer = { id: e.pointerId, b, zone: hit.zone };
   b.held = true;
@@ -641,6 +647,10 @@ function beanDown(e) {
 function beanMove(e) {
   if (!beanPointer || beanPointer.id !== e.pointerId || overlay) return;
   const { b } = beanPointer, x = e.clientX, y = e.clientY;
+  if (beanPointer.visit) {
+    if (!press || press.moved || Math.hypot(x - press.x, y - press.y) > 10) beanPointer = null;
+    return;
+  }
   beanPoint(b, x, y);
   const hit = beanHit(b, x, y);
   if (!hit && b.finger.outside == null) b.finger.outside = b.now;
@@ -652,8 +662,17 @@ function beanMove(e) {
 }
 function beanUp(e) {
   if (!beanPointer || beanPointer.id !== e.pointerId) return;
-  const { b } = beanPointer;
-  beanPointer = null; b.held = false; beanTrack(b, 0, 0);
+  const { b, visit, room, item } = beanPointer;
+  beanPointer = null;
+  if (visit) {
+    // Consume even a stale tap, so release cannot hit a replacement.
+    if (!press || press.id !== e.pointerId || press.moved || e.type === "pointercancel") return;
+    press.moved = true;
+    if (screen === "room" && !overlay && !decorating && pet?.life === b && curRoom() === room &&
+        roomShow(visit) === item) petVisit(visit);
+    return;
+  }
+  b.held = false; beanTrack(b, 0, 0);
   b.finger.returned = b.now;
   if (b.finger.outside != null && b.reaction?.zone === "head") {
     // Release into the tracked pose instead of closing her eyes a second time.
@@ -668,6 +687,12 @@ function beanUp(e) {
   else if (screen === "home") purrHome();
   else beanPurr(b);
 }
+function beanCancelVisit() {
+  if (!beanPointer?.visit) return;
+  if (press?.id === beanPointer.id) press.moved = true;
+  beanPointer = null;
+}
+window.addEventListener?.("resize", beanCancelVisit);
 cv.addEventListener?.("pointerdown", beanDown);
 cv.addEventListener?.("pointermove", beanMove);
 cv.addEventListener?.("pointerup", beanUp);
@@ -722,7 +747,18 @@ function purrHome() {
   const b = h.life.bounds;
   if (h.fx.length > 9) h.fx.splice(0, h.fx.length - 9);
   const y = b.top - 12;
-  const speed = Math.min(48, Math.max(12, y - homeStage().stageTop));
+  const { stageTop, cs, cx } = homeStage();
+  // In a shallow stage send hearts up either side of the ears. Reserve
+  // the entire sprite above and below its centre, including at launch.
+  if (y < stageTop + 24) {
+    const lane = .55 * cs + 12;
+    if (cx - lane < 46) return;
+    const startY = Math.max(stageTop + 28, b.hy);
+    for (const d of [-1, 1]) h.fx.push({ x: cx + d * lane, y: startY, startY,
+      vx: d * 10, vy: -18, life: .9, max: .9, lateral: true });
+    return;
+  }
+  const speed = Math.min(48, Math.max(12, y - stageTop));
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.hx + i * 26, y, startY: y,
     vx: i * 12, vy: -speed * (1 + i / 6), life: .9, max: .9 });
 }
@@ -787,7 +823,15 @@ function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
     beanDraw(h.life, cx, cy, s, S.hero, pose);
     if (h.fx.length) {
       const root = ctx.getTransform(), top = (h.life.bounds.top * h.life.bounds.ratio - root.f) / root.d;
-      for (const f of h.fx) f.y = Math.min(f.y, top - 12);
+      const { stageTop, stageH, cx, cs } = homeStage();
+      let keep = 0;
+      for (const f of h.fx) {
+        if (!f.lateral) f.y = Math.min(f.y, top - 12);
+        else if (Math.abs(f.x - cx) < .5 * cs + 9) continue;
+        if (f.y >= stageTop + 10 && f.y <= stageTop + stageH - 30 && f.x >= 26 && f.x <= W - 26)
+          h.fx[keep++] = f;
+      }
+      h.fx.length = keep;
     }
   } else drawCat(cx, cy, s, S.hero, pose);
 }
@@ -1128,10 +1172,11 @@ let tryOn = null;
 let wiggleT = -9, previousLook = null;
 // Save only the visible outfit. Choosing a cat still updates the save immediately.
 function rememberLook() {
-  previousLook = S.calm ? null : {
-    at: stageTime(), hero: S.hero,
-    hat: tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat,
-    neck: tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck,
+  const pose = portraitLife?.options;
+  previousLook = S.calm || !pose ? null : {
+    at: stageTime(), hero: S.hero, size: portraitLife.size,
+    hat: pose.hat, neck: pose.neck, hatAlpha: pose.hatAlpha, neckAlpha: pose.neckAlpha,
+    fit: pose.fit ?? catFit(CAT_SHAPES[S.hero], pose.hat, 1),
   };
 }
 const OUTFITS = HATS.map(h => ({ slot: "hat", ...h })).concat(NECKS.map(q => ({ slot: "neck", ...q })));
@@ -1290,7 +1335,7 @@ function drawMyCat() {
     const height = hat === "party" || hat === "wizard" ? 1.29 : hat ? 1.18 : 1.06;
     return Math.min(preview, (base - topY - 50) / height);
   }
-  const ps = previousLook ? lerp(sizeFor(previousLook.hat), sizeFor(tryHat), blend) : sizeFor(tryHat);
+  const ps = previousLook ? lerp(previousLook.size, sizeFor(tryHat), blend) : sizeFor(tryHat);
   if (purchase) wearTarget(W / 2, base - ps * 0.52, ps);
   cushion(W / 2, base - ps * 0.32, ps, PINK_BED);
   if (myCatFresh || !portraitLife) {
@@ -1300,6 +1345,7 @@ function drawMyCat() {
     portraitLife.changed = Infinity;
   }
   const life = portraitLife;
+  life.size = ps;
   // The preview uses the paused stage clock. Consume each 120 Hz mount
   // sample once even when an overlay repaints the same timestamp.
   const dt = now - life.now, follow = life.follow;
@@ -1321,9 +1367,17 @@ function drawMyCat() {
   pose.wake = 1;
   pose.hat = blend < .5 ? old.hat : tryHat;
   pose.neck = blend < .5 ? old.neck : tryNeck;
-  pose.hatAlpha = old && old.hat !== tryHat ? Math.abs(2 * blend - 1) : 1;
-  pose.neckAlpha = old && old.neck !== tryNeck ? Math.abs(2 * blend - 1) : 1;
-  pose.fit = old ? lerp(catFit(CAT_SHAPES[old.hero], old.hat, 1), catFit(CAT_SHAPES[S.hero], tryHat, 1), blend) : undefined;
+  // Interrupt from the opacity actually on screen. A returning slot
+  // reverses directly from its partial opacity without going through zero.
+  function slotAlpha(slot, target) {
+    if (!old) return 1;
+    const alpha = old[slot + "Alpha"];
+    if (old[slot] === target) return lerp(alpha, 1, blend);
+    return blend < .5 ? alpha * (1 - 2 * blend) : 2 * blend - 1;
+  }
+  pose.hatAlpha = slotAlpha("hat", tryHat);
+  pose.neckAlpha = slotAlpha("neck", tryNeck);
+  pose.fit = old ? lerp(old.fit, catFit(CAT_SHAPES[S.hero], tryHat, 1), blend) : undefined;
   pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
   pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
   pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;

@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --fixanim [baseline git ref]
 // node tools/check-catanim.js --animfix [baseline git ref]
 // node tools/check-catanim.js --polish [baseline git ref]
 // node tools/check-catanim.js --life [baseline git ref]
@@ -16,7 +17,7 @@ const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
 const polish = process.argv[2] === "--polish";
-const review = process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
+const review = process.argv[2] === "--fixanim" || process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
 let createCanvas = poseCanvas;
 try { createCanvas = require("@napi-rs/canvas").createCanvas; }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -1232,7 +1233,7 @@ class FixtureDate extends Date {
 
 // Include the real pointer handlers, layout, and screen stacking. Simulate
 // only the DOM, storage and frame delivery. No installed game data is read.
-function companionGame(ref) {
+function companionGame(ref, seed = 34) {
   const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding:"utf8", maxBuffer: 8e6 }) : fs.readFileSync(file,"utf8");
   const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
     .map(m => read(m[1])).join("\n").split("/* ---------- start ---------- */")[0];
@@ -1242,11 +1243,10 @@ function companionGame(ref) {
   const element = () => ({style:{},dataset:{},addEventListener(){}});
   const doc = { body:{appendChild(){}}, addEventListener:cv.addEventListener, getElementById:id => id==="game" ? cv : element(),
     createElement:tag => tag==="canvas" ? createCanvas(1,1) : element() };
-  const win = {crypto:fixtureCrypto, addEventListener(){}};
+  const win = {crypto:fixtureCrypto, addEventListener:cv.addEventListener};
   const data = new Map();
   const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   Function("window", read("levels-data.js"))(win);
-  let seed = 34;
   const math = Object.create(Math);
   math.random = () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
   return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch","Date",
@@ -1791,7 +1791,206 @@ function companionChecks() {
     }
     return samples;
   }
-  return {guard,study,animScene,animMeasure,...polishChecks(init,step,tap)};
+  // QA2 + GAME-AUDIT2. Each replay owns a fresh clock, canvas and RNG.
+  // Read actual drawing transforms before the next cat reuses the rig.
+  function replay(id, frames, capture, hz = 60, reverse = false) {
+    const wide = id === "N2" || id === "B11L", picker = id.startsWith("B11");
+    const walk = ["N1","N7","N8","N8b"].includes(id);
+    const b = init(id === "N2" ? "home" : id === "N3" ? "mycat" : "room",
+      wide ? 667 : picker ? 430 : 375, wide ? 375 : picker ? 932 : 667);
+    toastMsg = null; xmasYear = 0; calendarMinute = Math.floor(Date.now()/60000);
+    S.neck = id === "N9" ? "scarf" : picker || id === "B14" ? "" : "sweater";
+    S.hat = id === "N3" ? "santa" : ["N2","N9"].includes(id) ? "wizard" : "";
+    const click = (x,y) => { dispatch("pointerdown",x,y); dispatch("pointerup",x,y); };
+    if (pet && id !== "N4") pet.until = Infinity;
+    if (walk) {
+      const face = reverse ? -1 : 1;
+      Object.assign(pet,{x:reverse ? 280 : 80, fy:395, k:150/236, face});
+      petGo(pet,{x:360-pet.x, feet:395, k:pet.k, face});
+    } else if (id === "N3") {
+      S.hats = ["santa","wizard"]; rowScroll.outfits = 408;
+    } else if (id === "N5" || id === "N5b") {
+      S.room.put.post = "o_rope"; petArrive(pet,petSeat("post")); pet.rest = 0;
+    } else if (["N5c","N6","N7b"].includes(id)) {
+      const sp = id === "N7b" ? "sill" : "shelf", mark = petFoot(sp), to = petSeat(sp);
+      if (reverse) { to.x = 2*mark.x-to.x; mark.face = to.face = 1; }
+      Object.assign(pet,mark,{fy:mark.feet}); petGo(pet,to);
+    } else if (id === "B14") {
+      S.room.put = {bed:"b_box",toy:"y_yarn"}; pet = newPet();
+    }
+    S.calm = id === "N9";
+    render();
+    if (id === "N2") tap(b,"head");
+    if (id === "N3") click(153,530);
+    if (id === "N9") petGo(pet,petSeat("shelf"));
+    if (id === "B14") click(105,242);
+    if (picker) {
+      const decorate = buttons.find(r=>r.w===200 && r.h===51);
+      click(decorate.x+100,decorate.y+23); assert(decorating);
+      step(.8); openPicker("bed"); step(1.1); render();
+      click(myRows.pick.x + 1.5*sheetSize().tw + 8, myRows.pick.y + 28);
+      assert.equal(roomTry?.id,"b_box");
+    }
+    const paw = catPaw, head = paintHead, text = label, leg = catWalkLeg;
+    let paws = [], heads = 0, invite = false, square = 0, curved = 0, cleared = 0;
+    const image = ctx.drawImage;
+    if (picker) ctx.drawImage = function(src,...args) {
+      if (src === pickerSheet) cleared = this.globalAlpha;
+      image.call(this,src,...args);
+    };
+    catPaw = (C,paint,x,y,...rest) => {
+      const m = ctx.getTransform();
+      paws.push([m.e+m.a*x+m.c*y,m.f+m.b*x+m.d*y]);
+      paw(C,paint,x,y,...rest);
+    };
+    paintHead = (...args) => { heads++; head(...args); };
+    label = (str,...args) => { if (str === t("try_buy")) invite = true; text(str,...args); };
+    catWalkLeg = (C,paint,o,d,rear,...rest) => {
+      const rect = ctx.rect, quad = ctx.quadraticCurveTo, clip = ctx.clip;
+      if (!rear && d !== o.direction && o.stride < CAT_FAR_HIDE) {
+        // Only inspect the reveal path, before the mitten itself is drawn.
+        ctx.rect = function(...args) { square++; rect.apply(this,args); };
+        ctx.quadraticCurveTo = function(x,y,u,v) {
+          if (Math.abs(y-v)>2) curved++;
+          quad.call(this,x,y,u,v);
+        };
+        ctx.clip = function(...args) { ctx.quadraticCurveTo = quad; clip.apply(this,args); };
+      }
+      leg(C,paint,o,d,rear,...rest);
+      ctx.rect = rect; ctx.quadraticCurveTo = quad; ctx.clip = clip;
+    };
+    const start = time, samples = [];
+    for (let i=0; i<=frames.at(-1); i++) {
+      if (i) { time=start+i/hz; update(1/hz); }
+      const touch = id === "N1" && i === .45*hz ? [133.14,398.89] :
+        id === "N3" && i === .1*hz ? [153,530] :
+        id === "N5" && i === 28 ? [111,354] : id === "N5b" && i === 48 ? [120,331] :
+        id === "N5c" && i === 68 ? [95,256] : id === "N7" && i === 2*hz ? [214.92,426.90] : null;
+      if (!touch && !frames.includes(i)) continue;
+      paws = []; heads = square = curved = cleared = 0; invite = false;
+      render();
+      const h = b.bounds, o = pet?.options || portraitLife?.options || homeCat.options;
+      const q = {nx:h.nx, ny:h.ny, hy:h.hy, unit:h.unit, hat:o.hat, alpha:o.hatAlpha,
+        blink:o.blink, nose:o.nose, smile:o.smile, gait:o.stride, stretch:o.stretch,
+        heads, square, curved, cleared, paws:walk ? paws.filter((_,j)=>j%2) : paws.slice(-2), invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
+      if (touch) click(...touch);
+      if (id === "N7b" && i === .4*hz) tap(b,"nose");
+      if (id === "B14") {
+        const top = buttons.findLast(r => r.x<=175 && r.x+r.w>=175 && r.y<=446 && r.y+r.h>=446);
+        q.sun = top === visitBoxes.sun; q.cat = !!top?.bean;
+        if (i === 102) dispatch("pointerdown",175,446);
+        if (i === 112) dispatch("pointerup",175,446);
+      }
+      q.zone = b.reaction?.zone; q.pets = pet?.pets || 0; q.last = pet?.last;
+      if (id === "N2") {
+        const stage = homeStage();
+        q.hearts = homeCat.fx.length;
+        q.gap = Math.min(...homeCat.fx.map(f => Math.min(f.y-9-stage.stageTop,
+          stage.stageTop+stage.stageH-f.y-9, f.x-25, W-25-f.x,
+          Math.max(h.top-f.y-9, Math.abs(f.x-h.hx)-.5*stage.cs-9))));
+      }
+      if (!frames.includes(i)) continue;
+      capture?.(cv,i,q);
+      if (id === "N4" && !capture) {
+        const {ox,oy,k} = roomAt;
+        ctx.clearRect(0,0,W,H); ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
+        drawPetBody(pet,petMotion(pet)); ctx.restore();
+        const data = ctx.getImageData(0,0,W,H).data;
+        q.bottom = 0; q.cut = 0;
+        for (let j=4*W*450+3; j<data.length; j+=4) if (data[j]>=128) {
+          q.bottom = Math.floor(j/(4*W));
+          if (q.bottom >= Math.ceil(oy+k*RH)) q.cut++;
+        }
+      }
+      if (picker && i === 15) {
+        const pixels = () => ctx.getImageData(0,0,W,H).data;
+        const actual = pixels(), draw = drawRoomPet;
+        drawRoomPet = () => {}; render(); drawRoomPet = draw;
+        const clear = pixels(), {ox,oy,k} = roomAt;
+        ctx.clearRect(0,0,W,H); ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
+        drawThing("bed","b_box",petMotion(pet)); ctx.restore();
+        const mask = pixels();
+        let ink = 0, visible = 0;
+        for (let j=0; j<mask.length; j+=4) if (mask[j+3] >= 250) {
+          ink++;
+          if ([0,1,2].every(c=>Math.abs(actual[j+c]-clear[j+c])<=5)) visible++;
+        }
+        q.ink = ink; q.visible = visible/ink;
+      }
+      samples.push(q);
+    }
+    return samples;
+  }
+  function visitCancel() {
+    for (const mode of ["drag","cancel","resize","overlay","room","removed","changed"]) {
+      init("room"); S.room.put.toy = "y_yarn"; render();
+      const r = visitBoxes.toy, x = r.x+r.w/2, y = r.y+r.h/2;
+      dispatch("pointerdown",x,y); assert.equal(beanPointer?.visit,"toy");
+      if (mode === "drag") dispatch("pointermove",x+25,y);
+      if (mode === "cancel") dispatch("pointercancel",x,y);
+      if (mode === "resize") dispatch("resize");
+      if (mode === "overlay") { overlay={kind:"settings"}; roomUpdate(1/60); overlay=null; }
+      if (mode === "room") { S.stars[249]=3; S.roomView = 1; }
+      if (mode === "removed") delete S.room.put.toy;
+      if (mode === "changed") S.room.put.toy = "y_track";
+      if (["drag","cancel","resize","overlay"].includes(mode)) assert(!beanPointer,mode);
+      dispatch("pointerup",x,y);
+      assert(!pet.pets && !pet.last && !beanPointer,mode);
+    }
+  }
+  return {guard,study,animScene,animMeasure,replay,visitCancel,...polishChecks(init,step,tap)};
+}
+
+// Frame numbers at 60 Hz except the quarter-speed strips (240 Hz).
+function qa2Guard() {
+  const range = (a,b) => Array.from({length:b-a+1},(_,i)=>a+i);
+  const run = (id,frames,hz,reverse) => companionGame(null,id==="N4"?49:34).replay(id,frames,null,hz,reverse);
+  const jump = (a,b) => Math.hypot(a.nx-b.nx,a.ny-b.ny);
+  const rise = run("N1",range(27,48));
+  assert(rise[0].zone==="head" && rise[1].gait>.9 && rise[1].smile>0 && !rise.at(-1).gait);
+  assert(jump(...rise)<3 && rise.every(q=>q.x===80));
+  for (let d=0; d<2; d++) assert(Math.hypot(...rise[1].paws[d].map((x,i)=>x-rise[0].paws[d][i]))<.05);
+  const hearts = run("N2",range(1,53));
+  assert(hearts[0].hearts && hearts.every(q=>q.gap>=0));
+  const look = run("N3",range(0,22));
+  assert(look[6].hat==="santa" && look[6].alpha<1 && look[6].alpha>0);
+  assert(look.every(q=>q.hat!=="wizard") && !look.at(-1).hat && jump(look[6],look[7])<1 &&
+    Math.abs(look[6].unit-look[7].unit)<.01 && look[7].alpha<=look[6].alpha);
+  const stretch = run("N4",range(113,137));
+  assert(stretch.some(q=>q.stretch>.95) && stretch.every(q=>!q.cut && q.bottom>480));
+  for (const [id,i] of [["N5",28],["N5b",48],["N5c",68]]) {
+    const [q] = run(id,[i]);
+    assert(q.zone==="paw" && q.pets===1,id+" "+q.zone);
+  }
+  let drift=0;
+  for (const hz of [30,60,120]) for (const reverse of [false,true]) {
+    const land = run("N6",range(Math.ceil(1.06*hz),Math.floor(1.27*hz)),hz,reverse);
+    for (let d=0; d<2; d++) {
+      const [x,y] = land[0].paws[d];
+      const loaded = land.slice(0,Math.floor(1.2*hz)-Math.ceil(1.06*hz)+1);
+      drift=Math.max(drift,...loaded.map(q=>Math.hypot(q.paws[d][0]-x,q.paws[d][1]-y)));
+      assert(drift<.05 && land.some(q=>y-q.paws[d][1]>1.5),"shelf slide or missing lift "+drift);
+    }
+  }
+  for (const [id,i] of [["N7",120],["N7b",24]]) {
+    const nose = run(id,range(i,i+32));
+    assert(nose[0].zone==="nose" && nose[11].blink>.95 && nose.some(q=>Math.abs(q.nose)>1),id);
+  }
+  const hem = run("N8",[17,18,19,20,220,221,222,223]);
+  assert(hem.every(q=>q.gait>0 && q.gait<.86 && !q.square && q.curved),"rectangular forepaw reveal");
+  const calm = run("N9",range(1,12));
+  assert(calm.every(q=>q.heads===1 && q.x===159 && q.fy===342),"Calm double exposure");
+  for (const id of ["B11","B11L"]) {
+    const box = run(id,range(0,15));
+    assert(box[0].cleared>0 && box[9].cleared>.99,"fade did not start or finish on time");
+    assert(box.every(q=>!q.invite || q.cleared>.99) && box[15].invite);
+    assert(box[15].height>300 && box[15].ink>500 && box[15].visible>.98,id);
+  }
+  const prop=run("B14",[102,112]);
+  assert(prop[0].sun && prop[1].cat && prop[1].last==="sun" && !prop[1].pets);
+  companionGame().visitCancel();
+  console.log("QA2 N1–N9 + B11/B14 pass. Rise step",jump(...rise),"heart clearance",Math.min(...hearts.map(q=>q.gap)),
+    "portrait step",jump(look[6],look[7]),"last stretch row",Math.max(...stretch.map(q=>q.bottom)),"shelf drift",drift);
 }
 
 function animGuard() {
@@ -2248,6 +2447,57 @@ function polishGuard(ref,review) {
   polishSheet(ref,rows);
 }
 
+function qa2Sheet(ref) {
+  // Fixed logical crops, identical for both builds. Middle columns in
+  // the slow rows are 5 updates apart at 240 Hz (1/48 real second).
+  const rows = [
+    ["N1","Rise interrupted at .450 s",[27,28,36,45],112,440,146],
+    ["N2","Home title and hearts",[1,3,7,11],333,101,178],
+    ["N3","Second wizard tap at .100 s",[6,7,10,19],188,163,237],
+    ["N4","Stretch • seed 49",[95,109,120,135],210,484,166],
+    ["N5","Post • (111,354)",[28,33,41,54],136,367,114],
+    ["N5b","Post • (120,331)",[48,54,60,72],136,361,124],
+    ["N5c","Shelf • (95,256)",[68,73,82,97],108,236,95],
+    ["N6","Landing • ¼ speed",[256,261,266,271,276,281,286,291],104,243,67,240],
+    ["N7","Nose • braking",[120,126,131,140],218,424,105],
+    ["N7b","Nose • sill flight",[24,30,35,41],216,286,180],
+    ["N8","Far forepaw • ¼ speed",[65,70,75,80],96,471,68,240],
+    ["N8b","Gather • ¼ speed",[879,884,889,894],280,469,69,240],
+    ["N9","Calm • wizard and scarf",[1,3,6,9],188,365,235],
+    ["B11","Box • age from selection",[0,6,11,15],215,631,415],
+    ["B11L","Box • 667 × 375",[15],333.5,187.5,375],
+    ["B14","Sun • hold from 1.700 to 1.867 s",[102,107,112,147],175,413,155],
+  ];
+  const half=840, band=258, sheet=createCanvas(half*2+36,64+rows.length*band);
+  const c=sheet.getContext("2d");
+  c.fillStyle="#232141"; c.fillRect(0,0,sheet.width,sheet.height);
+  const title=(s,x,y,color="#fff",size=16)=>{
+    c.font="bold "+size+"px Helvetica"; c.fillStyle=color; c.fillText(s,x,y);
+  };
+  for (const before of [true,false]) {
+    const left=before?12:half+24;
+    title(before?"BEFORE   /   "+ref:"AFTER   /   working tree",left,40,before?"#ffc3af":"#82ebcc",23);
+    rows.forEach(([id,name,frames,cx,cy,size,hz=60],r)=>{
+      const top=64+band*r, tile=half/frames.length, wide=id==="B11L";
+      title(id+"    "+name,left,top+14);
+      const draw=(canvas,i,q)=>{
+        const x=left+tile*frames.indexOf(i), y=top+23, w=wide?352:Math.min(tile-2,198), h=198;
+        c.drawImage(canvas,cx-(wide?667:size)/2,cy-(wide?size:size*h/w)/2,wide?667:size,wide?size:size*h/w,x,y,w,h);
+        const note=id.startsWith("N5") ? q.zone || "prop" : id==="B14" ? q.pets?"pet":q.last :
+          id.startsWith("B11") ? q.invite?"buy invite":"preview" : "";
+        title((i/hz).toFixed(3)+" s   "+note,x,top+242,"#dddaf8",14);
+        if (wide) title("Room height   "+Math.round(q.height)+" px",x+w+25,top+110);
+      };
+      companionGame(before?ref:null,id==="N4"?49:34).replay(id,frames,draw,hz);
+    });
+  }
+  fs.writeFileSync("review-fixanim.png",sheet.toBuffer("image/png"));
+}
+
+if (process.argv[2] === "--fixanim") {
+  qa2Sheet(process.argv[3] || "HEAD");
+  return;
+}
 if (process.argv[2] === "--animfix") {
   animSheet(process.argv[3] || "HEAD");
   return;
@@ -2275,6 +2525,7 @@ else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility 
 if (!review && createCanvas !== poseCanvas) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
+  qa2Guard();
   animGuard();
   polishGuard(null,false);
   return;
