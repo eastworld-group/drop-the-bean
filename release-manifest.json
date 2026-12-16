@@ -1,0 +1,81 @@
+{
+  "release": "drop-the-bean-v35",
+  "entries": {
+    "./": {
+      "size": 3431,
+      "sha256": "89fc75b1ac75174f11f36cb177ab76c3ba7cef57e4e6a8faf0320d5a764d3b3f"
+    },
+    "index.html": {
+      "size": 3431,
+      "sha256": "89fc75b1ac75174f11f36cb177ab76c3ba7cef57e4e6a8faf0320d5a764d3b3f"
+    },
+    "levels-data.js": {
+      "size": 851539,
+      "sha256": "b329f8d2a63ea72357e06137bc46b427b71b0d86290b45029277cd3444a66d81"
+    },
+    "js/core.js": {
+      "size": 106977,
+      "sha256": "57bf551a68bb53857aa95e226aa883de59c6ab6c184bd679541c40987b19e108"
+    },
+    "js/art.js": {
+      "size": 108308,
+      "sha256": "be8ce392ad66bd5dbaf76cc4fea6a4d374ccf1d8ed6c64b812bd23c75c7e5308"
+    },
+    "js/play.js": {
+      "size": 60434,
+      "sha256": "7c645a99324844abadbb7be2a352070cc54240b112a99ecc466170f11c7958b3"
+    },
+    "js/screens.js": {
+      "size": 163093,
+      "sha256": "7a865acd69b424fb1fb98d7788b8a1d5b48b547ccd7b090e011fe1e69f913b87"
+    },
+    "js/room.js": {
+      "size": 156172,
+      "sha256": "2dfb5de4a9006888050057a415af053ba720c259a8d8e6aa8e7174bb1da08944"
+    },
+    "js/kitchen.js": {
+      "size": 9413,
+      "sha256": "86b1ea1511b6703b8a2cd899a1585568e5c66aa807e2b24d42fa1ae8ceaf3989"
+    },
+    "js/kitchen-things.js": {
+      "size": 10738,
+      "sha256": "460dff70365173778e3a02d5bec0e067c5bdeadcf02d0b97571c5d845f3e0a6d"
+    },
+    "js/garden.js": {
+      "size": 9673,
+      "sha256": "8937aa24c9a5a98f2fb595b3b8701060e490ab0fa0fa1e82d32658989470a95e"
+    },
+    "js/garden-things.js": {
+      "size": 12489,
+      "sha256": "7d86dd315ac561ea01b0272ff88f55ccd9b0d40db78f7e6c0ad65738772f48ac"
+    },
+    "js/notes.js": {
+      "size": 9485,
+      "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
+    },
+    "js/album.js": {
+      "size": 28352,
+      "sha256": "e717229ae54a8e327efbe6f015ffc624f56001ac53f3a6c7c2e8c078c3514f51"
+    },
+    "js/main.js": {
+      "size": 23665,
+      "sha256": "ca3e2ce05cea1dd9614e58251f3dbb8dfd9e531459d98d6ab9ae43f2c4d37b48"
+    },
+    "manifest.webmanifest": {
+      "size": 478,
+      "sha256": "45163a84e68c9f621aad1e6d82296e64c23ece72cfff41443fe2a53a6a65e5b5"
+    },
+    "icon-180.png": {
+      "size": 23289,
+      "sha256": "62a9df16ed9324a24899a69d03a29f287aa66d40c435ac93d04baf067bd0a175"
+    },
+    "icon-512.png": {
+      "size": 53637,
+      "sha256": "401bf5706686a0fcf3f9896f2b1f78cb266989a34d4446752bdf792067ae570e"
+    },
+    "images/real-bean.jpg": {
+      "size": 10562,
+      "sha256": "287ddb3a6ac2e7e7bc32c63959b98f5b56e2a24a4e3747df5a4230d7bcf36c46"
+    }
+  }
+}

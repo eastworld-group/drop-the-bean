@@ -63,19 +63,40 @@
       events.fetch({ request: new SiteRequest(path, { headers }), respondWith: work => { response = work; }, waitUntil() {} });
       return response;
     }
+    // SAVEFIX2 — exercise the actual pinned manifest and shipped bytes.
+    const fs = require("node:fs"), join = require("node:path").join;
+    const read = file => fs.readFileSync(join(__dirname, "..", file));
+    const download = path => {
+      const file = path.slice(root.length) || "index.html";
+      return answer(read(file), file.endsWith(".js") ? "application/javascript; charset=UTF-8" :
+        file === "index.html" ? "text/html" : "application/octet-stream");
+    };
+    const checkFile = async path => {
+      const file = url(path).slice(root.length) || "index.html";
+      assert.deepEqual(Buffer.from(await (await get(path)).arrayBuffer()), read(file), file);
+    };
+    const repair = async () => {
+      let result, job;
+      events.message({ data: "repair-shell", ports: [{ postMessage: ok => { result = ok; } }], waitUntil: p => { job = p; } });
+      await job;
+      return result;
+    };
     const open = caches.open;
     caches.open = async () => { throw Error("cache unavailable"); };
-    network = () => answer("online", "text/javascript");
-    assert.equal(await (await get("js/main.js")).text(), "online");
+    network = download;
+    await checkFile("js/main.js");
+    network = () => answer("wrong", "text/javascript");
+    assert.equal((await get("js/main.js")).status, 503);
     caches.open = open;
     const old = await open("drop-the-bean-v1");
     await old.put("js/main.js", answer("old", "text/javascript"));
     await open("another-game");
-    const download = path => answer("release", path.endsWith(".js") ? "application/javascript; charset=UTF-8" :
-      path.endsWith("/") || path.endsWith("index.html") ? "text/html" : "application/octet-stream");
-    network = path => path.endsWith("levels-data.js") ? answer("login", "text/html", true) : download(path);
-    await assert.rejects(run("install"));
-    assert.equal(await (await old.match("js/main.js")).text(), "old");
+    for (const bad of [answer("login", "text/html", true), answer("", "text/javascript"),
+      answer(Buffer.alloc(read("levels-data.js").length), "text/javascript")]) {
+      network = path => path.endsWith("levels-data.js") ? bad : download(path);
+      await assert.rejects(run("install"));
+      assert.equal(await (await old.match("js/main.js")).text(), "old");
+    }
     network = path => { if (path.endsWith(".wav")) throw Error("optional"); return download(path); };
     await run("install");
     assert(stores.has("drop-the-bean-v1"));
@@ -84,22 +105,36 @@
     assert(stores.has("another-game") && stores.has("drop-the-bean-music") && stores.has(cacheName));
     calls = 0;
     network = () => answer("next", "text/javascript");
-    for (const path of ["./", "index.html", "js/main.js?v=2", "levels-data.js"]) {
-      assert.equal(await (await get(path)).text(), "release");
-    }
+    for (const path of ["./", "index.html", "js/main.js?v=2", "levels-data.js"]) await checkFile(path);
     assert.equal(calls, 0, "mixed a network script into the cached release");
-    for (const bad of [answer("login", "text/html"), answer("login", "image/png", true), answer("opaque", "image/png", false, "opaque")]) {
-      network = () => bad;
-      assert.equal(await (await get("icon-180.png")).text(), "release");
-      assert.equal(await (await get("js/main.js")).text(), "release");
-    }
+    const primary = stores.get(cacheName), spare = stores.get(cacheName + "-good");
+    primary.delete(url("js/play.js"));
+    await checkFile("js/play.js");
+    assert(primary.has(url("js/play.js")));
+    primary.set(url("levels-data.js"), answer("", "text/javascript"));
     network = () => { throw Error("offline"); };
-    assert.equal(await (await get("icon-180.png")).text(), "release");
+    assert.equal(await repair(), true);
+    await checkFile("levels-data.js");
+    for (const files of [primary, spare]) files.delete(url("js/play.js"));
+    network = () => answer("next", "text/javascript");
+    assert.equal((await get("js/play.js")).status, 503);
+    assert.equal(await repair(), false);
+    network = download;
+    assert.equal(await repair(), true);
+    network = () => { throw Error("offline"); };
+    await checkFile("js/play.js");
+    const effect = "sounds/sfx-win.wav";
+    primary.set(url(effect), answer("release", "audio/wav"));
+    for (const bad of [answer("login", "text/html"), answer("login", "audio/wav", true), answer("opaque", "audio/wav", false, "opaque")]) {
+      network = () => bad;
+      assert.equal(await (await get(effect)).text(), "release");
+    }
     network = () => new Promise(() => {});
-    const slow = get("icon-180.png");
+    const slow = get(effect);
     await new Promise(resolve => setImmediate(resolve));
     expire();
     assert.equal(await (await slow).text(), "release");
+    // end SAVEFIX2
     network = () => answer("abcd", "audio/mp4");
     const range = await get("sounds/track.m4a", { Range: "bytes=1-2" });
     assert.equal(range.status, 206);
@@ -1082,6 +1117,7 @@
       update(1.25);
       const left = timeLeft, after = JSON.stringify(snapshot());
       window.dispatchEvent(new Event("pagehide"));
+      adoptNewSave(); // SAVEFIX2 — reconcile the dismissal before reading the primary
       update(2);
       if (timerOn || drag || timeLeft !== left || !loadSave().dailySpot) return "pagehide lost the spot or kept the clock running";
       this.reset(localStorage.getItem(SAVE_KEY));
@@ -1157,7 +1193,7 @@
       if (S.pu.treat !== 0 || S.pu.snooze !== 1 || S.pu.hint !== 2 || !usedPowerup || !snoozed || slides || catsLeft !== 3) return "undo refunded a powerup or lost the attempt flags";
       this.reset(this.emptySave()); startLevel(0);
       for (let i = 0; i < 65; i++) { undoStack.push(snapshot()); doStep(beds[0], i % 2 ? -1 : 1, 0); }
-      saveOnHide();
+      saveOnHide(); adoptNewSave(); // SAVEFIX2
       if (loadSave().spot.undo.length !== 60) return "undo history was not capped";
       requestRestart();
       if (!overlay || overlay.kind !== "restart" || slides !== 65) return "no restart confirmation";
@@ -1177,7 +1213,7 @@
       if (S.pu.treat !== 1 || !plan.wait || !plan.count || before !== boardStamp() || !floorCats[5][1]) return "bad blue preview";
       render(); confirmRoute(plan);
       if (!assist) return "expected several squares";
-      saveOnHide();
+      saveOnHide(); adoptNewSave(); // SAVEFIX2
       if (assist || before !== boardStamp() || S.pu.treat !== 1 || usedPowerup) return "interrupted Paw was charged";
       this.reset(localStorage.getItem(SAVE_KEY)); resumeSpot();
       if (boardStamp() !== before) return "Continue saved part of a gesture";
@@ -1277,10 +1313,17 @@
       S.player = "Other tab";
       if (save() || localStorage.getItem(SAVE_KEY) !== win || localStorage.getItem(SAVE_KEY + ".good") !== good)
         return "idle tab rewound progress or rotated the recovery copy";
-      const local = parseSave(localStorage.getItem(conflictKey));
+      // SAVEFIX2 — immutable versions stay available until an explicit decision.
+      const key = saveKeys(conflictPrefix)[0];
+      const { local, remote } = JSON.parse(localStorage.getItem(key));
+      if (remote.coins !== 85) return "lost winning version";
       if (local.player !== "Other tab" || local.coins !== 60) return "lost local changes";
       window.dispatchEvent(new Event("pageshow"));
       if (S.coins !== 85 || S.stars[0] !== 3 || S.player || !save()) return "did not adopt the exact winning game";
+      if (overlay?.choices?.[1].player !== "Other tab") return "did not offer recovery";
+      useSave(overlay.choices[0]);
+      if (localStorage.getItem(key)) return "did not resolve the conflict";
+      // end SAVEFIX2
     },
     storageAdoption() {
       this.reset(this.emptySave());
@@ -1291,13 +1334,16 @@
       window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
       if (!savePending || S.coins !== 60 || screen !== "game") return "missed storage event or replaced a live board";
       goHome(); update(0.01);
+      // SAVEFIX2
+      const key = saveKeys(conflictPrefix)[0], original = localStorage.getItem(key);
       if (S.coins !== 85 || S.stars[0] !== 3 || S.spot || savePending ||
-          parseSave(localStorage.getItem(conflictKey)).spot?.board.slides !== 1) return "lost the local board or merged the saves";
+          JSON.parse(original).local.spot?.board.slides !== 1) return "lost the local board or merged the saves";
       const tied = JSON.stringify({ ...S, writer: "different", coins: 35 });
       localStorage.setItem(SAVE_KEY, tied);
       window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
       if (S.coins !== 35 || S.writer !== "different") return "ignored a tied writer or trusted a delayed event";
-      if (parseSave(localStorage.getItem(conflictKey)).spot?.board.slides !== 1) return "an idle update replaced the conflict copy";
+      if (localStorage.getItem(key) !== original || overlay?.choices?.length !== 3) return "an idle update replaced a conflict copy";
+      useSave(overlay.choices[0]);
       // The primary changes after the card was drawn but before the tap.
       this.loadsave();
       const latest = JSON.stringify({ ...S, stars: { 0: 3, 1: 2 }, writer: "other", revision: S.revision + 1 });
@@ -1305,6 +1351,8 @@
       buttons[0].onTap();
       if (localStorage.getItem(SAVE_KEY) !== latest || !overlay?.got || starSum(S) !== 5 || starSum(overlay.got) !== 3)
         return "restore didn't ask again after the current game changed";
+      if (!overlay.error?.includes("changed")) return "silent restore conflict";
+      // end SAVEFIX2
     },
     missingLevels() {
       render();
@@ -1561,7 +1609,139 @@
     },
   };
   Object.assign(LIB, playChecks);
+
   /* ----- end PLAYFIX regression checks ----- */
+
+  /* ----- SAVEFIX2: isolated memory storage, including queued Web Locks ----- */
+  const saveFixChecks = {
+    preferenceWin(steps) {
+      S.setup = true; S.xmasGift = xmasYear; S.hats = ["bow"]; save();
+      const first = localStorage.getItem(SAVE_KEY);
+      startLevel(0);
+      if (localStorage.getItem(SAVE_KEY) !== first) return "empty spot claimed a revision";
+      const other = { ...JSON.parse(first), track: 12, music: true, shapes: true, timer: true, calm: true,
+        hat: "bow", meow: 2, sound: true, writer: "settings", revision: S.revision + 1 };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(other));
+      window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY }));
+      for (const [id, dr, dc] of steps) doStep(beds.find(b => b.id === id), dr, dc);
+      goHome(); update(0.01);
+      const game = loadSave();
+      if (game.coins !== 85 || starSum(game) !== 3 || S.coins !== 85 || saveKeys(conflictPrefix).length ||
+          ["track", "music", "shapes", "timer", "calm", "hat", "meow", "sound"].some(k => game[k] !== other[k]))
+        return "a setting displaced the win or disappeared";
+    },
+    chooseBranch() {
+      S.setup = true; save();
+      const first = loadSave();
+      S.stars[0] = 3; S.coins = 85; save();
+      S = first; S.stars[1] = 2; S.coins = 73; save();
+      const key = saveKeys(conflictPrefix)[0], pair = localStorage.getItem(key);
+      S.names.k = "Mochi"; save();
+      if (!pair || localStorage.getItem(key) !== pair) return "later change overwrote a branch";
+      S = loadSave(); adoptNewSave(); this.frames(1, 1);
+      if (overlay?.choices?.length !== 2 || buttons.length !== 2) return "no choice on reopen";
+      buttons[1].onTap();
+      if (S.coins !== 73 || starSum(S) !== 2 || loadSave().coins !== 73 || localStorage.getItem(key)) return "lost or summed rewards";
+    },
+    async queuedSettings() {
+      S.setup = true; save();
+      const queue = [];
+      Object.defineProperty(navigator, "locks", { configurable: true, value: {
+        request: (key, run) => new Promise(resolve => queue.push(() => resolve(run())))
+      } });
+      const incoming = { ...loadSave(), track: 12, revision: S.revision + 1, writer: "other" };
+      S.coins = 85; S.stars[0] = 3;
+      const win = save();
+      S.shapes = true;
+      const setting = save();
+      localStorage.setItem(SAVE_KEY, JSON.stringify(incoming));
+      queue.shift()(); await win;
+      queue.shift()(); await setting;
+      const game = loadSave();
+      if (game.track !== 12 || !game.shapes || game.coins !== 85 || starSum(game) !== 3) return "queued save undid a merge";
+      const before = localStorage.getItem(SAVE_KEY);
+      navigator.locks.request = () => Promise.reject(Error("denied"));
+      S.coins = 55;
+      if (await save() || localStorage.getItem(SAVE_KEY) !== before) return "lock rejection published without a lock";
+    },
+    async pendingWriter() {
+      S.setup = true; save();
+      const before = localStorage.getItem(SAVE_KEY), queue = [];
+      const locks = { request: (key, run) => new Promise(resolve => queue.push(() => resolve(run()))) };
+      Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+      S.shapes = true;
+      const queued = save();
+      saveOnHide(); saveOnHide();
+      if (localStorage.getItem(SAVE_KEY) !== before || saveKeys(pendingPrefix).length !== 1) return "pagehide published or duplicated a save";
+      const win = JSON.stringify({ ...JSON.parse(before), stars: { 0: 3 }, coins: 85, writer: "winner", revision: S.revision + 1 });
+      localStorage.setItem(SAVE_KEY, win);
+      queue.shift()(); await queued;
+      if (localStorage.getItem(SAVE_KEY) !== win) return "cancelled callback displaced the win";
+      S = loadSave();
+      const reopen = adoptNewSave();
+      queue.shift()(); await reopen;
+      if (S.coins !== 85 || !S.shapes || !S.stars[0] || localStorage.getItem(SAVE_KEY + ".good") !== win ||
+          saveKeys(pendingPrefix).length) return "pending change was not reconciled against the win";
+    },
+    async restoreFailure() {
+      S.setup = true; S.track = 13; save();
+      this.loadsave();
+      const card = overlay, write = localStorage.setItem, original = localStorage.getItem(SAVE_KEY);
+      card.got.track = 12;
+      let drain;
+      Object.defineProperty(navigator, "locks", { configurable: true, value: {
+        request: (key, run) => new Promise(resolve => { drain = () => resolve(run()); })
+      } });
+      const result = useSave(card.got);
+      saveOnHide(); drain(); await result;
+      if (card.saving || !card.error?.includes("cancelled") || S.track !== 13) return "silent cancellation";
+      Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+      try {
+        localStorage.setItem = (k, v) => { if (k === SAVE_KEY) throw Error("full"); write(k, v); };
+        for (let n = 0; n < 2; n++) {
+          card.error = ""; await useSave(card.got); updateToast(0);
+          if (!card.error.includes("space") || localStorage.getItem(SAVE_KEY) !== original || S.track !== 13)
+            return "silent failure or lost original";
+          if (!n) dismissToast();
+        }
+      } finally { localStorage.setItem = write; }
+      saveNotice = saveWarning; updateToast(0);
+      await useSave(card.got);
+      if (S.track !== 12 || loadSave().track !== 12 || saveNotice || saveWarned || toastMsg?.text !== t("restored"))
+        return "verified retry retained a stale warning";
+    },
+    catalogIdentity() {
+      const changed = LEVELS.slice();
+      changed[0] = { ...changed[0], time: changed[0].time + 1 };
+      if (usableLevels(LEVELS.slice(0, 1475)) || usableLevels(changed)) return "accepted a different catalog";
+      const spot = { level: 1501, version: 8, board: { future: true } };
+      this.reset(JSON.stringify({ ...S, spot }));
+      S.track = 13; save(); S.track = 14; save();
+      if (S.spot || !sameValue(JSON.parse(localStorage.getItem(SAVE_KEY)).spot, spot)) return "lost unknown spot";
+      startLevel(0); doStep(beds[0], 1, 0); goHome();
+      const game = JSON.parse(localStorage.getItem(SAVE_KEY));
+      if (!sameValue(game.preservedSpots?.[0], spot)) return "replacement lost an incompatible spot";
+      game.spot.version = 9;
+      this.reset(JSON.stringify(game));
+      S.track = 15; save();
+      if (S.spot || !sameValue(JSON.parse(localStorage.getItem(SAVE_KEY)).spot, game.spot)) return "lost versioned board";
+    },
+    trackIds() {
+      for (const id of [99, 2.5, "12", null, -5, ...Array.from({ length: 17 }, (_, i) => i)]) {
+        const expected = Number.isInteger(id) && id >= 0 && id <= 16 ? id : 0;
+        S.track = id;
+        const backup = readCode(makeCode());
+        this.reset(JSON.stringify(S));
+        if (S.track !== expected || backup.track !== expected) return "load/import disagreed for " + id;
+        chooseTrack(id);
+        if (S.track !== expected) return "picker disagreed for " + id;
+      }
+      chooseTrack(-1);
+      if (S.track !== 16 || S.music) return "Off forgot the selected song";
+    },
+  };
+  Object.assign(LIB, saveFixChecks);
+  /* ----- end SAVEFIX2 ----- */
 
   /* ==================================================================
      THE RUN
@@ -1645,6 +1825,7 @@
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
     planned = N + Object.keys(playChecks).length + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 15 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
+    planned += Object.keys(saveFixChecks).length; // SAVEFIX2
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -1697,6 +1878,22 @@
     record("codes", "New replay stars and drag direction", attempt(g, () => g.lib.replayCheck(solutions[2])));
     record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
     await codeChecks(g);
+    // SAVEFIX2
+    for (const name of Object.keys(saveFixChecks)) {
+      let why;
+      try {
+        g.store.clear();
+        g.lib.reset(g.lib.emptySave(), false);
+        why = await g.lib[name](solutions[0]);
+      } catch (e) { why = describe(e); }
+      finally {
+        Object.defineProperty(g.win.navigator, "locks", { configurable: true, value: undefined });
+        g.store.clear();
+        g.ev("savePending = false");
+      }
+      record("codes", name, why);
+    }
+    // end SAVEFIX2
     record("screens", "Shop previews, purchases, collections and backups", attempt(g, () => g.lib.shopFlows()));
     record("screens", "Navigation memory and ready chests", attempt(g, () => g.lib.shopNavigation()));
     record("screens", "Toast queue and persistent save errors", attempt(g, () => g.lib.toastQueue()));
@@ -1709,7 +1906,7 @@
     }
     // Boot a fresh copy with a real Continue board but no levels script.
     g.lib.reset(g.lib.emptySave());
-    g.ev("startLevel(10); saveOnHide()");
+    g.ev("startLevel(10); saveOnHide(); adoptNewSave()"); // SAVEFIX2
     const key = g.ev("SAVE_KEY"), raw = g.store.getItem(key), partial = memoryStorage();
     partial.setItem(key, raw);
     let writes = 0;

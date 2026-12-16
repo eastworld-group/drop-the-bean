@@ -414,6 +414,12 @@ function showSavedGame() {
   screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
   layout();
 }
+if (levelsReady) checkBootSpots(spotVersion);
+clearSaveWarning = () => {
+  const stale = message => message?.text === saveWarning || message?.text === openWarning;
+  if (stale(toastMsg?.next)) delete toastMsg.next;
+  if (stale(toastMsg)) dismissToast();
+};
 resize();
 if (levelsReady) showSavedGame();
 else {
@@ -435,46 +441,58 @@ function saveOnHide() {
   hiding = true;
   try { saveProgress(); } finally { hiding = false; }
 }
-// Always reread the primary. Events can arrive late, out of order, or not at
-// all after iOS has suspended the page. Never attach an old board to new coins.
-function adoptNewSave() {
-  if (!levelsReady || document.hidden) return;
-  savePending = false;
-  try {
-    const { raw, stored, other } = currentSave();
-    if (!other) return;
-    if (!stored) keepBroken(raw);
-    if (screen === "game") saveOnHide();  // snapshot the local board before leaving it
-    keepLocal();
-    S = unpackSave(other, raw);
-    savePending = saveBlocked = false;
-  } catch (e) { savePending = false; saveFailed(); return; }
-  for (const key of ["spot", "dailySpot"]) {
-    if (S[key] && (S[key].version ?? 0) !== spotVersion(S[key].level)) delete S[key];
-  }
-  // Discard controls and callbacks from the old game without go(), which
-  // would save the outgoing screen. A restore must be confirmed anew.
-  const incoming = overlay?.kind === "loadsave" && overlay.got;
+// Only switch complete games at a safe boundary. Never attach an outgoing
+// board to another writer's inventory or leave old callbacks on screen.
+function switchSavedGame(game, card = null) {
+  S = game;
   buttons = [];
   opening = drag = press = rowDrag = shopDrag = chapDrag = assist = aim = thinking = stuckJob = null;
   purchase = discovery = tapPulse = exitFrame = toastMsg = tryOn = homeFavorite = null;
-  overlay = incoming ? { kind: "loadsave", t: 0, delay: 0, at: time, got: incoming } : null;
+  overlay = card;
   paused = timerOn = catFromShop = chapVisited = false;
   page = -1; albumPage = 0; shopTry = {};
   finishStickers();
   showSavedGame();
   screenAt = time;
   lastDraw = -Infinity;
-  if (!incoming) toast(refundMessage() || "Opened your newer save.");
+}
+function adoptNewSave() {
+  if (!levelsReady || document.hidden) return;
+  savePending = false;
+  const epoch = saveEpoch;
+  return saveLock(() => {
+    if (epoch !== saveEpoch || document.hidden) return;
+    reconcilePending();
+    const origin = saveOrigins.get(S);
+    if (localStorage.getItem(SAVE_KEY) !== origin?.raw) {
+      const head = currentSave();
+      if (!head.stored) return;
+      const body = saveBody(S);
+      const merged = (body !== origin?.clean || screen === "game") && writeSave(head, body);
+      const incoming = overlay?.kind === "loadsave" && !overlay.key ? overlay : null;
+      if (incoming) {
+        incoming.error = "Save changed. Please compare again.";
+        incoming.at = time;
+      }
+      if (!merged) {
+        switchSavedGame(currentSave().game, incoming);
+        saveBlocked = savePending = false;
+        if (!incoming && !saveKeys(conflictPrefix).length) toast(refundMessage() || "Opened your newer save.");
+      }
+    }
+    if (overlay?.choices && overlay.key && localStorage.getItem(overlay.key) !== overlay.pair) overlay = null;
+    if (!overlay) offerConflict();
+  });
 }
 window.addEventListener("storage", e => {
-  if (!levelsReady || e.key !== SAVE_KEY) return;
+  if (!levelsReady || !(e.key === SAVE_KEY || e.key?.startsWith(pendingPrefix) || e.key?.startsWith(conflictPrefix))) return;
   savePending = true;
   if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave")) adoptNewSave();
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else adoptNewSave(); });
 window.addEventListener("pageshow", adoptNewSave);
 window.addEventListener("pagehide", saveOnHide);
+if (levelsReady) adoptNewSave();
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
 
 // Ask the phone to keep this game's saved data even when space runs low.
