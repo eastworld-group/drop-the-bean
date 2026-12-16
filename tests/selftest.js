@@ -292,9 +292,12 @@
     closeStartCard() {
       for (let tries = 0; tries < 3 && overlay && screen === "game" && catsLeft; tries++) {
         time += 1; this.frames(1);
-        if (overlay && buttons.length === 1) buttons[0].onTap(); else overlay = null;
+        // Sideways, Home occupies the card's place. Dismiss the underlying
+        // lesson directly so the rule replay stays on the same board.
+        if (beforeTurn && overlay?.kind === "twist") closeTwist();
+        else if (overlay && buttons.length === 1) buttons[0].onTap(); else overlay = null;
       }
-      paused = false;
+      paused = !!beforeTurn;
     },
     // Replay one stored solution with the game's own rules. Returns null, or what went wrong.
     replay(i, steps, draw) {
@@ -987,6 +990,11 @@
     },
     gameChoices() {
       startLevel(2);
+      if (W > H) {
+        this.frames(1);
+        if (!paused || buttons.length !== 1 || buttons[0].onTap !== goHome) throw new Error("board choices active while sideways");
+        return;
+      }
       this.chooseRoute("treat", beds[1]); this.frames(1, 0.4);
       if (buttons.length !== 2) throw new Error("route preview needs two choices");
       buttons[0].onTap();
@@ -1202,6 +1210,175 @@
     },
   };
 
+  /* ----- PLAYFIX regression checks (in the isolated game frame) ----- */
+  const playChecks = {
+    lessonDetour() {
+      localStorage.setItem("dropthebean.guide.1", "1"); // old versions marked detours as learned
+      startLevel(1);
+      if (guideRuns.length !== 8) return "missing fresh lesson";
+      undoStack.push(snapshot());
+      if (!doStep(beds[0], 0, 1) || guideRuns.length || !learning()) return "stale demo after detour";
+      undo();
+      if (guideRuns.length || S.stars[1]) return "Undo counted as learning";
+      requestRestart();
+      if (guideRuns.length !== 8) return "restart lost the lesson";
+      doStep(beds[0], 0, 1);
+      goHome(); resumeSpot();
+      if (guideRuns.length || !learning() || slides !== 1) return "Continue reset the detour";
+      S.pu.hint = S.coins = 0;
+      render();
+      buttons.find(b => b.onTap === useHint).onTap(); this.settleSearch();
+      const route = guideRuns.slice();
+      if (!route.length) return "no free route";
+      for (const g of route) {
+        const bed = beds.find(b => b.id === g.bed);
+        if (!bed || !doStep(bed, ...g.path[0])) return "illegal guide step";
+      }
+      if (learning() || !S.stars[1] || usedPowerup || S.pu.hint) return "free lesson charged or failed";
+      S.pu.hint = 1; startLevel(1); useHint();
+      if (aim !== "hint" || guideRuns.length) return "Hint did not return after the win";
+    },
+    stepTarget() {
+      startLevel(0);
+      if (stepCount() !== "0 steps · 5 for") return "wrong star target";
+      const original = label, words = [];
+      try {
+        label = (text, ...args) => { words.push(text); original(text, ...args); };
+        render();
+        if (!words.includes("Show me again") || words.includes("Hint") ||
+          !words.includes("Each square is a step. Undo reverses the drag.")) return "missing first lesson";
+      } finally { label = original; }
+      const bed = beds[0];
+      drag = { bed, offX: 0, offY: 0, snap: snapshot(), saved: false };
+      dragTo(gx + bed.c * cell, gy + 2 * cell); drag = null;
+      if (slides !== 2 || undoStack.length !== 1 || starsNow() !== 3) return "counted drags instead of squares";
+      undo();
+      if (slides) return "Undo missed part of a drag";
+      slides = 123; render();
+      if (stepCount() !== "123 steps" || starsNow() !== 1) return "goal still displayed";
+      ctx.font = "800 16px " + FONT;
+      if (ctx.measureText(stepCount()).width > W - 152) return "three digits clipped";
+    },
+    assistedReplay() {
+      S.stars[0] = 3;
+      startLevel(0); useHint(); hintBed(beds[0]); this.settleSearch();
+      const balance = S.pu.hint, path = guideRuns;
+      requestRestart();
+      if (slides || overlay?.kind !== "restart" || !usedPowerup) return "no confirmation after a Hint";
+      this.frames(1, .4); buttons[0].onTap();
+      if (overlay || guideRuns !== path || S.pu.hint !== balance) return "cancel lost the route";
+      for (const g of path) doStep(beds[0], ...g.path[0]);
+      if (overlay?.stars !== 3 || overlay.perfect || overlay.coins !== 1) return "assisted scoring";
+      const words = [], original = label;
+      try {
+        label = (text, ...args) => { words.push(text); original(text, ...args); };
+        this.frames(1, 2);
+        if (!words.includes("+1 coin") || !words.includes("Play again") || words.includes("Try for 3 stars")) return "three-star retry or coins";
+        words.length = 0; overlay.stars = 2; render();
+        if (!words.includes("Try for 3 stars")) return "two-star retry missing";
+      } finally { label = original; }
+    },
+    lockPairs() {
+      startLevel(708);
+      const locks = beds.filter(isLocked), patterns = new Set();
+      for (const b of locks) {
+        patterns.add(pairOf(b.id));
+        const [r, c] = bedCells(b)[0];
+        if (bedAtPoint(gx + (c + .5) * cell, gy + (r + .5) * cell)) return "picked up a lock";
+        const keys = beds.filter(k => time < k.keyUntil);
+        if (keys.length !== 1 || keys[0].id !== b.lock || slides) return "wrong key highlighted";
+        render();
+      }
+      if (patterns.size !== 3 || PAIR.some(p => contrast(pairInk, p[0]) < 4.5)) return "indistinct lock badges";
+    },
+    rotatingBoard() {
+      S.timer = true; startLevel(1);
+      const bed = beds[0];
+      drag = { bed, offX: 0, offY: 0, snap: snapshot(), saved: false };
+      press = { id: 5, x: 30, y: 40, overlay };
+      dragTo(gx + cell, gy + 3 * cell);
+      const left = timeLeft, stamp = boardStamp(), upright = [W, H];
+      const turn = (w, h) => { W = w; H = h; layout(); this.frames(1, .5); };
+      const separate = () => buttons.every((b, i) => b.w >= 44 && b.h >= 44 && b.y >= 0 && b.y + b.h <= H &&
+        buttons.slice(0, i).every(a => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y));
+      try {
+        turn(667, 375); turn(667, 375);
+        if (press || drag || !paused || !timerOn || timeLeft !== left || stamp !== boardStamp() ||
+          buttons.length !== 1 || buttons[0].onTap !== goHome || !separate()) return "rotation failed to protect the board";
+        turn(...upright);
+        if (paused || timeLeft >= left || stamp !== boardStamp() || undoStack.length !== 1) return "clock or attempt did not resume";
+        paused = true; const pause = overlay = { kind: "pause", t: 1, delay: 0 };
+        turn(667, 375);
+        if (!separate() || !buttons.some(b => b.onTap === showGuideAgain)) return "unreachable Pause action";
+        turn(...upright);
+        if (!paused || overlay !== pause) return "lost manual pause";
+        turn(667, 375); buttons.find(b => b.onTap === goHome).onTap();
+        if (screen !== "home" || S.spot?.board.slides !== 1) return "sideways Home lost the attempt";
+        homeUI.settings.onTap(); render();
+        if (buttons.length !== 8 || !separate()) return "overlapping Settings";
+        buttons[1].onTap(); time += 1; render();
+        if (!separate()) return "overlapping music choices";
+      } finally { [W, H] = upright; layout(); }
+    },
+    arrowApproach(solutions) {
+      S.calm = true; startLevel(700);
+      if (t(TWISTS[overlay.tw][0])[1] !== "Slide onto and off an arrow in the direction it points.") return "arrow rule";
+      closeTwist(); setGuide([]);
+      for (const [id, r, c] of solutions[700].slice(0, 19)) {
+        if (!doStep(beds.find(b => b.id === id), r, c)) return "blocked approach";
+        if (slides === 18 && arrowLesson !== 5 * cols + 1) return "no outline before entry";
+        if (slides === 19 && arrowLesson >= 0) return "outline after crossing";
+      }
+    },
+    dailyPillow() {
+      S.gift.waiting = 2;
+      homeUI.daily.onTap();
+      if (screen !== "home" || toastMsg?.text !== "Play your first level to meet Daily nap." || S.daily.day) return "early Daily";
+      S.stars[24] = 1;
+      if (dailyIndex() !== 24) return "unplayed Daily";
+      S.stars[2] = 1;
+      if (dailyIndex() !== 24) return "today changed";
+      delete S.stars[24]; delete S.stars[2];
+      if (dailyIndex() !== 24) return "lost existing pick on an older profile";
+      startLevel(24, true); goHome();
+      delete S.daily.day;
+      if (dailyIndex() !== 24 || S.gift.waiting !== 2) return "lost saved Daily or gifts";
+    },
+    chapterAndEnding(solutions) {
+      const why = this.replay(24, solutions[24], true);
+      if (why) return why;
+      if (overlay.party || overlay.note !== 0 || !noteUnlocked(0) || !S.mem[0] || chaptersDone() || STICKERS.find(st => st.id === "ch1").got()) return "premature completion";
+      for (let i = 1; i < 24; i++) S.stars[i] = 1;
+      this.replay(0, solutions[0], true);
+      if (!overlay.party || chaptersDone() !== 1 || chestReady(0)) return "missing last gap or early chest";
+      this.reset(this.fullSave()); render();
+      const album = buttons.find(b => b.onTap === openAlbum);
+      homeUI.play.box.onTap();
+      if (screen !== "levels" || !album) return "ending did not offer levels and Album";
+      album.onTap();
+      if (screen !== "album") return "Album link";
+    },
+    smallTargets() {
+      const checkRow = key => {
+        const row = myRows[key], targets = buttons.filter(b => b.y === row.y).sort((a, b) => a.x - b.x);
+        if (targets.length < 2 || targets.some((b, i) => b.w < 44 || b.h < 44 || i && targets[i - 1].x + targets[i - 1].w > b.x + .01))
+          throw new Error(key + " arrow overlap or small tile");
+      };
+      go("mycat"); myCatFresh = true; render(); checkRow("cats"); checkRow("outfits");
+      rowScroll.cats = 136; render(); checkRow("cats");
+      go("room"); openPicker("bed"); time += 1; render(); checkRow("pick");
+      buttons.at(-1).onTap(); render(); checkRow("pick");
+      for (let n = 0; n < chapterCount(); n++) {
+        const text = albumPreview(noteText(n), 162);
+        if (ctx.measureText(text).width > 162 || (text !== noteText(n) && !text.endsWith("…"))) return "Album preview " + n;
+        if (lookFor(n).bg.some(bg => contrast(secondaryInk, bg) < 4.5)) return "faint text in chapter " + n;
+      }
+      if (contrast(mix(smallPrimary, "#FFFFFF", .07), "#FFFFFF") < 4.5) return "active chip contrast";
+    },
+  };
+  Object.assign(LIB, playChecks);
+  /* ----- end PLAYFIX regression checks ----- */
+
   /* ==================================================================
      THE RUN
   =================================================================== */
@@ -1283,7 +1460,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
+    planned = N + Object.keys(playChecks).length + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -1337,6 +1514,13 @@
     record("screens", "Navigation memory and ready chests", attempt(g, () => g.lib.shopNavigation()));
     record("screens", "Toast queue and persistent save errors", attempt(g, () => g.lib.toastQueue()));
 
+    // PLAYFIX runs at compact width, including both directions of rotation.
+    setSize(g, 375, 667, { t: 0, b: 0 }, "Play and UI");
+    for (const name of Object.keys(playChecks)) {
+      g.lib.reset(g.lib.emptySave(), false);
+      record("screens", name, attempt(g, () => g.lib[name](solutions)));
+    }
+
     /* ----- every screen and card ----- */
     for (const saveName of ["empty save", "full save"]) {
       g = await openGame(SIZES[0][0], SIZES[0][1], "screens");
@@ -1360,6 +1544,11 @@
           {
             const why = attempt(g, () => {
               g.lib.reset(json, calm);
+              // Empty profiles meet Daily only after their first normal win.
+              if (g.ev("dailyIndex()") < 0) {
+                const why = g.lib.replay(0, solutions[0], false);
+                if (why) return why;
+              }
               const di = g.ev("dailyIndex()");
               g.lib.daily(solutions[di]);
             });

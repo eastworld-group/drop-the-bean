@@ -6,6 +6,7 @@
 =================================================================== */
 
 Object.assign(WORDS.en, {
+  notes_none: "Clear a chapter’s last bed to unlock a note.", pic_locked: "Clear level {0} to unlock this note.",
   open_chest: "Open me", chest_coins: "+{0} coins", chest_extra: "Every outfit is yours, so: extra coins!",
   st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "Perfect levels", st_chapters: "Chapters done",
   st_streak: "Best daily streak", st_gifts: "Gifts opened", st_time: "Time played", stats_title: "My stats",
@@ -30,12 +31,13 @@ function wrapLines(text, maxW, size, weight) {
    Opening it (once) gives coins and a hat or neck thing she does not own yet, picked at random.
    With every outfit already hers, it gives extra coins instead. */
 const CHEST_COINS = 300, CHEST_EXTRA = 500;
-function chapterFull(n) {
+function chapterDone(n, required = 1) {
   const end = (n + 1) * CHAPTER_SIZE;
   if (end > LEVELS.length) return false;
-  for (let i = n * CHAPTER_SIZE; i < end; i++) if ((S.stars[i] || 0) < 3) return false;
+  for (let i = n * CHAPTER_SIZE; i < end; i++) if ((S.stars[i] || 0) < required) return false;
   return true;
 }
+const chapterFull = n => chapterDone(n, 3);
 const chestReady = n => chapterFull(n) && !S.chests.includes(n);
 function openChest(n) {
   if (!chestReady(n) || overlay) return;
@@ -195,9 +197,9 @@ function drawChestCard() {
 }
 
 /* ---------- love notes ----------
-   One note per chapter, from js/notes.js. The first time she finishes a chapter it shows
-   as she leaves the win card; any finished chapter's note can be read again in the Album. */
-const noteText = n => (typeof NOTES !== "undefined" && NOTES[n]) || "You did it. Every cat in this chapter is asleep and happy.";
+   One note per chapter, from js/notes.js. The first time she clears its last bed it shows
+   as she leaves the win card; any unlocked note can be read again in the Album. */
+const noteText = n => (typeof NOTES !== "undefined" && NOTES[n]) || "You did it. Time for a little nap together.";
 function openNote(n, then) {
   const fresh = !S.notes.includes(n);
   if (fresh) { S.notes = chapList(S.notes.concat([n])); save(); }
@@ -233,7 +235,7 @@ function drawNote() {
 
 /* ---------- stickers: 21 things to collect. Each is worked out from what she has done ---------- */
 const levelsDone = () => Object.keys(S.stars).length;
-const chaptersDone = () => { let n = 0; for (let c = 0; c * CHAPTER_SIZE < LEVELS.length; c++) if (S.stars[c * CHAPTER_SIZE + CHAPTER_SIZE - 1]) n++; return n; };
+const chaptersDone = () => { let n = 0; for (let c = 0; c * CHAPTER_SIZE < LEVELS.length; c++) if (chapterDone(c)) n++; return n; };
 const perfectCount = () => Object.keys(S.perfect).length;
 const STICKERS = [
   { id: "first", icon: "paw", col: "#FF8A1F", name: "First nap", how: "Win your first level", got: () => levelsDone() >= 1 },
@@ -300,7 +302,7 @@ function drawChapterCard(n, x, y, w, h, done) {
   if (!done) {
     rr(x, y, w, h, 14); ctx.fillStyle = "rgba(255, 255, 255, 0.45)"; ctx.fill();
     ctx.setLineDash([5, 5]); rr(x, y, w, h, 14); ctx.strokeStyle = "#B5BDD3"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
-    label(String(n + 1), x + w / 2, y + h * 0.5, Math.round(Math.min(w * 0.26, h * 0.4)), "#9AA3CC", 900);
+    label(String(n + 1), x + w / 2, y + h * 0.5, Math.round(Math.min(w * 0.26, h * 0.4)), SOFT, 900);
     return;
   }
   const lk = lookFor(n), m = Math.min(w, h * 1.15);                    // the cat and cushion fit a wide card too
@@ -339,26 +341,36 @@ function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
   return { pages, onExtra: albumPage >= gridPages };
 }
 const chapterCount = () => Math.min(MAX_CHAPTERS, Math.ceil(LEVELS.length / CHAPTER_SIZE));
-const chapterDone = n => !!S.stars[n * CHAPTER_SIZE + CHAPTER_SIZE - 1];
+const noteUnlocked = n => !!S.stars[(n + 1) * CHAPTER_SIZE - 1] || S.notes.includes(n);
+function albumPreview(text, width, weight = 700) {
+  ctx.font = `${weight} 14px ${FONT}`;
+  if (ctx.measureText(text).width <= width) return text;
+  let line = text;
+  do {
+    const space = line.lastIndexOf(" ");
+    line = line.slice(0, space > 0 ? space : -1).replace(/[.,!?;:]+$/, "");
+  } while (line && ctx.measureText(line + "…").width > width);
+  return line + "…";
+}
 // The Chapters tab: each chapter's picture, and the first line of its love note under it.
 function drawAlbumChapters(top, bottom) {
   const count = chapterCount();
-  let open = 0; for (let n = 0; n < count; n++) if (chapterDone(n)) open++;
+  let open = 0; for (let n = 0; n < count; n++) if (noteUnlocked(n)) open++;
   fitLabel(open ? t("notes_count", open, count) : t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
   const gap = 10, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
   const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.round(cw * 0.46);
   const chh = ph + 38 + (Object.keys(S.mem).length ? 16 : 0);
   albumGrid(count, colsN, cw, chh, gap, top + 22, bottom, (n, x, y) => {
-    const done = chapterDone(n);
+    const done = noteUnlocked(n);
     drawChapterCard(n, x, y, cw, ph, done);
-    fitLabel(t("note_from", n + 1, chapterName(n)), x + cw / 2, y + ph + 11, 11, cw - 4, SOFT, 800);
+    const title = (n + 1) + " · " + chapterName(n);
+    label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
     if (done) {
-      const lines = wrapLines(noteText(n), cw - 6, 13, 700);
-      fitLabel(lines.length > 1 ? lines[0].replace(/[.,!?;:]+$/, "") + "..." : lines[0],x + cw / 2, y + ph + 28, 13, cw - 4, INK, 700);
-      if (S.mem[n]) fitLabel(t("finished_with", S.mem[n][1]), x + cw / 2, y + ph + 44, 12, cw - 4, INK, 700);
+      label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 28, 14, INK, 700);
+      if (S.mem[n]) label(albumPreview(t("finished_with", S.mem[n][1]), cw - 4), x + cw / 2, y + ph + 44, 14, INK, 700);
     }
     const ready = done && chestReady(n);
-    buttons.push({ x, y, w: cw, h: chh, onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", n + 1)); sfx.no(); } } });
+    buttons.push({ x, y, w: cw, h: chh, onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
     if (ready) {
       const cx = x + cw - 23, cy = y + ph - 22;
       oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);

@@ -25,7 +25,7 @@ const NOTES = [
   "You found the way through. You always do.",                                                      // 7
   "We make a good team, you and me. Like Bean and Meowsy.",                                         // 8
   "The night train is quiet now. Sweet dreams when it is time.",                                    // 9
-  "Ten chapters done! I am proud of you, a little more every day.",                                 // 10
+  "A note from chapter ten! I am proud of you, a little more every day.",                          // 10
   "Safe and sound. That is how I feel with you.",                                                   // 11
   "Even the sleepiest cat would wake up to say hi to you.",                                         // 12
   "Pajamas on, snacks ready, best company: you.",                                                   // 13
@@ -35,7 +35,7 @@ const NOTES = [
   "My heart has no lock and no key. It is just yours.",                                             // 17
   "Every pillow fort needs a queen. Guess who.",                                                    // 18
   "The moon is pretty tonight. Not as pretty as you, but close.",                                   // 19
-  "Sweet dreams, my favorite. Twenty chapters of happy cats!",                                      // 20
+  "Sweet dreams, my favorite. Happy cats and a happy me!",                                         // 20
   "Even sleepwalkers find their way home. Mine always leads to you.",                               // 21
   "You climbed the whole cat tower. Time for a well earned nap.",                                   // 22
   "Moonlight, a warm blanket, and you. That is a perfect night.",                                   // 23
@@ -47,15 +47,15 @@ const NOTES = [
   "You make every corner of my day a cozy one.",                                                    // 29
   "Take a deep breath. You are doing great, and I am right here.",                                  // 30
   "A quiet moment, a happy cat, a warm heart. Thank you for all three.",                            // 31
-  "Thirty two chapters! You are the best cat sitter in town.",                                      // 32
+  "Look at those little paws! You are the best cat sitter in town.",                               // 32
   "If you ever feel tired, remember: naps are allowed. Hugs too.",                                  // 33
   "The cats voted. You are their favorite human. I agree.",                                         // 34
   "Little by little, level by level. That is how we build good things.",                            // 35
   "Every bed is full, every cat is warm. My heart too.",                                            // 36
   "You are the sunbeam every cat looks for.",                                                       // 37
   "Thank you for the small things you do that no one sees. I see them.",                            // 38
-  "This chapter is done. Go get some tea. You earned it.",                                          // 39
-  "Forty chapters together. Here is to forty more.",                                                // 40
+  "The kettle is on. Go get some tea. You earned it.",                                             // 39
+  "Here’s to more quiet evenings together.",                                                       // 40
   "When you laugh, even the cats look up.",                                                         // 41
   "Soft paws, soft hearts. You have the softest one I know.",                                       // 42
   "You are my home, wherever we are.",                                                              // 43
@@ -65,7 +65,7 @@ const NOTES = [
   "Every cat in this chapter says thank you. So do I.",                                             // 47
   "A warm lap, a slow blink, a happy sigh. That is love, cat style.",                               // 48
   "I hope today was gentle with you. If not, tomorrow will try harder.",                            // 49
-  "Fifty chapters! You and these cats have come so far.",                                           // 50
+  "A note from chapter fifty! You and these cats have come so far.",                               // 50
   "You make ordinary days feel like little holidays.",                                              // 51
   "The cats are snoring. Now you can rest too.",                                                    // 52
   "Press pause, look up, and know that someone loves you very much.",                               // 53
@@ -75,7 +75,7 @@ const NOTES = [
   "If I were a cat, I would nap next to you all day.",                                              // 57
   "Thank you for being patient. With puzzles, with cats, and with me.",                             // 58
   "One more chapter, one more reason to be proud of you.",                                          // 59
-  "Sixty chapters. You make it look like a walk in the garden.",                                    // 60
+  "A note from chapter sixty. You make it look like a walk in the garden.",                        // 60
   "Every tunnel leads somewhere. Mine always lead back to you.",                                    // 61
   "You have a gift for making things fit. Like how we fit.",                                        // 62
   "The cats have found their beds. I found my person.",                                             // 63

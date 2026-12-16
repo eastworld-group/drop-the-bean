@@ -749,12 +749,16 @@ const catName = key => (key === S.hero && S.names[key]) || CATS[key].name;
 
 /* ---------- daily puzzle ---------- */
 const todayKey = d => { d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
-// Today's level is one she has already passed (a new player gets one of the first few),
-// picked by scrambling the date so that one day's pick says nothing about the next.
-// It is chosen once and remembered for the day, so passing more levels does not change it.
-function dailyIndex() {
-  const day = todayKey();
+// Keep an existing Daily even on an older phone with no campaign clears.
+function existingDaily(day) {
+  const spot = S.dailySpot;
+  if (spot && (!spot.day || spot.day === day)) return spot.level;
   if (S.daily.day === day && S.daily.pick >= 0 && S.daily.pick < LEVELS.length) return S.daily.pick;
+  return -1;
+}
+function dailyIndex() {
+  const day = todayKey(), existing = existingDaily(day);
+  if (existing >= 0) return existing;
   let pool = [];
   for (let i = 0; i < LEVELS.length; i++) if (S.stars[i]) pool.push(i);
   // A short, familiar nap, with no lesson, creaky boards, arrows or yarn.
@@ -764,7 +768,7 @@ function dailyIndex() {
   });
   // If the only cozy one was yesterday's, give the others a turn too.
   if (cozy.length > 1 || (cozy.length === 1 && cozy[0] !== S.daily.pick)) pool = cozy;
-  else if (pool.length < 5) pool = LEVELS.slice(0, 5).map((_, i) => i);
+  if (!pool.length) return -1;
   let h = 2166136261;
   for (const ch of day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   h ^= h >>> 16; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16;
@@ -802,7 +806,7 @@ const WORDS = {
     star_marks: "3 stars: {0} or fewer. 2 stars: {1} or fewer.",
     star_rule: "3 stars: finish with half the time left.", star_snooze: "A Snooze was used, so 2 stars at most.",
     star_relaxed: "Relaxed mode: fewer moves, more stars.", relaxed_done: "Solved", time_left: "Time left: {0}",
-    coins_won: "+{0} coins", gift: "A gift: 1 {0}!", new_cat: "New cat: {0}!", streak_days: "Daily streak: {0}",
+    coin_won: "+1 coin", coins_won: "+{0} coins", gift: "A gift: 1 {0}!", new_cat: "New cat: {0}!", streak_days: "Daily streak: {0}",
     next: "Next level", again: "Play again", retry: "Try again", home: "Home", resume: "Resume", restart: "Restart",
     done: "Done", back: "Back", start: "Start playing",
     need_bed: "{0} cats still need a bed.", need_bed1: "1 cat still needs a bed.", use_snooze: "Snooze: 30 more seconds",

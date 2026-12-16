@@ -161,7 +161,7 @@ function roundButton(x, y, size, icon, onTap, o) {
   drawIcon(icon, cx, cy, size / 44, o.color || INK);
   if (o.badge !== undefined) {
     const bx = x + size - 6, by = y + 6 + (S.calm ? 0 : down), plus = o.badge === "+";
-    ctx.fillStyle = plus ? "#2F9E5B" : INK; oval(bx, by, 11, 11); ctx.fill();
+    ctx.fillStyle = plus ? "#257047" : INK; oval(bx, by, 11, 11); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; ctx.font = `800 14px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(String(o.badge), bx, by + 1);
   }
@@ -171,18 +171,20 @@ function roundButton(x, y, size, icon, onTap, o) {
 
 // One button system: "primary" is orange and filled (the main thing to do), the rest are cream
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
+const smallPrimary = "#B34A05";
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || EMPTY_OPTIONS;
   ctx.save();
   const down = o.dim ? 0 : pressFeedback(x, y, w, h);
   if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
+  const size = Math.round(h * (o.text || 0.38)), small = size < 19;
   if (!o.quiet) {
-    rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? "#B94D08" : "#E2C9A2"; ctx.fill();
-    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? "#E5660A" : (o.fill || "#FFF8EC"); ctx.fill();
+    rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? (small ? "#903704" : "#B94D08") : "#E2C9A2"; ctx.fill();
+    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? (small ? smallPrimary : "#E5660A") : (o.fill || "#FFF8EC"); ctx.fill();
     if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill(); }
     else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
   }
-  label(text, x + w / 2, y + h / 2 + 1 + down, Math.round(h * (o.text || 0.38)),
+  label(text, x + w / 2, y + h / 2 + 1 + down, size,
     primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20);
   ctx.restore();
   if (!o.dim) {
@@ -206,10 +208,11 @@ function card(x, y, w, h) {
 // Bounded by the visible label set. Reuse the selected font, never
 // TextMetrics or pixels. A changed width or string requires a fresh fit.
 const labelFonts = new Map();
+const secondaryInk = "#323B69";
 function label(text, x, y, size, color, weight, align, maxW) {
   ctx.save();
   size = Math.max(14, size);
-  ctx.fillStyle = color || INK;
+  ctx.fillStyle = color === SOFT ? secondaryInk : color || INK;
   weight = weight || 800;
   const fit = labelFonts.get(text);
   if (fit && fit.width === maxW && fit.size === size && fit.weight === weight) ctx.font = fit.font;
@@ -2038,6 +2041,33 @@ function drawBedCat(x, y, s, key, seed, f, going, lt) {
   });
 }
 
+// Match silhouette as well as color. The three pairs retain their outlines
+// as beds disappear, even on a one-square bed with a rail.
+const pairInk = "#191B40";
+function pairBadge(x, y, r, pair, lock) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.lineJoin = ctx.lineCap = "round";
+  if (pair === PAIR[0]) oval(0, 0, 1, 1);
+  else if (pair === PAIR[1]) rr(-.94, -.94, 1.88, 1.88, .18);
+  else poly([[-1, -.92], [1, -.92], [1, .2], [.72, .68], [0, 1.13], [-.72, .68], [-1, .2]]);
+  ctx.lineWidth = .34; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
+  fs(pair[0], pairInk, .19);
+  ctx.strokeStyle = ctx.fillStyle = pairInk;
+  ctx.lineWidth = .23;
+  if (lock) {
+    ctx.beginPath(); ctx.arc(0, -.12, .32, Math.PI, 0); ctx.stroke();
+    rr(-.51, -.14, 1.02, .67, .14); ctx.fill();
+  } else {
+    ctx.rotate(-Math.PI / 4);
+    oval(-.34, 0, .28, .28); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-.06, 0); ctx.lineTo(.64, 0);
+    ctx.lineTo(.64, .29); ctx.moveTo(.3, 0); ctx.lineTo(.3, .22); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawBed(bed, lifted, intro) {
   const key = skin(bed.color), C = CATS[key], s = cell;
   // A full bed (need 0): its cats wake up, sit up and cheer, the bed gives a happy little
@@ -2131,19 +2161,12 @@ function drawBed(bed, lifted, intro) {
     if (locked || child) {
       const right = bed.cells.reduce((end, [r, c]) => r === r0 ? Math.max(end, c) : end, c0);
       const bx2 = ox + (right + 0.77) * s, by2 = oy + (r0 + 0.22) * s, rad = s * 0.18;
-      const [pc, pd] = pairOf(locked ? bed.id : child.id);
-      ctx.fillStyle = pd; oval(bx2, by2, s * 0.215, s * 0.215); ctx.fill();
-      ctx.fillStyle = pc; oval(bx2, by2, rad, rad); ctx.fill();
-      ctx.strokeStyle = "#FFFFFF"; ctx.fillStyle = "#FFFFFF"; ctx.lineWidth = rad * 0.22; ctx.lineCap = "round";
-      if (locked) {                        // padlock
-        ctx.beginPath(); ctx.arc(bx2, by2 - rad * 0.15, rad * 0.3, Math.PI, 0); ctx.stroke();
-        rr(bx2 - rad * 0.48, by2 - rad * 0.15, rad * 0.96, rad * 0.68, rad * 0.16); ctx.fill();
-      } else {                             // key
-        oval(bx2 - rad * 0.3, by2, rad * 0.24, rad * 0.24); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(bx2 - rad * 0.05, by2); ctx.lineTo(bx2 + rad * 0.6, by2);
-        ctx.moveTo(bx2 + rad * 0.3, by2); ctx.lineTo(bx2 + rad * 0.3, by2 + rad * 0.3);
-        ctx.moveTo(bx2 + rad * 0.55, by2); ctx.lineTo(bx2 + rad * 0.55, by2 + rad * 0.3); ctx.stroke();
+      if (child && time < bed.keyUntil) {
+        bedPath(ox, oy, bed.cells, s * .05, s * .26);
+        ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.stroke();
+        ctx.strokeStyle = "#FFF1A6"; ctx.lineWidth = 3; ctx.stroke();
       }
+      pairBadge(bx2, by2, rad, pairOf(locked ? bed.id : child.id), locked);
     }
     // how many cats it still needs
     const [tr, tc] = bed.cells[bed.cells.length - 1];
