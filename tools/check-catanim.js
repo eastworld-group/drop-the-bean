@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --animfix [baseline git ref]
 // node tools/check-catanim.js --polish [baseline git ref]
 // node tools/check-catanim.js --life [baseline git ref]
 // node tools/check-catanim.js --review [baseline git ref]
@@ -15,7 +16,7 @@ const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
 const polish = process.argv[2] === "--polish";
-const review = polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
+const review = process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
 let createCanvas = poseCanvas;
 try { createCanvas = require("@napi-rs/canvas").createCanvas; }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -1217,6 +1218,14 @@ function rigSheet(ref) {
   fs.writeFileSync("review-rig.png",sheet.toBuffer("image/png"));
 }
 
+// A wall-clock minute change must not re-enable seasonal scenery halfway
+// through a rate comparison. The game clock still advances on every tick.
+const fixtureTime = Date.now();
+class FixtureDate extends Date {
+  constructor(...args) { super(...(args.length ? args : [fixtureTime])); }
+  static now() { return fixtureTime; }
+}
+
 // Include the real pointer handlers, layout, and screen stacking. Simulate
 // only the DOM, storage and frame delivery. No installed game data is read.
 function companionGame(ref) {
@@ -1236,8 +1245,8 @@ function companionGame(ref) {
   let seed = 34;
   const math = Object.create(Math);
   math.random = () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
-  return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch",
-    source + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + companionChecks + ")();")(doc,win,storage,()=>({}),math,assert,dispatch);
+  return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch","Date",
+    source + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + companionChecks + ")();")(doc,win,storage,()=>({}),math,assert,dispatch,FixtureDate);
 }
 
 function companionChecks() {
@@ -1489,7 +1498,306 @@ function companionChecks() {
       }
     }
   }
-  return {guard,study,...polishChecks(init,step,tap)};
+  // QA-REPORT.md uses elapsed time after init's 500 ms warmup. Each case
+  // owns its companionGame, including RNG, input listeners and spring history.
+  function animScene(kind, hz = 60, neck = "", reverse = false) {
+    const change = ["wizard","remove","scarf"].includes(kind);
+    const home = ["calm","homeHop","purr"].includes(kind);
+    const b = init(home ? "home" : change || kind === "hop" ? "mycat" : "room");
+    toastMsg = null; xmasYear = 0; calendarMinute = Math.floor(Date.now()/60000);
+    S.calm = kind === "calm";
+    S.hat = change ? "santa" : home || kind === "hop" ? "wizard" : "";
+    S.neck = change ? "sweater" : home || kind === "hop" ? "scarf" : neck;
+    if (pet) pet.until = Infinity;
+    if (kind === "scratch" || kind === "postTap") {
+      S.room.put.post = "o_rope"; petArrive(pet, petSeat("post")); pet.rest = 0;
+    }
+    if (kind === "sill" || kind === "flight") {
+      const mark = petFoot("sill");
+      Object.assign(pet,mark,{fy:mark.feet}); petGo(pet,petSeat("sill"));
+    }
+    if (kind === "turn") petGo(pet,petSeat("shelf"));
+    if (kind === "knead") beanAction(b,"knead",b.now);
+    if (kind === "walk") {
+      const face = reverse ? -1 : 1;
+      Object.assign(pet,{x:reverse ? 280 : 80,fy:395,k:150/236,face});
+      petGo(pet,{x:360-pet.x,feet:395,k:pet.k,face});
+    }
+    render();
+    if (change) {
+      S.hats = ["santa","wizard"]; S.necks = ["sweater","scarf"];
+      pickWear(kind === "scarf" ? "neck" : "hat", kind === "remove" ? "santa" : kind);
+    }
+    const hop = kind === "homeHop" || kind === "hop";
+    if (hop || kind === "purr") tap(b,"head");
+    function tick(i, draw = true) {
+      time = .5 + i/hz; update(1/hz);
+      const t = i/hz;
+      const touch = kind === "calm" && t === 75.25 || kind === "postTap" && t === .8 ||
+        kind === "flight" && t === .6 || hop && (i === Math.round(.15*hz) || t === .3);
+      if (draw || touch) render();
+      if (touch) tap(b,"head");
+    }
+    return { b, tick, cv };
+  }
+  function animMeasure(kind, hz, neck, reverse) {
+    const {b,tick} = animScene(kind,hz,neck,reverse);
+    const h = b.bounds, samples = [];
+    const {ox,oy,k} = roomAt;
+    const paws = [], paw = catPaw;
+    let mark = "";
+    catPaw = (C,paint,x,y,...rest) => {
+      const m = ctx.getTransform();
+      paws.push([m.e+m.a*x+m.c*y, m.f+m.b*x+m.d*y, Math.hypot(m.a,m.b)]);
+      paw(C,mark ? {...paint,paw:mark,socks:mark} : paint,x,y,...rest);
+    };
+    function isolated() {
+      ctx.clearRect(0,0,W,H);
+      ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
+      paws.length = 0;
+      drawPetBody(pet,petMotion(pet));
+      ctx.restore();
+    }
+    if (kind === "calm") {
+      for (let i=1; i<=76*hz; i++) {
+        tick(i,i>=73*hz);
+        if (i<73*hz) continue;
+        assert.equal(h.wake, Number(i/hz<73.3 || i/hz>75.25));
+        assert.equal(beanHit(b,...point(b,"head"))?.zone,"head");
+        assert.equal(beanHit(b,...point(b,"nose"))?.zone,"nose");
+        assert.equal(beanHit(b,...point(b,"tail"))?.zone,"tail");
+        assert(!homeCat.options.hop && !homeCat.options.lean && !homeCat.fx.length);
+        if (i/hz===75.25) assert.equal(b.reaction?.zone,"head");
+        samples.push(h.wake);
+      }
+    } else if (kind === "postTap" || kind === "flight") {
+      const stamp = particle;
+      particle = (type,x,y,size,...rest) => {
+        if (type==="heart") samples.push(h.top-oy-k*(y+size/2));
+        stamp(type,x,y,size,...rest);
+      };
+      for (let i=1; i<=1.75*hz; i++) {
+        tick(i);
+        if (i/hz===(kind==="postTap" ? .8 : .6)) {
+          assert.equal(roomFx.length,3);
+          for (const f of roomFx) assert(oy+k*(f.y+11)<h.top);
+        }
+      }
+      assert(samples.length>=2*hz && Math.min(...samples)>2,"heart over head");
+    } else if (kind === "scratch") {
+      petShadow = drawPetRakes = drawPostEdge = () => {};
+      for (let i=1; i<=5.2*hz; i++) {
+        tick(i,false);
+        const age = i/hz % 2.6;
+        if (age<.2 || age>.6 && age<2.2) continue;
+        isolated();
+        // Flood the actual alpha silhouette from the face. A detached
+        // mitten fails even if its centre still hits the post perfectly.
+        const w=190, data=ctx.getImageData(65,270,w,170).data;
+        const index = (x,y) => Math.round(x)-65+w*(Math.round(y)-270);
+        const seen = new Uint8Array(w*170), stack=[index(h.hx,h.hy)];
+        while (stack.length) {
+          const j=stack.pop();
+          if (seen[j] || !(data[4*j+3]>=128)) continue;
+          seen[j]=1;
+          stack.push(j-w-1,j-w,j-w+1,j-1,j+1,j+w-1,j+w,j+w+1);
+        }
+        assert(paws.length>=2);
+        for (const pt of paws.slice(-2)) assert(seen[index(...pt)],"detached "+neck+" paw at "+i/hz);
+        samples.push(i);
+      }
+    } else if (kind === "turn") {
+      const plume=catPlume;
+      petShadow=()=>{};
+      catPlume=(...args)=>{
+        plume(...args);
+        const data=ctx.getImageData(0,400,W,160).data;
+        let j=data.length-1;
+        while (j>0 && data[j]<128) j-=4;
+        assert(j>0,"missing plume");
+        samples.push(oy+k*RH-(400+Math.floor(j/(4*W))+1));
+      };
+      for (let i=1;i<=.46*hz;i++) { tick(i,false); isolated(); }
+      assert(samples.length>.4*hz && Math.min(...samples)>1,"plume clipped by room");
+    } else if (kind === "knead" || kind === "sill") {
+      const sill=kind==="sill";
+      let prints, lift=0, drift=0;
+      for (let i=1;i<=1.4*hz;i++) {
+        tick(i,false);
+        if (i/hz<(sill ? 1.06 : .4)) continue;
+        isolated();
+        const pair=paws.slice(-2);
+        assert.equal(pair.length,2);
+        if (!sill) {
+          const [x]=pair[h.knead>0 ? 0 : 1];
+          samples.push([Math.sign(h.knead),x]);
+        } else {
+          prints ||= pair;
+          for (let d=0;d<2;d++) {
+            const dx=pair[d][0]-prints[d][0], dy=pair[d][1]-prints[d][1];
+            if (i/hz<=1.2) drift=Math.max(drift,Math.hypot(dx,dy));
+            else lift=Math.max(lift,-dy);
+          }
+        }
+      }
+      if (sill) {
+        assert(drift<.05 && lift>1.5,"landing slide or no gather lift "+[drift,lift]);
+        return {drift,lift};
+      }
+    } else if (kind==="walk") {
+      const leg=catWalkLeg;
+      let rearSize, peak=0, last;
+      catWalkLeg=(C,paint,o,d,rear,...rest)=>{
+        mark=rear && d===o.direction ? "#01fe02" : !rear && d!==o.direction ? "#01fe03" : "";
+        leg(C,paint,o,d,rear,...rest);
+        if (mark==="#01fe02") rearSize=paws.at(-1)[2]/(1.5*k);
+        mark="";
+      };
+      for (let i=1;i<=4*hz;i++) {
+        tick(i,false);
+        if (!pet.move?.gait || pet.move.gait===1) { last=null; continue; }
+        isolated();
+        assert(rearSize>.9,"miniature rear foot");
+        const data=ctx.getImageData(0,410,W,100).data, areas=[0,0];
+        for (let j=0;j<data.length;j+=4)
+          if (data[j]===1 && data[j+1]===254 && (data[j+2]===2 || data[j+2]===3)) areas[data[j+2]-2]++;
+        if (last) for (let d=0;d<2;d++) peak=Math.max(peak,Math.abs(areas[d]-last[d]));
+        samples.push(areas); last=areas;
+      }
+      const full=Math.max(...samples.flat());
+      assert(full>100 && peak<.45*full,"paw reveal step "+peak+"/"+full);
+      return peak/full;
+    } else if (kind==="hop" || kind==="homeHop") {
+      const mount=catMount, draw=beanDraw;
+      let count=0, follow;
+      catMount=(q,...rest)=>{ if(q===b.follow) count++; mount(q,...rest); };
+      beanDraw=(life,x,y,s,key,o)=>{ follow=o.follow; draw(life,x,y,s,key,o); };
+      for (let i=1;i<=1.3*hz;i++) {
+        tick(i);
+        assert.equal(count,i*120/hz,"spring steps");
+        assert.equal(follow,b.follow);
+        if (kind==="homeHop" && i/hz<.85) {
+          assert(homeCat.fx.length);
+          for (const f of homeCat.fx) assert(f.y+9<h.top,"heart over Home hop");
+        }
+        samples.push([follow.hat,follow.neck]);
+        if (i/hz===.5) {
+          const state=JSON.stringify(follow); render();
+          assert.equal(JSON.stringify(follow),state,"spring changed on repaint");
+        }
+      }
+      S.calm=true; tick(Math.floor(1.3*hz)+1);
+      assert(!follow.ready && !follow.hat && !follow.neck && follow.speed.every(v=>!v));
+    } else if (kind==="purr") {
+      let prev=0, cycles=0;
+      for (let i=1;i<=hz;i++) {
+        tick(i);
+        const v=purrShift(b.now-b.purrAt);
+        if (i<hz && prev<=0 && v>0) cycles++;
+        prev=v;
+        if (i%(hz/30)===0) samples.push(h.nx);
+      }
+      assert.equal(cycles,7,"aliased purr at "+hz);
+    } else {
+      const head=paintHead, body=catTorso, draw=beanDraw;
+      let faces, bodies, active;
+      beanDraw=(...args)=>{ active=true; draw(...args); active=false; };
+      paintHead=(...args)=>{ if(active) { faces++; assert.equal(ctx.globalAlpha,1); } head(...args); };
+      catTorso=(...args)=>{ if(active) bodies++; body(...args); };
+      for(let i=1;i<=.25*hz;i++) {
+        faces=bodies=0; tick(i);
+        assert.equal(faces,1,"double face"); assert.equal(bodies,1,"double body");
+        samples.push(h.unit);
+      }
+      assert.equal(S.hat,kind==="remove" ? "" : kind==="wizard" ? kind : "santa");
+      assert.equal(S.neck,kind==="scarf" ? kind : "sweater");
+    }
+    return samples;
+  }
+  return {guard,study,animScene,animMeasure,...polishChecks(init,step,tap)};
+}
+
+function animGuard() {
+  const run=(kind,hz=60,neck="",reverse=false)=>companionGame().animMeasure(kind,hz,neck,reverse);
+  const span=xs=>Math.max(...xs)-Math.min(...xs);
+  const outfits=["","sweater"], rates=[30,60,120];
+  console.log("01 Calm settled poses and hits",run("calm").length);
+  console.log("02 Minimum heart gaps, post and flight (px)",...["postTap","flight"].map(kind=>Math.min(...run(kind))));
+  console.log("03 Connected scratch frames, bare and sweater",...outfits.map(n=>run("scratch",120,n).length));
+  console.log("04 Unclipped tail clearance (px)",Math.min(...run("turn",120)));
+  const presses=run("knead",60,"sweater"), bare=run("knead");
+  assert.deepEqual(presses,bare);
+  const drift=[-1,1].map(d=>span(presses.filter(([side])=>side===d).map(([,x])=>x)));
+  assert(Math.max(...drift)<1);
+  console.log("05 Loaded knead lateral travel (px)",drift);
+  console.log("06 Single body and face frames",...["wizard","remove","scarf"].map(kind=>run(kind).length));
+  console.log("07 Peak paw area change / full paw",...outfits.flatMap(n=>[false,true].map(dir=>run("walk",60,n,dir))));
+  console.log("08 Sill contact and lift (px)",...rates.map(hz=>run("sill",hz,"sweater")));
+  for (const hz of rates) {
+    const hop=run("hop",hz), home=run("homeHop",hz);
+    const peak=[0,1].map(d=>Math.max(...hop.map(x=>Math.abs(x[d]))));
+    assert(peak[0]>.04 && peak[1]>.02);
+    const delta=Math.max(...hop.flatMap((v,i)=>v.map((x,d)=>Math.abs(x-home[i][d]))));
+    assert(delta<1e-7,"portrait spring differs from Home "+delta);
+    console.log("09",hz,"Hz portrait peak (rad)",peak,"Home delta",delta);
+  }
+  const noses=rates.map(hz=>run("purr",hz));
+  const spread=Math.max(...noses[0].map((_,i)=>span(noses.map(row=>row[i]))));
+  assert(spread<.01);
+  console.log("10 Purr 7 Hz, common-tick nose spread (px)",spread);
+}
+
+function animSheet(ref) {
+  const slow = t => Array.from({length:6}, (_,i) => t + i/48);
+  const rows = [
+    ["01   Calm sleep and wake","calm",[73.25,73.9,74.2,75.25,75.4,75.6],190,255,270],
+    ["02   Hearts at the post","postTap",[.8,49/60,.85,.9,1,1.1],152,341,124],
+    ["02   Hearts in flight","flight",[.6,.65,.7,.75,.8,.85],220,222,146],
+    ["03   Reach and release","scratch",[17,18,19,20,147,148].map(i=>i/60),144,395,86],
+    ["03   Second release   /   ¼ speed","scratch",slow(5),141,390,92,"sweater",240],
+    ["04   Turning plume","turn",[.2,13/60,.25,.3,19/60,20/60],188,465,233],
+    ["05   Alternating presses","knead",[.45,.55,41/60,.8,.9,1.12],188,468,152,"sweater"],
+    ["06   Santa to wizard","wizard",[.05,5/60,7/60,.15,10/60,.25],188,160,221],
+    ["06   Remove Santa","remove",[.05,5/60,7/60,.15,10/60,.25],188,160,221],
+    ["06   Sweater to scarf","scarf",[.05,5/60,7/60,.15,10/60,.25],188,160,221],
+    ["07   First step","walk",[.267,.3,19/60,20/60,.367,.417],102,454,125,"sweater"],
+    ["07   Gather to sit","walk",[3.6,3.65,3.683,3.7,3.733,3.8],282,454,125],
+    ["08   Sill prints","sill",[1.067,1.1,1.15,1.2,1.233,1.283],242,255,75,"sweater"],
+    ["09   Hat and scarf   /   Angular offsets in radians","hop",[.4,.483,.55,.633,.7,.8],188,172,235],
+    ...[30,60,120].map(hz=>["10   Purr   /   "+hz+" Hz","purr",Array.from({length:6},(_,i)=>.7+i/hz),191,270,32,"",hz]),
+  ];
+  const width=186, left=102, height=430;
+  const sheet=createCanvas(left+6*width+16,rows.length*height+68), c=sheet.getContext("2d");
+  function label(s,x,y,size,color) {
+    c.fillStyle=color; c.font="bold "+size+"px Helvetica"; c.fillText(s,x,y);
+  }
+  c.fillStyle="#272541"; c.fillRect(0,0,sheet.width,sheet.height);
+  label("DROP THE BEAN    /    Animation fixes",20,40,27,"#fff5e7");
+  label("Elapsed seconds from cue     •     375 × 667     •     Seed 34",708,40,17,"#e6dcff");
+  rows.forEach(([title,kind,times,x,y,size,neck,hz=60],r)=>{
+    const top=62+r*height, ticks=times.map(t=>Math.round(t*hz));
+    c.fillStyle="#fff7ef"; c.fillRect(0,top,sheet.width,height-7);
+    label(title,18,top+29,21,"#383051");
+    ticks.forEach((tick,i)=>label("+"+(tick/hz).toFixed(3),left+i*width+58,top+51,15,"#665783"));
+    for(const before of [true,false]) {
+      const scene=companionGame(before ? ref : null).animScene(kind,hz,neck);
+      const dy=top+(before?60:241);
+      label(before?"Before":"After",19,dy+96,18,before?"#986266":"#117e73");
+      for(let i=1;i<=ticks.at(-1);i++) {
+        const col=ticks.indexOf(i);
+        scene.tick(i,col>=0 || kind==="hop" || kind==="purr" || kind==="flight" || kind==="postTap");
+        if (col<0) continue;
+        const dx=left+col*width;
+        c.drawImage(scene.cv,x-size/2,y-size/2,size,size,dx,dy,178,178);
+        if (kind==="hop") {
+          const q=scene.b.options.follow;
+          c.fillStyle="#272541"; c.fillRect(dx,dy+160,178,18);
+          label("Hat "+(q?.hat||0).toFixed(3)+"    Scarf "+(q?.neck||0).toFixed(3),dx+8,dy+174,13,"#fff7ef");
+        }
+      }
+    }
+  });
+  fs.writeFileSync("review-animfix.png",sheet.toBuffer("image/png"));
 }
 
 function lifeSheet(ref) {
@@ -1695,7 +2003,7 @@ function polishChecks(init, step, tap) {
       assert(Math.abs(v)<=.6);
       if(v>0 && purrShift((i-1)/1000)<=0) cycles++;
     }
-    assert.equal(cycles,25);
+    assert.equal(cycles,7);
     S.calm=true; assert.equal(purrShift(.81),0); assert.equal(cushionSink(6,.05),.032);
   }
   return {workload,rate,strip,trace,resume,drift,materials};
@@ -1782,7 +2090,7 @@ function polishSheet(ref,rows) {
   const nap=[0,.1,.18,.26,.34,.43,.54,.68,.84,1.08];
   strip(924,147,"ROOM    /    Cushion nap before","nap",nap,true);
   strip(1140,147,"ROOM    /    Cushion nap after","nap",nap);
-  strip(1356,185,"PURR    /    Slow study                                  25 Hz     •     5 ms between frames","purr",
+  strip(1356,185,"PURR    /    Slow study                                  7 Hz     •     5 ms between frames","purr",
     Array.from({length:8},(_,i)=>.80+i*.005));
   text("Render cost in milliseconds",30,1652,24,mint,true);
   text("390 × 844   /   DPR 1   /   150 warm-ups + 2,000 calls   /   Node "+process.version+"   /   @napi-rs/canvas",30,1685,17);
@@ -1863,6 +2171,10 @@ function polishGuard(ref,review) {
   polishSheet(ref,rows);
 }
 
+if (process.argv[2] === "--animfix") {
+  animSheet(process.argv[3] || "HEAD");
+  return;
+}
 if (polish) {
   polishGuard(process.argv[3] || "HEAD",true);
   return;
@@ -1886,6 +2198,7 @@ else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility 
 if (!review && createCanvas !== poseCanvas) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
+  animGuard();
   polishGuard(null,false);
   return;
 }
