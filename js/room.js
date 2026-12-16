@@ -1555,6 +1555,7 @@ function roomLeave() {
 }
 // A held gesture, with separate times to reach and relax.
 const petBeat = (t, start, peak, hold, end) => petEase((t - start) / (peak - start)) * petEase((end - t) / (end - hold));
+const PET_LEDGE_REACH = .63, PET_UNLOAD = .14;
 // A shared high hold, four weighted pulls and a final long reach.
 const PET_RAKE = 0.32, PET_PULL = 0.20, PET_RAKE_START = 0.78, PET_BOUT = 2.6;
 const petStand = t => petBeat(t, 0.20, 0.60, 2.20, PET_BOUT);
@@ -1760,7 +1761,8 @@ function petMotion(p) {
     const launch = petBeat(m.t - m.launch, -0.08, 0.06, 0.11, 0.28);
     const air = clamp01((m.t - m.launch) / m.air);
     tuck += petBeat(air, 0, 0.34, 0.57, 0.92) + 0.25 * push;
-    reach = 0.63 * landing + 0.24 * launch;
+    const brace = m.to.sp === "sill" ? petBeat(land, -.17, -.015, PET_UNLOAD, .22) : landing;
+    reach = PET_LEDGE_REACH * brace + .24 * launch;
     ears += 0.82 * push + 0.55 * absorb - 0.18 * launch;
     haunch += 3.5 * launch - 2.5 * absorb + 1.6 * push + 4.5 * landing;
     rise += 0.044 * landing;
@@ -1918,8 +1920,12 @@ function petBox(m = petMotion(pet)) {
 function hearts(n) {
   if (S.calm) return;
   n = Math.min(n, 16 - roomFx.length);
-  const s = PET_S * pet.k;
-  for (let i = 0; i < n; i++) roomFx.push({ x: pet.x + (i - (n - 1) / 2) * 22 * pet.k, y: pet.fy - s * 0.86, vx: (i - (n - 1) / 2) * 14, vy: -34 - i * 6, life: 0.9, max: 0.9 });
+  const { ox, oy, k } = roomAt, head = pet.life.bounds;
+  const x = (head.hx - ox) / k, y = (head.top - oy) / k - 15;
+  for (let i = 0; i < n; i++) {
+    const lane = i - (n - 1) / 2;
+    roomFx.push({ x: x + lane * Math.max(18, 22 * pet.k), y, startY: y, vx: lane * 14, vy: -34 - i * 6, life: .9, max: .9 });
+  }
 }
 // Keep taps (including discovery) distinct from stroke samples and idle cues.
 const TAP_HOP = 0.6, PURR_SHOW = 1.6;
@@ -2082,6 +2088,27 @@ function petLocal(m, point, out = {}) {
 }
 function petContact(p, m) {
   const trip = p.move;
+  if (trip?.jump && trip.to.sp === "sill" && m.landAge >= -.06 && m.landAge < .22) {
+    // Sample the impact pose analytically so frames straddling touchdown
+    // get the same ledge prints. Hold through compression, then lift to sit.
+    if (!trip.prints) {
+      const unit = PET_S * trip.to.k * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+      const knit = S.neck === "sweater" ? PET_LEDGE_REACH : 0;
+      trip.prints = {};
+      for (let d = -1; d <= 1; d += 2) {
+        const x = catReachX(d, -trip.face, PET_LEDGE_REACH, knit);
+        trip.prints[d] = { planted: true, ledge: true, wx: trip.to.x - x * unit, wy: trip.to.feet - 2 * unit };
+      }
+    }
+    const gather = petEase((m.landAge - PET_UNLOAD) / (.22 - PET_UNLOAD));
+    for (let d = -1; d <= 1; d += 2) {
+      const pt = trip.prints[d];
+      petLocal(m, pt, pt);
+      pt.amount = petEase(1 + m.landAge / .06) * (1 - gather);
+      pt.lift = 4 * Math.sin(Math.PI * gather);
+    }
+    return trip.prints;
+  }
   if (m.scratch || trip?.target) {
     const amount = m.scratch || petBeat(trip.t - trip.launch - trip.air, -0.14, 0, 0.04, 0.24);
     if (!amount) return null;
@@ -2181,7 +2208,8 @@ function drawPetBody(p, m) {
       const rear = i >= 2, d = i % 2 ? 1 : -1;
       const blend = foot.unfold;
       foot.x = lerp(rear ? 13 * trip.face : d * 11, local.x, blend);
-      foot.y = lerp(rear ? 26 : 35, local.y, blend) - 3 * Math.sin(Math.PI * blend) ** 2;
+      foot.y = rear ? lerp(32, local.y, blend) :
+        lerp(35, local.y, blend) - 3 * Math.sin(Math.PI * blend) ** 2;
     }
   }
   const pose = beanOptions(p);
@@ -2195,6 +2223,10 @@ function drawPetBody(p, m) {
   pose.earR = m.ears - m.look * 0.26 + (p.ear > 0 ? m.flick : 0); pose.breathe = 1 + m.breath;
   pose.shift = m.shift; pose.haunch = m.haunch; pose.stretch = m.stretch; pose.tailWag = m.tailWag;
   pose.sway = m.sway; pose.tailCurl = m.tailCurl; pose.swish = m.swish; pose.wrap = m.wrap;
+  if (m.pivot != null) {
+    const room = ctx.getTransform();
+    pose.floorY = room.f + room.d * (RH - 3);
+  }
   pose.tailSide = m.tailSide; pose.pivot = m.pivot; pose.pivotFrom = m.pivotFrom; pose.twist = m.twist;
   pose.perch = m.perch; pose.energy = p.energy; pose.direction = -p.face; pose.stride = m.gait;
   pose.paws = trip && trip.paws; pose.phase = m.phase; pose.side = m.side; pose.bob = m.bob;
@@ -2355,7 +2387,13 @@ function drawRoomPet(p, order, m) {
     label("z", x + s * 0.40 + zt * 8, y - s * 0.45 - zt * 22, Math.round(12 + p.k * 7 + zt * 6), INK, 900);
     ctx.globalAlpha = 1;
   }
-  for (const f of roomFx) particle("heart", f.x, f.y, 22, 1 - f.life / f.max, 2);
+  // An ascending head can overtake even a correctly spawned heart.
+  // Limit only the painted position, preserving the time-based trajectory.
+  if (roomFx.length) {
+    const room = ctx.getTransform(), h = p.life.bounds;
+    const ceiling = (h.top * h.ratio - room.f) / room.d - 15;
+    for (const f of roomFx) particle("heart", f.x, Math.min(f.y, ceiling), 22, 1 - f.life / f.max, 2);
+  }
   if (p.feather) drawFeather(p.feather);
   ctx.restore();
   return petBox(m);

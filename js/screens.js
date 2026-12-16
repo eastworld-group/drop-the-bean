@@ -287,11 +287,12 @@ function beanAdvance(b, dt, free = true) {
   while (b.tick + 1 <= b.now * 30 + 1e-7) beanDecide(b, ++b.tick / 30, free);
   if (b.held) { b.attention += dt; b.last = b.now; }
   const sleep = b.scene === "home" && b.now - b.last >= b.nap;
-  b.sleep = sleep ? catEase(b.now - b.last - b.nap, 1.65) :
+  // Calm swaps the entire rig, including its hit map, in one paint.
+  b.sleep = S.calm ? Number(sleep) : sleep ? catEase(b.now - b.last - b.nap, 1.65) :
     (b.asleep || 0) * (1 - catEase(b.now - (b.wakeAt || 0), .62));
 }
 function beanInput(b) {
-  b.asleep = b.sleep; b.wakeAt = b.now; b.last = b.now; b.requests = 0;
+  b.asleep = S.calm ? 0 : b.sleep; b.wakeAt = b.now; b.last = b.now; b.requests = 0;
   b.attention = b.now + 22 + b.random() * 12;
 }
 function beanTrack(b, x, y) {
@@ -528,10 +529,13 @@ function beanDraw(b, x, y, size, key, o) {
     h.nx = (face.e + face.c * nose + face.a * (pose.nose || 0)) / ratio;
     h.ny = (face.f + face.d * nose + face.b * (pose.nose || 0)) / ratio;
     h.hx = face.e / ratio; h.hy = face.f / ratio;
+    // Include the projected ears and tall hats, even under tilt and squash.
+    const height = Math.max(35, CAT_HAT_HEIGHT[pose.hat] || 0);
+    h.top = h.hy - (32 * Math.abs(face.b) + height * Math.abs(face.d)) / ratio;
     petExpression(pose);
   });
   drawCat(x, y, size, key, o);
-  const fit = catFit(CAT_SHAPES[key], o.hat, o.wake);
+  const fit = o.fit ?? catFit(CAT_SHAPES[key], o.hat, o.wake);
   const co = Math.cos(o.lean || 0), si = Math.sin(o.lean || 0);
   const sx = size * (o.sx || 1) / 100, sy = size * (o.sy || 1) / 100;
   const X = x + sx * si * 37 * fit, Y = y + sy * (37 - (o.hop || 0) - co * 37 * fit);
@@ -654,8 +658,13 @@ function homeUpdate(dt, time = stageTime()) {
     h.life = beanLife("home"); h.enter = screenAt; h.fx.length = 0;
   }
   beanAdvance(h.life, dt, time - h.squishT > .68);
-  const b = h.life, follow = b.follow;
-  if (S.calm || document.hidden || dt > .051) resetFollow(follow);
+  beanFollow(h.life, dt);
+  if (S.calm) { h.fx.length = 0; h.squishT = -9; return; }
+  if (h.fx.length) stepHearts(h.fx, dt);
+}
+function beanFollow(b, dt) {
+  const follow = b.follow;
+  if (S.calm || document.hidden || dt < 0 || dt > .051) resetFollow(follow);
   else {
     follow.remainder += dt;
     while (follow.remainder >= CAT_DT - 1e-10) {
@@ -665,13 +674,11 @@ function homeUpdate(dt, time = stageTime()) {
         q.nod + 16 * q.stretch - q.hop, q.skull);
     }
   }
-  if (S.calm) { h.fx.length = 0; h.squishT = -9; return; }
-  if (h.fx.length) stepHearts(h.fx, dt);
 }
 function stepHearts(effects, dt) {
   let keep = 0;
   for (const f of effects) {
-    f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt;
+    f.life -= dt; f.y = f.startY + f.vy * (f.max - f.life); f.x += f.vx * dt;
     if (f.life > 0) effects[keep++] = f;
   }
   effects.length = keep;
@@ -683,14 +690,18 @@ function beanPurr(b) {
   sfx.purr();
 }
 function purrHome() {
-  const h = homeCat, b = h.box;
+  const h = homeCat;
   if (!h.life) h.life = beanLife("home");
   beanPurr(h.life);
   if (time < h.soundAt) return;
   h.soundAt = time + 1.3;
   if (S.calm) return;
+  const b = h.life.bounds;
   if (h.fx.length > 9) h.fx.splice(0, h.fx.length - 9);
-  for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: .9, max: .9 });
+  const y = b.top - 12;
+  const speed = Math.min(48, Math.max(12, y - homeStage().stageTop));
+  for (let i = -1; i <= 1; i++) h.fx.push({ x: b.hx + i * 26, y, startY: y,
+    vx: i * 12, vy: -speed * (1 + i / 6), life: .9, max: .9 });
 }
 const homeSeed = () => 3 + HEROES.indexOf(S.hero) * 1.7;
 // A damped impulse in seconds, sampled analytically so a missed paint
@@ -711,7 +722,7 @@ function homeSupport(cx, y, s, hop, land) {
 }
 function purrShift(age) {
   return S.calm || !(age > 0 && age < PURR_SHOW) ? 0 :
-    .44 * Math.sin(50 * Math.PI * age) * catPulse(age, PURR_SHOW);
+    .32 * Math.sin(14 * Math.PI * age) * catPulse(age, PURR_SHOW);
 }
 const homeCurl = lag => .65 * catArc(homeCat.tap - .1 - lag, .42);
 const homeWag = lag => .065 * catArc(homeCat.tap - .1 - lag, .42) - .04 * catPulse(homeCat.tap - .52 - lag, .14);
@@ -751,6 +762,10 @@ function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
   }
   if (h.life) {
     beanDraw(h.life, cx, cy, s, S.hero, pose);
+    if (h.fx.length) {
+      const root = ctx.getTransform(), top = (h.life.bounds.top * h.life.bounds.ratio - root.f) / root.d;
+      for (const f of h.fx) f.y = Math.min(f.y, top - 12);
+    }
   } else drawCat(cx, cy, s, S.hero, pose);
 }
 // A soft corner of her bedroom behind the stage: its wallpaper and floor, washed pale.
@@ -1081,7 +1096,7 @@ let wiggleT = -9, previousLook = null;
 // Save only the visible outfit. Choosing a cat still updates the save immediately.
 function rememberLook() {
   previousLook = S.calm ? null : {
-    at: stageTime(), hero: S.hero, wiggleT,
+    at: stageTime(), hero: S.hero,
     hat: tryOn && tryOn.slot === "hat" ? tryOn.id : S.hat,
     neck: tryOn && tryOn.slot === "neck" ? tryOn.id : S.neck,
   };
@@ -1223,32 +1238,44 @@ function drawMyCat() {
     portraitLife.changed = Infinity;
   }
   const life = portraitLife;
+  // The preview uses the paused stage clock. Consume each 120 Hz mount
+  // sample once even when an overlay repaints the same timestamp.
+  const dt = now - life.now, follow = life.follow;
   life.now = now;
+  if (follow.hero !== S.hero || follow.hatId !== tryHat || follow.neckId !== tryNeck) {
+    resetFollow(follow);
+    follow.hero = S.hero; follow.hatId = tryHat; follow.neckId = tryNeck;
+  }
+  beanFollow(life, dt);
+  if (!S.calm && !document.hidden && !follow.ready && !life.reaction) catMount(follow, 0, 0, 0);
   if (now >= life.dwell && life.touched > -99)
     beanMood(life, life.mood === "surprised" ? "playful" : "happy", life.dwell, life.mood === "surprised" ? 5 : Infinity);
   if (life.reaction && now >= life.reaction.end) life.reaction = null;
-  function portrait(key, hat, neck, start, alpha) {
-    const age = now - start, wiggle = S.calm ? 0 : catPulse(age, 0.56);
-    ctx.globalAlpha = alpha;
-    const pose = beanOptions(life);
-    pose.wake = 1; pose.hat = hat; pose.neck = neck;
-    pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
-    pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
-    pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;
-    pose.shift = purrShift(now - life.purrAt);
-    if (life.touched > -99) {
-      pose.neckJoint = life.neck;
-      beanPose(life, pose, 1 - wiggle);
-    }
-    beanDraw(life, W / 2, base - ps * .52, ps, key, pose);
-    ctx.globalAlpha = 1;
+
+  // Keep a single opaque cat. Fade just the changing slot through empty,
+  // interpolating its fitted root about the paws before the happy wiggle.
+  const pose = beanOptions(life), old = previousLook;
+  const age = now - wiggleT - .24, wiggle = S.calm ? 0 : catPulse(age, .56);
+  pose.wake = 1;
+  pose.hat = blend < .5 ? old.hat : tryHat;
+  pose.neck = blend < .5 ? old.neck : tryNeck;
+  pose.hatAlpha = old && old.hat !== tryHat ? Math.abs(2 * blend - 1) : 1;
+  pose.neckAlpha = old && old.neck !== tryNeck ? Math.abs(2 * blend - 1) : 1;
+  pose.fit = old ? lerp(catFit(CAT_SHAPES[old.hero], old.hat, 1), catFit(CAT_SHAPES[S.hero], tryHat, 1), blend) : undefined;
+  pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
+  pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
+  pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;
+  pose.shift = purrShift(now - life.purrAt);
+  if (life.touched > -99) {
+    pose.neckJoint = life.neck;
+    pose.follow = follow;
+    beanPose(life, pose, 1 - wiggle);
   }
   ctx.save();
   if (purchase) scaleAt(...purchase.target, purchaseScale());
   const hop = !S.calm && life.reaction?.zone === "surprised" ? beanOffsets(life).hop : 0;
   contactShadow(W / 2, base - ps * .14, ps * .34, ps * .055, hop / 7);
-  if (previousLook) portrait(previousLook.hero, previousLook.hat, previousLook.neck, previousLook.wiggleT, Math.min(1, 2 - 2 * blend));
-  if (blend) portrait(S.hero, tryHat, tryNeck, wiggleT, Math.min(1, 2 * blend));
+  beanDraw(life, W / 2, base - ps * .52, ps, S.hero, pose);
   ctx.restore();
   y = base + 8;
 
