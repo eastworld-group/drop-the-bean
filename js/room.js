@@ -964,13 +964,20 @@ function drawThing(spot, id, m) {
     ctx.transform(1, 0, near * brush * wob(15) * 0.13, 1, 0, 0);
   }
   if (spot === "post") ctx.rotate(m.postAngle);
-  if (m.sink && pet.at.sp === spot) bedSquash(m);
+  // Leave the decoration targets at their original anchors. In play,
+  // give the table a foreground tile and the beds enough usable surface.
+  if (spot === "ktable") ctx.translate(0, -PET_TABLE_INSET * (1 - petEase(roomFit)));
+  if (PET_BEDS[id] && spot !== "ghammock") bedSquash(m, id);
+  if (spot === "ghammock") hammock.drop = m.sling;
   if (id === "y_track") fn(m.toy?.spin || 0, m.bat);
   else fn();
+  if (spot === "ghammock") hammock.drop = 0;
   ctx.restore();
 }
-function bedSquash(m) {
-  ctx.scale(1 + m.sink * 0.3, 1 - m.sink);
+function bedSquash(m, id) {
+  const sink = m.support?.id === id ? m.sink : 0;
+  const width = lerp(PET_BEDS[id][2], 1, petEase(roomFit));
+  ctx.scale(width * (1 + sink * .3), 1 - sink);
 }
 // Some things are much smaller than their spot: they get a closer frame in the picker.
 const PREVIEW_BOX = { r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
@@ -1045,9 +1052,14 @@ function drawStyleSwatch(st, cx, cy, size) {
 const PET_S = 236, PET_FEET = RH - 14, PET_SPOTS = [180, 132, 228], ASIDE_K = 0.45;
 const PET_USES = { fir: "admire", bed: "nap", cush: "nap", ghammock: "nap", bowl: "eat", kbowl: "eat",
   toy: "bat", gtoy: "bat", post: "scratch", sill: "watch", shelf: "perch", sun: "roll", rug: "roll", krug: "roll" };
-// Height of the sleeping surface above the floor and size of a curled cat.
-const PET_BEDS = { b_box: [28, 76], b_basket: [22, 84], b_round: [10, 78], b_cave: [0, 55], b_cloud: [13, 78],
-  c_round: [9, 73], c_heart: [8, 64], c_star: [9, 68], c_bean: [12, 78] };
+// Projected size at paw level. Platforms have a fixed footprint, independent
+// of their elevation on the wall. Beds store height, size and usable width scale.
+const PET_TABLE_INSET = 21;
+const petFloor = y => 128 + .31 * (y - 330);
+const PET_BEDS = { b_box: [31, 122, 1.34], b_basket: [26, 124, 1.23], b_round: [14, 124, 1.18],
+  b_cave: [3, 120, 1.26], b_cloud: [18, 124, 1.17], c_round: [9, 138, 1.42],
+  c_heart: [8, 138, 1.42], c_star: [9, 138, 1.32], c_bean: [12, 138, 1.27],
+  gm_rope: [37, 140, 1], gm_stripe: [37, 140, 1], gm_rainbow: [37, 140, 1] };
 function petSpots(spots = []) {
   const room = curRoom();
   spots.length = 0;
@@ -1061,7 +1073,7 @@ const petDelay = (first = false) => time + (first ? 3 + Math.random() * 3 : 10 +
 const petEase = t => { const f = clamp01(t); return f * f * (3 - 2 * f); };
 let pet = null, roomFx = [], strokeAt = null;
 function petHome(spot = 0) {
-  const to = { x: PET_SPOTS[spot], feet: PET_FEET, k: 1, face: 1, spot };
+  const to = { x: PET_SPOTS[spot], feet: PET_FEET, k: petFloor(PET_FEET) / PET_S, face: 1, spot };
   // Score the actual furniture footprints only when choosing a destination.
   // Tall props count less than small usable items. Her tail needs its own lane.
   const obstacles = [];
@@ -1077,16 +1089,21 @@ function petHome(spot = 0) {
     const box = firRect(firSite(curRoom()));
     obstacles.push({ box, weight: 2 / (box[2] * box[3]) });
   }
+  const kitchen = curRoom().id === "kitchen" && roomShow("ktable");
+  const garden = curRoom().id === "garden" && roomShow("ghammock");
   let best = Infinity, home;
-  for (const [feet, k] of [[394, 0.86], [422, 0.74]]) {
-    const s = PET_S * k;
+  for (const feet of [406, 426]) {
+    const s = petFloor(feet), k = s / PET_S;
     for (let x = 66; x <= 294; x += 6) for (const face of [1, -1]) {
       if (Math.min(x, RW - x) < s * 0.36) continue;
+      // Leave a walkable lane on the same side as the first step.
+      if (kitchen && (x > 72 || feet < 426)) continue;
+      if (garden && x < 198) continue;
       const edge = x - face * 0.52 * s;
       if (edge < 3 || edge > RW - 3) continue;
       const body = [x - s * 0.35, feet - s * 0.9, s * 0.7, s * 0.92];
       const tail = [Math.min(edge, x - face * 0.35 * s), feet - s * 0.56, 0.17 * s, s * 0.56];
-      let score = Math.abs(x - 180) * 0.001 + (0.86 - k) * 4;
+      let score = Math.abs(x - 180) * 0.001 + (feet - 406) * .012;
       for (const o of obstacles) {
         const [left, y, w, h] = o.box;
         const gap = [left - 10, y, w + 20, h];
@@ -1100,26 +1117,30 @@ function petHome(spot = 0) {
 function petSeat(sp) {
   if (sp === "fir") {
     const site = firSite(curRoom()), face = site.x < RW / 2 ? -1 : 1;
-    return { sp, pose: PET_USES.fir, x: site.x - face * 86, feet: Math.min(site.y + 43, 394), k: 0.54, face };
+    let x = site.x - face * 92, feet = Math.min(site.y + 48, 411);
+    if (curRoom().id === "garden") { x = Math.max(200, x); feet = 410; }
+    if (curRoom().id === "kitchen" && roomShow("ktable")) feet = 428;
+    return { sp, pose: PET_USES.fir, x, feet, k: petFloor(feet) / PET_S, face };
   }
-  if (sp === "sun") return { sp, pose: "roll", x: BEAM_X, feet: BEAM_Y + 19, k: 0.55, face: 1 };
+  if (sp === "sun") return { sp, pose: "roll", x: BEAM_X, feet: BEAM_Y + 19, k: petFloor(BEAM_Y + 19) / PET_S, face: 1 };
   const at = SPOT_AT[sp], id = roomShow(sp), pose = PET_USES[sp];
   const seat = (dx, dy, size, face = 1) => ({ sp, id, pose, x: at.x + dx, feet: at.y + dy, k: size / PET_S, face });
   switch (pose) {
     case "nap": {
-      const [height, size] = PET_BEDS[id] || [31, 112];   // the hammock
-      return seat(2, -height, size);
+      const [height, size] = PET_BEDS[id];
+      return seat(sp === "cush" ? 8 : 2, -height, size, sp === "ghammock" ? -1 : 1);
     }
     case "eat": {
       const twin = id === "d_double" || id === "kb_twin" || id === "kb_stand";
       const food = twin ? -15 : id === "kb_fountain" ? -12 : 0;
-      return seat(food - 31, id === "kb_stand" ? -14 : -6, 108);
+      const dy = -6;
+      return seat(food - (sp === "kbowl" ? 34 : 45), dy, petFloor(at.y + dy));
     }
-    case "bat": return sp === "toy" ? seat(44, -10, 102, -1) : seat(-44, -12, 100);
-    case "scratch": return seat(48, 5, 91, -1);
-    case "watch": return seat(id ? -42 : -24, -2, id ? 70 : 82);
-    case "perch": return seat(id ? 36 : 6, -2, id ? 65 : 78, -1);
-    case "roll": return sp === "krug" ? seat(36, 2, 94) : seat(0, 8, 124);
+    case "bat": return seat(59, 424 - at.y, petFloor(424), -1);
+    case "scratch": return seat(55, 5, 106, -1);
+    case "watch": return seat(id ? -45 : -24, -2, 118);
+    case "perch": return seat(id ? 26 : 6, -2, 116, -1);
+    case "roll": return sp === "krug" ? seat(46, -13, petFloor(315)) : seat(0, 8, petFloor(at.y + 8));
   }
 }
 function newPet() {
@@ -1175,16 +1196,27 @@ function petArrive(p, to, elapsed = 0) {
 // Both directions use the same takeoff mark. In Calm motion she watches
 // the window from the floor instead of climbing the wall.
 function petFoot(sp) {
-  if (sp === "shelf") return { x: 159, feet: 342, k: 0.4, face: -1 };
-  if (sp === "sill") return { x: 188, feet: 336, k: 0.4, face: 1 };
-  if (sp === "ghammock") return { x: 174, feet: 417, k: 0.53, face: -1 };
+  const mark = (x, feet, face) => ({ x, feet, k: petFloor(feet) / PET_S, face });
+  if (sp === "shelf") return mark(159, 342, -1);
+  if (sp === "sill") return roomShow("bed") ? mark(180, 359, 1) : mark(188, 336, 1);
+  if (sp === "bed") return mark(199, 372, 1);
+  if (sp === "ghammock") return mark(199, 419, -1);
 }
 function petGo(p, to) {
   const m = p.move;
+  // Observation choices belong to the activity scheduler. Put the approach
+  // on dry ground and use the same projection as the rest of the floor.
+  if (to?.pose === "observe") {
+    const pond = roomShow("gpond");
+    if (pond && to.sp === "gpond") { to.x = 302; to.feet = 394; }
+    if (pond && to.sp === "gbird") to.feet = 313;
+    to.k = petFloor(to.feet) / PET_S;
+  }
   if (S.calm) {
     // Crossfade two stationary poses. Never freeze a flight in midair.
     if (!to || to.catchToy) to = m ? petHome() : { x: p.x, feet: p.fy, k: p.k, face: p.face };
-    if (petFoot(to.sp)) to = { ...to, ...petFoot(to.sp), ground: true, pose: "watch" };
+    if (to.sp === "bed" || to.sp === "ghammock") to = { ...to, ground: true };
+    else if (petFoot(to.sp)) to = { ...to, ...petFoot(to.sp), ground: true, pose: "watch" };
     const old = m ? { x: m.x, fy: m.feet, k: m.k, face: m.from, at: m.origin } : {};
     p.fadeFrom = { ...p, ...old, motion: null, options: null, move: null, fadeFrom: null, neck: { ...p.neck }, feather: null };
     petArrive(p, to);
@@ -1210,7 +1242,10 @@ function petGo(p, to) {
   if (p.at && p.at.sp === to.sp && p.at.id === to.id && p.pose === to.pose) return;
   petSit(p);
   p.homeAt = Infinity;
-  const foot = petFoot(to.sp), down = p.at && !p.at.ground && petFoot(p.at.sp);
+  const foot = petFoot(to.sp);
+  // Calm naps are already on the support. If motion resumes there,
+  // leave by the same hop, unlike a ground-level Calm window visit.
+  const down = p.at && (!p.at.ground || p.at.pose === "nap") && petFoot(p.at.sp);
   let jump = false, next = null;
   if (down && p.at.sp !== to.sp) {
     next = to; to = down; to.face *= -1; jump = true;
@@ -1229,15 +1264,52 @@ function petGo(p, to) {
   const pounce = !!to.catchToy;
   if (pounce) jump = true;
   const launch = pounce ? 0.58 : 0.32;
-  const air = pounce ? 0.44 : jump ? (Math.abs(dy) > 90 ? 0.74 : 0.62) : 0;
-  const trip = p.move = { to, next, jump, air, launch, pounce, face, from: p.face, origin: p.at, x: p.x, feet: p.fy, k: p.k,
+  const support = jump && !pounce ? (down ? p.at : to) : null;
+  const air = pounce ? 0.44 : support?.sp === "bed" ? .50 : jump ? (Math.abs(dy) > 90 ? 0.74 : 0.62) : 0;
+  const trip = p.move = { to, next, jump, air, launch, pounce, support, face, from: p.face, origin: p.at, x: p.x, feet: p.fy, k: p.k,
     t: -wait - turn, turn, distance, phase: 0, gait: 0, flight: 0 };
   if (jump) trip.travel = launch + air + (pounce ? 0.30 : 0.22);
   else if (distance) {
+    // A single cadence clock along a rounded corner. Tabulate arc length
+    // once on departure. The same curve is sampled by feet, root and hat.
+    const kitchen = p.room.id === "kitchen" && roomShow("ktable");
+    const back = Math.min(p.fy, to.feet) < 365;
+    let cx, cy;
+    if (p.room.id === "garden" && roomShow("gpond") && back && Math.max(p.fy, to.feet) > 385) {
+      cx = 329;
+      cy = 357;
+    } else if (kitchen && back && Math.max(p.fy, to.feet) > 390) {
+      const frontX = p.fy > to.feet ? p.x : to.x;
+      // The mat has two exits. A direct invitation from the bowls takes
+      // the short right-hand one without revisiting the left corner.
+      cx = frontX < 172 ? (dy > 0 ? 74 : 62) : 302;
+      cy = Math.min(p.fy, to.feet, 315);
+    } else if (kitchen && !back && Math.min(p.fy, to.feet) < 426 && Math.abs(dx) > 58) {
+      cx = lerp(p.x, to.x, p.fy < to.feet ? .06 : .94);
+      cy = 428;
+    } else if (p.room.id === "bedroom" && back && Math.abs(dx) > 55 &&
+        (roomShow("post") || roomShow("bed"))) {
+      cx = lerp(p.x, to.x, p.fy < to.feet ? .15 : .85);
+      cy = Math.max(373, (p.fy + to.feet) / 2);
+    }
+    if (cx != null) {
+      const path = trip.path = [{ x: p.x, y: p.fy, k: p.k, length: 0 }];
+      for (let i = 1; i <= 24; i++) {
+        const u = i / 24, v = 1 - u;
+        const curve = (a, b, c) => v*v*v*a + 3*u*v*b + u*u*u*c;
+        const x = curve(p.x, cx, to.x), y = curve(p.fy, cy, to.feet);
+        const k = curve(p.k, petFloor(cy) / PET_S, to.k);
+        const prev = path[i - 1], step = Math.hypot(x - prev.x, y - prev.y, .78 * PET_S * (k - prev.k));
+        const side = petEase(((x - prev.x) * face / step - .12) / .58);
+        prev.side = side;
+        path.push({ x, y, k, length: prev.length + step, side });
+      }
+      trip.distance = path.at(-1).length;
+    }
     // Integrate distance / projected stride, then run the clock in strides.
     // The inverse below makes even a shrinking cat keep a steady cadence.
     const dk = to.k - p.k;
-    trip.length = distance / (0.40 * PET_S);
+    trip.length = trip.distance / (0.40 * PET_S);
     trip.cycles = trip.length * (dk ? Math.log1p(dk / p.k) / dk : 1 / p.k);
     // Vary consecutive trips without depending on frame rate or gameplay RNG.
     p.walks = (p.walks || 0) + 1;
@@ -1247,7 +1319,10 @@ function petGo(p, to) {
     trip.travel = cruise + trip.ramp;
     trip.side = petEase((Math.abs(dx) / distance - 0.12) / 0.58);
     trip.paws = [{}, {}, {}, {}];
-    trip.t -= PET_RISE;
+    // Turn and rise share the weight shift, with a little longer to pivot.
+    trip.prep = turn ? .55 : PET_RISE;
+    trip.t = -wait - trip.prep;
+    if (trip.path) trip.side = trip.path[0].side;
   } else trip.travel = 0;
   trip.end = trip.travel + (trip.paws ? PET_SIT : 0);
   trip.dur = trip.end + (face !== to.face ? PET_TURN : 0);
@@ -1265,9 +1340,22 @@ function petCycles(m, t) {
   if (t > m.travel - r) return m.cycles - m.rate * petRamp(m.travel - t, r);
   return m.rate * (t - r / 2);
 }
-function petProgress(m, cycle) {
+function petProgress(m, cycle, out) {
   const dk = m.to.k - m.k;
-  return dk ? m.k * Math.expm1(cycle * dk / m.length) / dk : cycle / m.cycles;
+  const f = clamp01(dk ? m.k * Math.expm1(cycle * dk / m.length) / dk : cycle / m.cycles);
+  if (!out) return f;
+  if (!m.path) {
+    out.x = lerp(m.x, m.to.x, f); out.y = lerp(m.feet, m.to.feet, f);
+    out.k = lerp(m.k, m.to.k, f); out.side = m.side;
+  } else {
+    const dist = m.distance * f;
+    let i = 1;
+    while (i < m.path.length - 1 && m.path[i].length < dist) i++;
+    const a = m.path[i-1], b = m.path[i], u = (dist - a.length) / (b.length - a.length);
+    out.x = lerp(a.x, b.x, u); out.y = lerp(a.y, b.y, u);
+    out.k = lerp(a.k, b.k, u); out.side = lerp(a.side, b.side, u);
+  }
+  return out;
 }
 
 // Storage order LF, RF, LH, RH. Each stance owns one world-space print.
@@ -1282,18 +1370,19 @@ function petTracks(p, m, cycle) {
     const offset = cycle - PET_CONTACTS[i], phase = offset - Math.floor(offset);
     const swing = clamp01((phase - PET_DUTY) / (1 - PET_DUTY));
     const mid = cycle - phase + PET_DUTY / 2;
-    const a = petProgress(m, Math.max(0, Math.min(m.cycles, mid)));
-    const b = petProgress(m, Math.min(m.cycles, mid + 1));
-    const f = lerp(a, b, petEase(swing)), k = lerp(m.k, m.to.k, f);
-    const unit = PET_S * k * fit / 100;
-    const side = m.side, near = d === -m.face;
-    const track = lerp(9, rear ? 2.5 : 3, petEase(2 * side - 1));
-    const x = (rear ? -14.5 : 14.5) * m.face * side - d * track;
-    // Put the last swinging toe down even on a fractional stride.
+    const near = d === -m.face, u = petEase(swing);
+    // A stance remembers its own tangent. Only an airborne foot can
+    // change tracks, even as the chest turns around a table corner.
+    const a = petProgress(m, mid, m.printA ||= {});
+    const b = petProgress(m, mid + 1, m.printB ||= {});
+    const k = lerp(a.k, b.k, u), unit = PET_S * fit / 100;
+    const track = rear ? 2.5 : 3;
+    const xa = (rear ? -14.5 : 14.5) * m.face * a.side - d * lerp(9, track, petEase(2 * a.side - 1));
+    const xb = (rear ? -14.5 : 14.5) * m.face * b.side - d * lerp(9, track, petEase(2 * b.side - 1));
     const lift = Math.sin(Math.PI * swing) ** 2 * petEase((m.cycles - cycle) / 0.20);
-    const depth = lerp(6, near ? 2 : 10, side);
-    foot.wx = lerp(m.x, m.to.x, f) + x * unit;
-    foot.wy = lerp(m.feet, m.to.feet, f) - (depth + lift * (rear ? 2.6 : 3.6)) * unit;
+    foot.wx = lerp(a.x + xa * unit * a.k, b.x + xb * unit * b.k, u);
+    foot.wy = lerp(a.y - lerp(5, near ? 2 : 10, a.side) * unit * a.k,
+      b.y - lerp(5, near ? 2 : 10, b.side) * unit * b.k, u) - lift * (rear ? 2.6 : 3.6) * unit * k;
     foot.scale = k / p.k;
     foot.lift = lift;
     // A short unweighted step into and out of the walking stance.
@@ -1304,6 +1393,10 @@ function petTracks(p, m, cycle) {
     const delay = rear ? .21 : near ? 0 : .10;
     foot.unfold = gather ? petEase((m.gait - delay) / .78) :
       petEase((m.gait - (rear ? .28 : 0)) / (rear ? .72 : .54));
+    if (m.turn && !rear && m.t < 0) {
+      const age = m.t + m.prep;
+      foot.unfold = near ? petEase((age - .27) / .17) : petEase((age - .38) / .17);
+    }
     foot.flat = catPulse(phase, 0.19);
   }
 }
@@ -1318,6 +1411,7 @@ function petStep(p, dt) {
   } else if (m.gather) {
     m.t -= dt;
     if (m.t <= -PET_RISE + .16) {
+      p.face = m.face;
       p.move = null; petGo(p, m.redirect);
       if (p.move) petStep(p, -PET_RISE + .16 - m.t);
       return;
@@ -1326,15 +1420,16 @@ function petStep(p, dt) {
   // A redirect brakes the clock first. Fold only once the root has stopped.
   const coast = braking ? 1 - petEase((m.brake - 0.25) / 0.32) : 1;
   if (braking) m.t = Math.min(m.travel, m.t);
-  const prep = m.paws ? PET_RISE : 0;
-  if (m.t < -prep) {
-    if (m.turn) p.face = lerp(m.from, m.face, petEase((m.t + prep + m.turn - 0.12) / (m.turn - 0.12)));
-    if (m.redirect !== undefined && m.t <= -prep - m.turn) {
+  const prep = m.prep || m.turn;
+  const age = m.t + prep;
+  if (m.turn && age < PET_TURN) p.face = lerp(m.from, m.face, petEase((age - .12) / (PET_TURN - .12)));
+  if (m.t < (m.paws ? -PET_RISE + .16 : 0)) {
+    if (m.redirect !== undefined && age <= 0) {
       p.move = null; petGo(p, m.redirect);
     }
     return;
   }
-  if (m.redirect !== undefined && !braking && !m.gather && m.t <= dt) {
+  if (m.redirect !== undefined && !braking && !m.gather && m.t >= 0 && m.t <= dt) {
     p.face = m.face; p.move = null; petGo(p, m.redirect);
     return;
   }
@@ -1350,7 +1445,7 @@ function petStep(p, dt) {
   }
   const cycle = m.paws ? petCycles(m, m.t) : 0;
   const f = m.jump ? catSine(u) : m.paws ? petProgress(m, cycle) : 1;
-  p.face = lerp(m.face, to.face, petEase((m.t - m.end - 0.12) / (PET_TURN - 0.12)));
+  if (!m.turn || age >= PET_TURN) p.face = lerp(m.face, to.face, petEase((m.t - m.end - 0.12) / (PET_TURN - 0.12)));
   if (f > 0) p.at = null;
   p.x = lerp(m.x, to.x, f); p.k = lerp(m.k, to.k, f);
   p.fy = lerp(m.feet, to.feet, f);
@@ -1370,13 +1465,17 @@ function petStep(p, dt) {
     const height = lerp(-Math.sqrt(m.feet - apex), Math.sqrt(to.feet - apex), u);
     p.fy = apex + height * height;
   } else if (m.paws) {
+    if (m.path) {
+      const pos = petProgress(m, cycle, m.pos ||= {});
+      p.x = pos.x; p.fy = pos.y; p.k = pos.k; m.side = pos.side;
+    }
     m.gait = coast * petBeat(m.t, -PET_RISE + 0.16, 0, m.travel + 0.10, m.end);
     petTracks(p, m, cycle);
   }
-  if (m.t >= m.dur || !coast) {
+  if (m.t >= m.dur - 1e-9 || !coast) {
     const elapsed = braking ? Math.max(0, m.brake - 0.57) : Math.max(0, m.t - m.dur);
     if (m.jump) p.landedAt = p.clock - (m.t - m.launch - m.air);
-    if (m.t >= m.dur) petArrive(p, m.redirect === undefined ? to : { ...to, pose: "sit" }, elapsed);
+    if (m.t >= m.dur - 1e-9) petArrive(p, m.redirect === undefined ? to : { ...to, pose: "sit" }, elapsed);
     else p.move = null;
     if (m.redirect !== undefined) petGo(p, m.redirect);
     else if (m.next) petGo(p, m.next);
@@ -1454,7 +1553,7 @@ function petTurnFollow(p, dt) {
     let nod = p.hop * (2.25 * (catPulse(tap, .13) + .6 * catPulse(tap - .45, .14)) - 6.9 * catArc(tap - .13, .32));
     if (m) {
       const age = m.t + (m.gather ? -1 : 1) * (dt - q.remainder);
-      const start = age + (m.paws ? PET_RISE : 0) + m.turn;
+      const start = age + (m.prep || m.turn);
       const aim = lerp(m.face * petEase((start - .08) / .16), m.to.face, petEase((age - m.end - .08) / .18));
       turn = -aim * (1 - petEase((age - m.dur + .20) / .20));
       if (m.jump) {
@@ -1462,11 +1561,11 @@ function petTurnFollow(p, dt) {
         const apex = Math.min(m.feet, m.to.feet) - (m.pounce ? 23 : m.air > .7 ? 15 : 34);
         y = apex + lerp(-Math.sqrt(m.feet - apex), Math.sqrt(m.to.feet - apex), u) ** 2;
         x = lerp(m.x, m.to.x, catSine(u));
-        nod += 9 * (petBeat(age, 0, .16, m.launch - .06, m.launch + .1) +
+        nod += 9 * (petBeat(age, m.pounce ? 0 : .09, m.pounce ? .16 : .225, m.launch - .06, m.launch + .1) +
           petBeat(land, .018, .10, .115, m.pounce ? .30 : .22));
       } else if (m.paws) {
-        const cycle = petCycles(m, age), f = petProgress(m, cycle);
-        x = lerp(m.x, m.to.x, f); y = lerp(m.feet, m.to.feet, f);
+        const pos = petProgress(m, petCycles(m, age), m.mount ||= {});
+        x = pos.x; y = pos.y;
         nod += .76 * petBeat(age, -.32, 0, m.travel + .10, m.end) *
           Math.cos(4 * Math.PI * petCycles(m, age - .075) - .24 * Math.PI);
       }
@@ -1477,7 +1576,7 @@ function petTurnFollow(p, dt) {
       nod -= release * petStand(b) * (40 - 1.3 * Math.abs(petRake(b)));
     }
     if (p.feather) turn = -1.28 * Math.tanh((p.feather.x - p.x) / (.32 * p.k * PET_S)) * petEase(p.feather.weight);
-    const stretch = petBeat(now - p.stretch, .12, .6, .9, 1.35);
+    const stretch = (p.at?.sp === "ghammock" ? .30 : 1) * petBeat(now - p.stretch, .12, .6, .9, 1.35);
     nod += 13.4 * stretch;
     if (!m && !p.feather && p.life.weight && (p.life.action || p.life.reaction)) {
       const cue = beanOffsets(p.life, p.life.now + dt - q.remainder);
@@ -1665,7 +1764,8 @@ function petShelf(sp, id, t, amt, out = stillShelf) {
 
 const petWeight = a => Math.cos(2 * a - .24 * Math.PI);
 function petLead(m, start, energy, delay) {
-  const out = m.face * petEase((start - delay) / 0.16);
+  const bearing = m.path ? petProgress(m, petCycles(m, m.t + .18 - delay), m.lead ||= {}).side : m.side;
+  const out = m.face * petEase((start - delay) / 0.16) * (m.paws ? .55 + .45 * bearing : 1);
   const end = m.t - m.end;
   const aim = m.face === m.to.face ? out : lerp(out, m.to.face, petEase((end - delay) / 0.18));
   if (m.gather) return aim * petEase((m.t + PET_RISE - .16) / (m.gather + PET_RISE - .16)) * energy;
@@ -1678,8 +1778,8 @@ function petInterest(scratch, use, t, shelf, delay) {
   return shelf ? petBeat(t - delay, 0, .12, .54, .87) : 0;
 }
 function petSamples(p) {
-  const out = { p, tailWag: lag => petBend(out, lag),
-    tailCurl: lag => out.energy * catPulse(out.st - lag - .38, 1.36),
+  const out = { p, wrists: {}, tailWag: lag => petBend(out, lag),
+    tailCurl: lag => (out.tip || 0) + out.energy * catPulse(out.st - lag - .38, 1.36),
     postEdge: () => drawPostEdge(p.at.id, out) };
   return out;
 }
@@ -1690,11 +1790,12 @@ function petBend(out, lag) {
   if (m?.paws) bend += 0.045 * catPulse(m.t - m.travel - lag + 0.12, 0.33);
   bend += 0.03 * petBeat(time - lag - p.stretch, 0.12, 0.6, 0.9, 1.35);
   bend += 0.08 * p.hop * catArc(tap - lag - 0.13, 0.32);
-  if (use === "bat") bend += 0.1 * petBeat(age % 1.8, 0.26, PET_BAT, 0.76, 1.19);
-  if (use === "scratch" && age < 2 * PET_BOUT) {
+  if (!out.activity && use === "bat") bend += 0.1 * petBeat(age % 1.8, 0.26, PET_BAT, 0.76, 1.19);
+  if (!out.activity && use === "scratch" && age < 2 * PET_BOUT) {
     const b = age % PET_BOUT;
     bend += petStand(b) * (0.055 + 0.032 * petRake(b));
   }
+  if (out.activity) bend += out.scratch * (.055 + .032 * out.rake);
   bend -= 0.1 * petBeat(landAge - lag, 0.018, 0.115, 0.13, 0.30);
   if (m?.jump) {
     const j = m.t - lag;
@@ -1714,7 +1815,8 @@ function petMotion(p) {
   const perch = use === "perch" && !S.calm ? amt * petEase((t - 0.55) / 0.53) : 0;
   const loaf = Math.max(perch, rest * petBeat(time - p.loafAt, 0, 0.4, 4.6, 5));
   const yawn = rest * (1 - loaf) * petBeat(time - p.yawnAt, 0.1, 0.85, 1.18, PET_YAWN);
-  const stretch = energy * petBeat(time - p.stretch, 0.12, 0.6, 0.9, 1.35);
+  const sling = p.at?.sp === "ghammock";
+  const stretch = energy * (sling ? .30 : 1) * petBeat(time - p.stretch, 0.12, 0.6, 0.9, 1.35);
   const glance = (S.calm ? 1 : rest) * (1 - loaf) * petBeat(time - p.lookAt, 0, 0.35, 1.8, 2.5);
   const target = SPOT_AT[p.target], gaze = target ? glance * Math.sign(target.x - p.x) : 0;
   const flick = rest * (catPulse(time - p.earAt, 0.31) - 0.32 * catPulse(time - p.earAt - 0.31, 0.27));
@@ -1742,14 +1844,14 @@ function petMotion(p) {
   const delayed = m?.paws ? petCycles(m, m.t - 0.075) * Math.PI * 2 : 0;
   head += 0.76 * stride * petWeight(delayed);
   let travelLook = 0, travelHead = 0, transfer = 0;
-  const start = m ? m.t + (m.paws ? PET_RISE : 0) + m.turn : 0;
+  const start = m ? m.t + (m.prep || m.turn) : 0;
   if (m) {
     const entering = m.turn && start < PET_TURN;
     if (entering || (m.t > m.end && m.face !== m.to.face)) {
       pivotFrom = entering ? m.from : m.face;
       pivot = (entering ? start : m.t - m.end) - .12;
       const shoulders = petEase(pivot / .22), pelvis = petEase((pivot - .075) / .22);
-      twist = pivotFrom * (shoulders - pelvis);
+      twist = 1.55 * pivotFrom * (shoulders - pelvis);
       tailSide = pivotFrom * (1 - 2 * pelvis);
     }
   }
@@ -1758,14 +1860,20 @@ function petMotion(p) {
       petBeat(m.t - m.travel, -0.11, 0.02, 0.05, 0.22)) * energy;
     travelLook = petLead(m, start, energy, 0);
     travelHead = petLead(m, start, energy, 0.08);
-    look += travelLook * (0.42 + side * 0.5);
+    look += travelLook * (m.jump ? .85 : .98);
+    if (m.paws) {
+      const pitch = Math.sign(m.to.feet - m.feet) * (1 - side) * stride;
+      head += 2.4 * pitch;
+      tilt += .075 * pitch * m.face;
+    }
   }
   tilt += p.face * stride * (0.026 * Math.sin(phase - 0.6) - 0.054);
   let shimmy = 0, reach = 0, tuck = 0.53 * lift, haunch = 0, pushOff = 0, landing = 0, rearLanding = 0;
   let ears = 1.15 * squash - 0.28 * lift;
+  let aimY = m?.paws ? 1.85 * Math.sign(m.to.feet - m.feet) * (1 - side) * stride : 0;
   if (m && m.jump) {
     const land = m.t - m.launch - m.air, flight = m.flight;
-    const push = petBeat(m.t, 0, 0.16, m.launch - 0.06, m.launch + 0.1);
+    const push = petBeat(m.t, m.pounce ? 0 : .09, m.pounce ? .16 : .225, m.launch - 0.06, m.launch + 0.1);
     const absorb = petBeat(land, 0.018, 0.10, 0.115, m.pounce ? 0.30 : 0.22);
     pushOff = petBeat(m.t - m.launch, -0.20, -0.075, 0.02, 0.19);
     landing = petBeat(land, -0.17, -0.015, 0.025, 0.16);
@@ -1775,10 +1883,10 @@ function petMotion(p) {
     const launch = petBeat(m.t - m.launch, -0.08, 0.06, 0.11, 0.28);
     const air = clamp01((m.t - m.launch) / m.air);
     tuck += petBeat(air, 0, 0.34, 0.57, 0.92) + 0.25 * push;
-    const brace = petLedge(m.to.sp) ? petBeat(land, -.17, -.015, PET_UNLOAD, .22) : landing;
+    const brace = !m.pounce ? petBeat(land, -.17, -.015, PET_UNLOAD, .22) : landing;
     reach = PET_LEDGE_REACH * brace + .24 * launch;
     ears += 0.82 * push + 0.55 * absorb - 0.18 * launch;
-    haunch += 3.5 * launch - 2.5 * absorb + 1.6 * push + 4.5 * landing;
+    haunch += 3.5 * launch + 1.6 * push + 4.5 * landing;
     rise += 0.044 * landing;
     head += 2.5 * (push + absorb) - 2 * launch;
     // A short ledge landing reads through the paws and hips first.
@@ -1787,7 +1895,29 @@ function petMotion(p) {
     sy += .055 * flight + .105 * launch - .15 * compression;
     angle += flight * (m.feet > m.to.feet ? -0.16 : 0.19) + 0.055 * absorb;
     tilt -= p.face * 0.075 * flight;
+    if (!m.pounce) {
+      // Measure the mark from eye height. A low basket is below her
+      // nose even on the way up. Her chin follows the eyes by 80 ms.
+      const dy = m.to.feet - m.feet + .64 * PET_S * m.k;
+      const pitch = dy / Math.hypot(dy, m.to.x - m.x);
+      const inspect = lerp(pitch, .85, petEase((air - .35) / .46));
+      aimY = 3.3 * inspect * petBeat(m.t, 0, .12, m.launch + m.air, m.travel);
+      const chin = inspect * petBeat(m.t, .08, .20, m.launch + m.air, m.travel);
+      // Keep the bib visible when she extends. Aim down with pupils
+      // and tilt, then let the head follow the shoulders into contact.
+      head += 3.7 * Math.min(0, chin) + 2.8 * Math.max(0, chin) * (1 - catEase(air, .34));
+      tilt += .13 * chin * m.face;
+      lean += .036 * petBeat(m.t, .08, .18, .20, .32);
+      // The elbows yield first, the rump follows at the rear print.
+      const elbows = petBeat(land, 0, .052, .07, .19);
+      const hips = petBeat(land, 0, .095, .12, .22);
+      head += 2.6 * elbows - 4.1 * absorb;
+      haunch += 1.1 * landing - hips;
+      angle += .076 * (elbows - hips);
+      pushOff = petBeat(m.t - m.launch, -.16, -.05, .08, .35 * m.air);
+    }
     if (m.pounce) {
+      haunch -= 2.5 * absorb;
       shimmy = Math.sin(m.t * 32) * push * energy;
       sy -= 0.055 * push;
       lean -= 0.035 * push;
@@ -1795,87 +1925,127 @@ function petMotion(p) {
       angle += 0.12 * reach - 0.05 * launch;
     }
   }
-  const action = energy * amt;
-  const roll = use === "roll" ? action * petBeat(t, 0.12, 0.82, 1.66, 2.32) : 0;
-  const dip = use === "eat" && t < 4.8 ? action * petBeat(t % 1.6, 0.12, 0.70, 0.88, 1.40) : 0;
-  const batTime = t % 1.8, bout = t % PET_BOUT;
-  const windup = use === "bat" ? action * catPulse(batTime - 0.12, 0.36) : 0;
-  const bat = use === "bat" ? action * petBeat(batTime, 0.26, PET_BAT, 0.76, 1.19) : 0;
-  const toy = use === "bat" && !S.calm ? petToy(p, batTime, action) : null;
-  const scratching = use === "scratch" && t < 2 * PET_BOUT;
-  const scratch = scratching ? energy * release * petStand(bout) : 0;
-  const postAngle = scratching ? action * petPostAngle(bout) : 0;
-  const watch = use === "watch" ? amt : 0;
-  const visitor = watch && !S.calm && !p.at.ground ? windowVisitor(t, watch) : null;
-  const shelf = (use === "perch" || use === "watch") && p.at.id && !p.at.ground && !S.calm ?
-    petShelf(p.at.sp, p.at.id, t, action, p.shelfPose || (p.shelfPose = { point: {} })) : null;
-  const nudge = shelf ? action * petBeat(t, 0.12, PET_NUDGE, 0.54, 0.87) : 0;
-  const chatter = visitor && !visitor.rain && !visitor.stars ?
-    visitor.alpha * (catPulse(t - 1.3, 1.1) + catPulse(t - 3, 1.12)) * (0.5 + 0.5 * Math.cos(t * 32)) : 0;
-  // Keep the same ordered wash landmarks for the cheek and lip contacts.
-  const wash = beanOffsets(p.life);
-  const groom = S.calm ? 0 : wash.wash * petEase(p.life.weight || 0), wipe = wash.wipe;
-  const lick = use === "eat" ? amt * energy * catPulse(t - 4.68, .50) : groom ? wash.lick : 0;
-  if (p.life.action?.name === "wash" && !S.calm) blink = Math.max(blink, wash.blink);
-  const chase = use === "bat" && ["y_mouse", "y_yarn", "gy_ball"].includes(p.at.id) ?
-    energy * amt * petBeat(t % 1.8, 0.78, 1.18, 1.27, 1.78) : 0;
-  const proud = energy * petBeat(p.clock - p.proud, 0, 0.24, 0.87, 1.36);
-  const wiggle = energy * Math.sin((t - 1.1) * 4.5) * roll;
-  const brace = scratching ? energy * release * catPulse(bout, 0.20) : 0;
-  const rake = scratch * petRake(bout);
-  const sniff = energy * Math.sin(t * 26) * dip * 0.006;
-  wake *= 1 - 0.52 * roll - 0.28 * dip;
-  angle += stretch * 0.11 + roll * 1.46 + 0.30 * wiggle + dip * 0.23 + bat * 0.10;
-  angle += nudge * 0.07 - yawn * 0.065 + chase * 0.095;
-  sy += 0.055 * yawn - 0.066 * stretch - 0.08 * bat - 0.07 * windup - 0.085 * brace - 0.28 * dip;
-  sx += 0.03 * stretch + 0.055 * brace - 0.04 * watch;
-  lean += 0.12 * wiggle + 0.10 * bat - 0.038 * windup + 0.04 * dip;
-  rise += -0.015 * roll - 0.022 * dip + sniff;
-  ears += 0.68 * yawn + 0.38 * roll + 0.53 * windup + 0.24 * chatter;
-  tuck += 0.48 * roll;
-  ears += 0.52 * brace - 0.85 * scratch;
-  lean += nudge * (p.at && p.at.sp === "shelf" ? 0.17 : 0.15) + chase * 0.19;
-  const bound = Math.sin(chase * Math.PI);
-  tuck += 0.42 * bound;
-  rise += 0.044 * bound;
-  sy += 0.042 * proud;
-  head -= 2.8 * proud;
-  // A glance, a turn of the head, then the shoulders. Scripted
-  // targets have an explicit clock so a sparse repaint cannot delay them.
-  const interest = petInterest(scratching, use, t, shelf, 0);
-  const turnHead = petInterest(scratching, use, t, shelf, .06);
-  const attend = S.calm ? amt : energy * release;
-  const eyes = p.face * interest * attend;
-  const skull = p.face * turnHead * attend;
-  look += eyes;
-  head += 1.6 * turnHead * attend - 5 * scratch + 1.3 * Math.abs(rake) - 2.1 * yawn + (groom ? 0 : 1.6 * lick);
-  const high = scratching ? turnHead * attend : 0;
-  head -= 2 * high;
-  tilt += 0.085 * skull + p.face * (0.04 * rake - 0.19 * high - 0.13 * dip);
-  const focus = p.feather || visitor;
-  const gazeUp = use === "admire" ? amt : watch * (shelf && t < 0.54 ? 0 : 1 - interest) * (visitor ? 1 - visitor.alpha : 1);
-  if (gazeUp && !p.feather) { look += p.face * gazeUp; head -= 3 * gazeUp; tilt -= p.face * gazeUp * 0.14; }
-  if (focus) {
-    const track = p.feather ? petEase(focus.weight) : visitor.alpha * (1 - interest);
-    const dx = Math.tanh((focus.x - p.x) / (0.32 * s));
-    const dy = Math.tanh((focus.y - p.fy + 0.5 * s) / (0.38 * s));
-    if (p.feather) {
-      lean += 0.085 * p.face * p.paw * dx;
-      sy += 0.055 * p.paw;
-      head -= 1.6 * p.paw;
+  // Package B / contract 2. One local sample, shared by support, wrists,
+  // face, props and tail. Only the fallback runs on the travel-only branch.
+  const out = p.motion || (p.motion = petSamples(p));
+  let headLook = null;
+  angle += stretch * .11 - yawn * .065;
+  sy += .055 * yawn - .066 * stretch;
+  sx += .03 * stretch;
+  ears += .68 * yawn;
+  head -= 2.1 * yawn;
+  if (typeof petActivity === "function") {
+    out.activity = true;
+    petActivity(p, t, amt, out);
+    sx += out.sx; sy += out.sy; angle += out.angle;
+    lean += out.lean; rise += out.rise; tuck += out.tuck; haunch += out.haunch;
+    head += out.head; headLook = out.headLook;
+    look += out.look; tilt += out.tilt; aimY += out.gazeY;
+    ears += out.ears; blink = Math.max(blink, out.blink);
+  } else {
+    out.activity = false;
+    // The first post-landing update can be a partial tick. Sample the
+    // legacy nap from the exact arrival until B takes over sleep timing.
+    if (p.pose === "nap" && p.at && !S.calm) wake = 1 - petEase(t / .80);
+    const action = energy * amt;
+    const roll = use === "roll" ? action * petBeat(t, 0.12, 0.82, 1.66, 2.32) : 0;
+    const dip = use === "eat" && t < 4.8 ? action * petBeat(t % 1.6, 0.12, 0.70, 0.88, 1.40) : 0;
+    const batTime = t % 1.8, bout = t % PET_BOUT;
+    const windup = use === "bat" ? action * catPulse(batTime - 0.12, 0.36) : 0;
+    const bat = use === "bat" ? action * petBeat(batTime, 0.26, PET_BAT, 0.76, 1.19) : 0;
+    const toy = use === "bat" && !S.calm ? petToy(p, batTime, action) : null;
+    const scratching = use === "scratch" && t < 2 * PET_BOUT;
+    const scratch = scratching ? energy * release * petStand(bout) : 0;
+    const postAngle = scratching ? action * petPostAngle(bout) : 0;
+    const watch = use === "watch" ? amt : 0;
+    const visitor = watch && !S.calm && !p.at.ground ? windowVisitor(t, watch) : null;
+    const shelf = (use === "perch" || use === "watch") && p.at.id && !p.at.ground && !S.calm ?
+      petShelf(p.at.sp, p.at.id, t, action, p.shelfPose || (p.shelfPose = { point: {} })) : null;
+    const nudge = shelf ? action * petBeat(t, 0.12, PET_NUDGE, 0.54, 0.87) : 0;
+    const chatter = visitor && !visitor.rain && !visitor.stars ?
+      visitor.alpha * (catPulse(t - 1.3, 1.1) + catPulse(t - 3, 1.12)) * (0.5 + 0.5 * Math.cos(t * 32)) : 0;
+    // Keep the same ordered wash landmarks for the cheek and lip contacts.
+    const wash = beanOffsets(p.life);
+    const groom = S.calm ? 0 : wash.wash * petEase(p.life.weight || 0), wipe = wash.wipe;
+    const lick = use === "eat" ? amt * energy * catPulse(t - 4.68, .50) : groom ? wash.lick : 0;
+    if (p.life.action?.name === "wash" && !S.calm) blink = Math.max(blink, wash.blink);
+    const chase = use === "bat" && ["y_mouse", "y_yarn", "gy_ball"].includes(p.at.id) ?
+      energy * amt * petBeat(t % 1.8, 0.78, 1.18, 1.27, 1.78) : 0;
+    const proud = energy * petBeat(p.clock - p.proud, 0, 0.24, 0.87, 1.36);
+    const wiggle = energy * Math.sin((t - 1.1) * 4.5) * roll;
+    const brace = scratching ? energy * release * catPulse(bout, 0.20) : 0;
+    const rake = scratch * petRake(bout);
+    const sniff = energy * Math.sin(t * 26) * dip * 0.006;
+    wake *= 1 - 0.52 * roll - 0.28 * dip;
+    angle += roll * 1.46 + 0.30 * wiggle + dip * 0.23 + bat * 0.10;
+    angle += nudge * 0.07 + chase * 0.095;
+    sy -= 0.08 * bat + 0.07 * windup + 0.085 * brace + 0.28 * dip;
+    sx += 0.055 * brace - 0.04 * watch;
+    lean += 0.12 * wiggle + 0.10 * bat - 0.038 * windup + 0.04 * dip;
+    rise += -0.015 * roll - 0.022 * dip + sniff;
+    ears += 0.38 * roll + 0.53 * windup + 0.24 * chatter;
+    tuck += 0.48 * roll;
+    ears += 0.52 * brace - 0.85 * scratch;
+    lean += nudge * (p.at && p.at.sp === "shelf" ? 0.17 : 0.15) + chase * 0.19;
+    const bound = Math.sin(chase * Math.PI);
+    tuck += 0.42 * bound;
+    rise += 0.044 * bound;
+    sy += 0.042 * proud;
+    head -= 2.8 * proud;
+    // A glance, a turn of the head, then the shoulders. Scripted
+    // targets have an explicit clock so a sparse repaint cannot delay them.
+    const interest = petInterest(scratching, use, t, shelf, 0);
+    const turnHead = petInterest(scratching, use, t, shelf, .06);
+    const attend = S.calm ? amt : energy * release;
+    const eyes = p.face * interest * attend;
+    const skull = p.face * turnHead * attend;
+    look += eyes;
+    head += 1.6 * turnHead * attend - 5 * scratch + 1.3 * Math.abs(rake) + (groom ? 0 : 1.6 * lick);
+    const high = scratching ? turnHead * attend : 0;
+    head -= 2 * high;
+    tilt += 0.085 * skull + p.face * (0.04 * rake - 0.19 * high - 0.13 * dip);
+    const focus = p.feather || visitor;
+    const gazeUp = use === "admire" ? amt : watch * (shelf && t < 0.54 ? 0 : 1 - interest) * (visitor ? 1 - visitor.alpha : 1);
+    if (gazeUp && !p.feather) { look += p.face * gazeUp; head -= 3 * gazeUp; tilt -= p.face * gazeUp * 0.14; }
+    if (focus) {
+      const track = p.feather ? petEase(focus.weight) : visitor.alpha * (1 - interest);
+      const dx = Math.tanh((focus.x - p.x) / (0.32 * s));
+      const dy = Math.tanh((focus.y - p.fy + 0.5 * s) / (0.38 * s));
+      if (p.feather) {
+        lean += 0.085 * p.face * p.paw * dx;
+        sy += 0.055 * p.paw;
+        head -= 1.6 * p.paw;
+      }
+      look = lerp(look, dx * 1.28, track);
+      tilt = lerp(tilt, dx * dy * 0.23, track);
+      head += track * (dy * 4.1 + chatter * 1.8);
     }
-    look = lerp(look, dx * 1.28, track);
-    tilt = lerp(tilt, dx * dy * 0.23, track);
-    head += track * (dy * 4.1 + chatter * 1.8);
+    if (!p.feather && (interest || turnHead || dip)) headLook = look - eyes + skull;
+    aimY += Math.abs(eyes) * .6 - 2.4 * high;
+    out.smile = Math.max(roll, proud, lick);
+    out.groom = groom; out.wipe = wipe; out.bat = bat; out.focus = focus;
+    out.scratch = scratch; out.rake = rake; out.bout = bout; out.postAngle = postAngle; out.toy = toy;
+    out.shelf = shelf; out.dip = dip; out.watch = watch; out.roll = roll; out.visitor = visitor;
+    out.nudge = nudge; out.chatter = chatter; out.lick = lick; out.chase = chase; out.bound = bound;
+    out.tapPaw = p.feather && !S.calm ? p.paw : 0;
   }
+  const { scratch, bat, nudge, toy, shelf, dip } = out;
   const breath = Math.sin(p.clock * 1.65) * (1 - gait) * (1 - scratch) * (S.calm ? 0.009 : 0.015 * energy);
   sy += breath - 0.11 * loaf; sx += 0.055 * loaf;
-  // Keep a little weight on the seat after waking. Release the same
-  // transform on the back, rim and paws before the first step away.
-  const supported = use === "nap" && PET_BEDS[p.at.id];
-  const load = supported ? catEase(time - p.since, .30) * (m ? catEase(-m.t, .32) : 1) : 0;
-  const sink = supported && S.calm ? (p.pose === "nap" ? .08 : .052) :
-    load * (.052 + amt * (.028 + energy * (.045 * catPulse(t - .08, .49) - breath * .55)));
+  // Contact begins at the front print, before the visit clock starts.
+  // Keep weight through the departure crouch and unload at toe-off.
+  const landAge = m?.jump ? m.t - m.launch - m.air : p.clock - (p.landedAt ?? -9);
+  const support = m?.support || p.at;
+  const bed = support && PET_BEDS[support.id];
+  const entering = m?.jump && support === m.to;
+  const age = entering ? landAge : time - p.since + (support?.sp === "cush" ? 0 : .22);
+  const unload = !m || entering ? 1 : m.jump ? catEase(m.launch - m.t, .12) : catEase(-m.t, .32);
+  const caught = support?.sp === "ghammock";
+  const sag = caught ? unload * (S.calm ? 5 : 6.8 * catEase(age, .12) -
+    2.3 * catEase(age - .12, .17) + .6 * catEase(age - .29, .26) - 15 * breath * catEase(age - .55, .4)) : 0;
+  const sink = !bed ? 0 : caught ? sag / bed[0] : S.calm ? (p.pose === "nap" ? .08 : .052) :
+    unload * catEase(age, .13) * (.052 + amt * (.028 + energy * (.045 * catPulse(t - .08, .49) - breath * .55)));
+  const drop = sink ? sink * bed[0] : 0;
   let x = p.x + p.face * s * lean;
   if (bat || nudge) {
     // Carry the shoulder into range before unfolding the short foreleg.
@@ -1883,9 +2053,8 @@ function petMotion(p) {
     const unit = s * sx * catFit(CAT_SHAPES[S.hero], S.hat, wake);
     x = lerp(x, point.x - p.face * unit * 0.25, bat || nudge);
   }
-  const y = p.fy - s * (0.37 * sy + rise) + (sink ? sink * PET_BEDS[p.at.id][0] : 0);
-  const tapPaw = p.feather && !S.calm ? p.paw : 0;
-  const smile = S.calm ? 0 : Math.max(petEase(p.smile), roll, proud, lick);
+  const y = p.fy - s * (0.37 * sy + rise) + drop;
+  const smile = S.calm ? 0 : Math.max(petEase(p.smile), out.smile);
   const content = energy * petEase(p.smile) * wake * (1 - Math.max(gait, stretch, lift, amt));
   const knead = content * Math.sin(p.clock * Math.PI * 2.2);
   const sway = energy * (1 - 0.8 * scratch) * (0.62 + 0.24 * Math.sin(p.clock * 0.76));
@@ -1893,30 +2062,22 @@ function petMotion(p) {
   const shift = rumble - 1.65 * transfer + 0.8 * stride * step + 1.5 * knead - shimmy * 4 + rest * Math.sin(p.clock * 1.1);
   head += knead * knead * 1.35 - stretch * 2.6;
   tilt += p.face * stretch * 0.12;
-  let headLook = null;
-  if (!p.feather && (travelLook || travelHead)) headLook = travelHead * (0.42 + side * 0.5);
-  else if (!p.feather && (interest || turnHead || dip)) headLook = look - eyes + skull;
-  // Keep sampling the landing squash even after petStep retires
-  // the trip. The tip finishes 120 ms after the shoulders settle.
-  const landAge = m?.jump ? m.t - m.launch - m.air : p.clock - (p.landedAt ?? -9);
-  // Per-owner scratch, consumed synchronously by both prop passes.
-  const out = p.motion || (p.motion = petSamples(p));
+  if (!p.feather && (travelLook || travelHead)) headLook = travelHead * (m.jump ? .85 : .98);
   out.s = s; out.x = x; out.y = y; out.sx = sx; out.sy = sy; out.angle = angle * p.face; out.wake = wake;
   out.tailSide = tailSide; out.pivot = pivot; out.pivotFrom = pivotFrom; out.twist = twist; out.head = head;
-  out.headLook = headLook; out.tilt = tilt; out.look = look; out.flick = flick; out.smile = smile;
-  out.gazeY = Math.abs(eyes) * 0.6 - 2.4 * high; out.knead = knead; out.ears = ears; out.shift = shift;
-  out.haunch = haunch; out.tuck = tuck; out.sway = sway; out.wrap = wrap; out.pushOff = pushOff;
+  out.headLook = headLook; out.tilt = tilt; out.look = look; out.flick = flick + (out.activity ? out.flick : 0); out.smile = smile;
+  out.gazeY = aimY; out.knead = knead + (out.activity ? out.knead : 0); out.ears = ears;
+  out.shift = shift + (out.activity ? out.shift : 0);
+  out.haunch = haunch; out.tuck = tuck; out.sway = sway; out.wrap = Math.max(wrap, out.activity ? out.wrap : 0); out.pushOff = pushOff;
   out.landing = landing; out.rearLanding = rearLanding; out.swish = !energy ? -1 : m && m.pounce ? m.t : swish;
   out.gait = gait; out.phase = phase; out.stride = stride; out.bob = bob; out.side = side;
   out.travelHead = travelHead; out.loaf = loaf; out.breath = breath; out.purring = purring;
-  out.blink = Math.max(blink, smile, yawn, clamp01(1.65 * (stretch + dip))); out.t = t; out.amt = amt;
-  out.groom = groom; out.wipe = wipe; out.stretch = stretch; out.yawn = yawn; out.bat = bat;
-  out.scratch = scratch; out.rake = rake; out.bout = bout; out.postAngle = postAngle; out.toy = toy;
-  out.shelf = shelf; out.dip = dip; out.watch = watch; out.roll = roll; out.visitor = visitor;
-  out.perch = perch; out.nudge = nudge; out.chatter = chatter; out.lick = lick; out.chase = chase;
-  out.sink = sink; out.shimmy = shimmy; out.reach = reach; out.tapPaw = tapPaw; out.st = st; out.tap = tap;
-  out.energy = energy; out.focus = focus; out.use = use; out.landAge = landAge; out.lift = lift;
-  out.bound = bound;
+  out.blink = Math.max(blink, yawn, out.activity ? 0 : smile, clamp01(1.65 * (stretch + (out.activity ? 0 : dip))));
+  out.t = t; out.amt = amt; out.stretch = stretch; out.yawn = yawn; out.perch = perch;
+  out.sink = sink; out.shimmy = shimmy; out.reach = reach; out.st = st; out.tap = tap;
+  out.energy = energy; out.use = use; out.landAge = landAge; out.lift = lift;
+  out.support = support; out.drop = drop; out.sling = sag;
+  out.inside = bed && (!m || !m.jump || (entering ? landAge >= -m.air * .38 : m.t <= m.launch + m.air * .38));
   return out;
 }
 // Follow the visible body, including the jump, wiggle and tap hop. Small
@@ -2102,7 +2263,7 @@ function petLocal(m, point, out = {}) {
 }
 function petContact(p, m) {
   const trip = p.move;
-  if (trip?.jump && petLedge(trip.to.sp) && m.landAge >= -.06 && m.landAge < .22) {
+  if (trip?.jump && !trip.pounce && m.landAge >= -.06 && m.landAge < .22) {
     // Sample the impact pose analytically so frames straddling touchdown
     // get the same ledge prints. Hold through compression, then lift to sit.
     if (!trip.prints) {
@@ -2111,12 +2272,13 @@ function petContact(p, m) {
       trip.prints = {};
       for (let d = -1; d <= 1; d += 2) {
         const x = catReachX(d, -trip.face, PET_LEDGE_REACH, knit);
-        trip.prints[d] = { planted: true, ledge: true, wx: trip.to.x - x * unit, wy: trip.to.feet - 2 * unit };
+        trip.prints[d] = { planted: true, ledge: true, wx: trip.to.x - x * unit, baseY: trip.to.feet - 2 * unit };
       }
     }
     const gather = petEase((m.landAge - PET_UNLOAD) / (.22 - PET_UNLOAD));
     for (let d = -1; d <= 1; d += 2) {
       const pt = trip.prints[d];
+      pt.wy = pt.baseY + m.drop;
       petLocal(m, pt, pt);
       pt.amount = petEase(1 + m.landAge / .06) * (1 - gather);
       pt.lift = 4 * Math.sin(Math.PI * gather);
@@ -2138,6 +2300,9 @@ function petContact(p, m) {
     }
     return pair;
   }
+  // Package B / contract 2. Travel, post and captured feather own prints.
+  if (m.gait || (trip?.jump && trip.t >= 0)) return null;
+  if (typeof petActivityHand === "function") return petActivityHand(p, m, m.wrists);
   const amount = m.groom || Math.max(m.nudge, m.bat, m.tapPaw);
   if (!amount) return null;
   const hand = m.hand || (m.hand = {});
@@ -2190,20 +2355,22 @@ function petShadow(p, m, hop) {
   const trip = p.move, s = m.s;
   const height = Math.max(hop / 7, m.lift, m.bound, trip?.flight || 0);
   if (trip?.jump && !trip.pounce) {
-    const u = (trip.t - trip.launch) / trip.air, up = trip.to.feet < trip.feet;
+    const u = (trip.t - trip.launch) / trip.air, up = trip.support === trip.to;
     const ledge = up ? trip.to : trip.origin;
     // Keep the floor cue until the paws clear the lip.
     const weight = catEase((up ? u : 1 - u) - .52, .28);
     contactShadow(p.x, up ? trip.feet : trip.to.feet, s * .34, s * .057, height * .78, 1 - weight);
-    contactShadow(ledge.x, SPOT_AT[ledge.sp].y + 3, s * .34, s * .047, height * .78, weight, true);
+    const seat = PET_BEDS[ledge.id];
+    contactShadow(ledge.x, seat ? ledge.feet + m.drop : SPOT_AT[ledge.sp].y + 3,
+      s * .34, s * .047, height * .78, weight, true);
     return;
   }
   const ledge = p.at && !p.at.ground && (p.at.sp === "sill" || p.at.sp === "shelf");
-  const x = m.scratch || m.bat || m.nudge ? m.x : p.x + m.chase * p.face * s * .19;
+  const x = m.scratch || m.bat || m.nudge ? m.x : p.x + (m.activity ? m.shadowX : m.chase * .19) * p.face * s;
   const y = ledge ? SPOT_AT[p.at.sp].y + 3 : trip?.jump ?
     lerp(trip.feet, trip.to.feet, catSine((trip.t - trip.launch) / trip.air)) : p.fy;
-  const drop = m.sink ? m.sink * PET_BEDS[p.at.id][0] : 0;
-  contactShadow(x, y + drop, s * (.34 + .10 * m.roll), s * (ledge ? .047 : .057), height,
+  const drop = m.drop;
+  contactShadow(x, y + drop, s * (.34 + (m.activity ? m.shadowWidth : .10 * m.roll)), s * (ledge ? .047 : .057), height,
     p.at?.pose === "nap" ? 1 - .65 * m.amt : 1, ledge);
 }
 function drawPetBody(p, m) {
@@ -2223,7 +2390,7 @@ function drawPetBody(p, m) {
       const blend = foot.unfold;
       foot.x = lerp(rear ? 13 * trip.face : d * 11, local.x, blend);
       foot.y = rear ? lerp(32, local.y, blend) :
-        lerp(35, local.y, blend) - 3 * Math.sin(Math.PI * blend) ** 2;
+        lerp(35, local.y, blend) - (trip.turn ? 3.8 : 3) * Math.sin(Math.PI * blend) ** 2;
     }
   }
   const pose = beanOptions(p);
@@ -2238,16 +2405,35 @@ function drawPetBody(p, m) {
   pose.shift = m.shift; pose.haunch = m.haunch; pose.stretch = m.stretch; pose.tailWag = m.tailWag;
   pose.sway = m.sway; pose.tailCurl = m.tailCurl; pose.swish = m.swish; pose.wrap = m.wrap;
   pose.tailSide = m.tailSide; pose.pivot = m.pivot; pose.pivotFrom = m.pivotFrom; pose.twist = m.twist;
-  pose.perch = m.perch; pose.energy = p.energy; pose.direction = -p.face; pose.stride = m.gait;
+  pose.perch = m.perch; pose.energy = p.energy; pose.direction = m.gait ? -trip.face : -p.face; pose.stride = m.gait;
+  pose.turnStep = trip?.turn && trip.paws && trip.t < 0 ? petBeat(trip.t + trip.prep, .21, .29, .36, .49) : 0;
   pose.paws = trip && trip.paws; pose.phase = m.phase; pose.side = m.side; pose.bob = m.bob;
-  pose.yaw = -m.travelHead * m.side - p.face * m.scratch;
+  pose.yaw = -m.travelHead * (trip?.jump ? .74 : .41 + .59 * m.side) - p.face * m.scratch;
   pose.pitch = -angle * Math.max(m.stretch, m.reach, m.landing); pose.pushOff = m.pushOff;
+  // Rear toes complete the catch on the moving support. Recover their
+  // local coordinates after all squash, breathing and rotation.
+  pose.hindPrints = null;
+  if (trip?.jump && !trip.pounce && m.rearLanding) {
+    const feet = pose.hindPrints = trip.hind ||= { "-1": {}, 1: {} };
+    const unit = PET_S * trip.to.k * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+    for (let d = -1; d <= 1; d += 2) {
+      const foot = feet[d];
+      foot.wx = trip.to.x - (trip.face * 17 + d * 6) * unit;
+      foot.wy = trip.to.feet + m.drop - 3 * unit;
+      petLocal(m, foot, foot);
+    }
+  }
   pose.landing = m.landing; pose.rearLanding = m.rearLanding; pose.stand = m.scratch; pose.groom = m.groom;
   pose.trailHat = !S.calm && p.at?.pose === "scratch" ?
     petBeat(m.t, 0, .34, 2 * PET_BOUT, 2 * PET_BOUT + PET_BLEND) * petEase(1 - (time - p.stop) / PET_BLEND) : 0;
   pose.postEdge = m.scratch ? m.postEdge : null; pose.tuck = m.tuck; pose.reach = m.reach;
   pose.kneadL = m.knead; pose.kneadR = -m.knead; pose.contact = petContact(p, m);
-  if (p.life.weight && !m.gait && !m.scratch && !m.tapPaw)
+  // Package B / contract 2. Facial acting cannot replace a loaded wrist.
+  if (typeof petActivityFace === "function") {
+    const contact = pose.contact;
+    petActivityFace(p, m, pose);
+    if (contact || m.gait) pose.contact = contact;
+  } else if (p.life.weight && !m.gait && !m.scratch && !m.tapPaw)
     beanPose(p.life, pose, petEase(p.life.weight) * (1 - m.amt));
   // The face can answer during a gather or flight without steering the
   // skull or replacing a planted wrist with a touch gesture.
@@ -2287,14 +2473,15 @@ function drawPostEdge(id, m) {
 function drawPetRim(at, m) {
   const { sp, id } = at, a = SPOT_AT[sp];
   if (sp === "cush" && id !== "c_bean") return;
-  ctx.save(); ctx.translate(a.x, a.y); bedSquash(m); ctx.beginPath();
   if (sp === "ghammock") {
-    ctx.moveTo(-58, -54); ctx.quadraticCurveTo(wob(0.5) * 2, -24, 58, -54);
-    ctx.lineTo(58, 0); ctx.lineTo(-58, 0);
-  } else if (id === "b_box") ctx.rect(-35, -37, 70, 38);
+    drawThing(sp, id, m);
+    return;
+  }
+  ctx.save(); ctx.translate(a.x, a.y); bedSquash(m, id); ctx.beginPath();
+  if (id === "b_box") ctx.rect(-35, -37, 70, 38);
   else {
     const w = id === "b_basket" ? 37 : id === "b_cave" ? 22 : 29;
-    const h = id === "b_cave" ? 1 : PET_BEDS[id][0];
+    const h = id === "b_cave" ? 1 : id === "b_basket" ? 26 : PET_BEDS[id][0] - 3;
     ctx.moveTo(-w, -h - 7); ctx.quadraticCurveTo(0, -h + 5, w, -h - 7);
     ctx.lineTo(w, 5); ctx.lineTo(-w, 5);
   }
@@ -2372,6 +2559,19 @@ function drawRoomPet(p, order, m) {
   const clipCat = Math.min(x, RW - x) < 0.7 * s + 20 / roomAt.k || p.fy + s * 0.1 > RH || m.roll > 0 || m.dip > 0;
   ctx.save();
   if (clipCat) clipRoom();
+  // Mask to the very same quadratic used to paint the sling. The
+  // posts stay fixed while the middle takes the load.
+  const support = m.support;
+  const rim = m.inside && p.room.spots.includes(support.sp) && roomShow(support.sp) === support.id;
+  const cloth = rim && support.sp === "ghammock";
+  if (cloth) {
+    ctx.save();
+    const a = SPOT_AT.ghammock;
+    ctx.translate(a.x, a.y);
+    hammock(null, null, null, m.sling);
+    ctx.clip();
+    ctx.translate(-a.x, -a.y);
+  }
   // Keep just the destination when two stationary Calm heads would
   // intersect. Include ears and headwear in the vertical clearance.
   const old = p.fadeFrom;
@@ -2382,18 +2582,10 @@ function drawRoomPet(p, order, m) {
     drawPetBody(p.fadeFrom, petMotion(p.fadeFrom)); ctx.restore();
     ctx.save(); ctx.globalAlpha *= a; drawPetBody(p, m); ctx.restore();
   } else drawPetBody(p, m);
+  if (cloth) ctx.restore();
   if (!clipCat) clipRoom();
-  // Ease the rim over the paws at contact, including the hammock descent.
-  const trip = p.move, leaving = trip && trip.t < trip.travel / 2;
-  const at = !trip ? p.at : leaving ? trip.origin : trip.to;
-  if (at && PET_USES[at.sp] === "nap" && p.room.spots.includes(at.sp) && roomShow(at.sp) === at.id) {
-    const edge = !trip ? 0 : leaving ? trip.t : trip.travel - trip.t;
-    const weight = petEase(1 - edge / (trip && trip.jump ? 0.55 : 0.28));
-    if (weight) {
-      ctx.save(); ctx.globalAlpha *= weight;
-      drawPetRim(at, m); ctx.restore();
-    }
-  }
+  if (rim) drawPetRim(support, m);
+  if (m.tableFront) drawThing("ktable", m.tableFront, m);
   if (roomFit < 1) {
     ctx.save(); ctx.globalAlpha *= 1 - petEase(roomFit);
     for (const sp of order) if (petFront(sp)) drawPetFront(sp, p, m);
@@ -2408,9 +2600,9 @@ function drawRoomPet(p, order, m) {
       ctx.beginPath(); ctx.arc(x, y, r, d > 0 ? -0.35 : Math.PI - 0.35, d > 0 ? 0.35 : Math.PI + 0.35); ctx.stroke();
     }
   }
-  if (p.wake < 0.5 && !S.calm) {
+  if (m.wake < 0.5 && p.pose === "nap" && !S.calm) {
     const zt = (p.clock * 0.45) % 1;
-    ctx.globalAlpha = Math.sin(zt * Math.PI) * 0.8 * petEase(1 - 2 * p.wake);
+    ctx.globalAlpha = Math.sin(zt * Math.PI) * 0.8 * petEase(1 - 2 * m.wake);
     label("z", x + s * 0.40 + zt * 8, y - s * 0.45 - zt * 22, Math.round(12 + p.k * 7 + zt * 6), INK, 900);
     ctx.globalAlpha = 1;
   }
@@ -2678,10 +2870,12 @@ function drawRoomView(R, side = 0) {
   // Its things: the wall things, then the floor things from back to front. Decorating, an empty spot
   // shows the faint shape of what goes there, in the same place and at the same size.
   const order = roomOrder(R);
+  const table = !show && R.id === "kitchen" && roomShow("ktable");
+  m.tableFront = table && !inFlight(table) && p.fy < SPOT_AT.ktable.y - PET_TABLE_INSET && table;
   const preview = show && roomTry?.spot && roomTry.spot === roomFocus && roomShow(roomFocus) === roomTry.id;
   const fade = preview ? pickerFade(roomTry, m) : 0;
   for (const sp of order) {
-    if (fade && sp === roomFocus) continue;
+    if ((fade && sp === roomFocus) || (sp === "ktable" && m.tableFront)) continue;
     const id = roomShow(sp), at = SPOT_AT[sp];
     if (!show && roomFit === 0 && petFront(sp)) continue;
     if (id === "p_bean" && discovery?.here) continue;

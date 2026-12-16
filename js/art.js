@@ -1037,7 +1037,9 @@ function catHindLegs(C, paint, o, lw, detail) {
   if (!amount) return;
   for (let d = -1; d <= 1; d += 2) {
     const hip = -dir * 14 + d * 7;
-    const x = hip - dir * (7 * push + 8 * land), y = 24 + 11 * (push + land);
+    const print = o.hindPrints?.[d];
+    const x = print ? lerp(hip, print.x, land) : hip - dir * (7 * push + 8 * land);
+    const y = print ? lerp(24, print.y, land) : 24 + 11 * (push + land);
     const size = amount * (d === dir ? 0.72 : 0.84);
     ctx.beginPath(); ctx.moveTo(hip, 14);
     ctx.quadraticCurveTo(hip - dir * (5 + land * 5), y - 3, x, y);
@@ -1091,8 +1093,11 @@ function catWalkLeg(C, paint, o, d, rear, lw, detail) {
       // Curl the chest over the far sock. The opening closes from the
       // middle out, leaving a rounded edge and the knit seam on top.
       // First follow the wrist, then meet the lower chest at y=33.
+      // During a room pivot keep the loaded sock visible under the bib
+      // until the other foot has taken the weight.
       const fold = y - 7 + 14 * catEase(walk + .035, .63);
       hem = lerp(fold, 33, catEase(walk - .22, .22)) + 6 * catEase(walk - .44, CAT_FAR_HIDE - .44);
+      if (o.turnStep) hem = lerp(hem, y - 6, o.turnStep);
       ctx.beginPath(); catChestEdge(x, hem);
       ctx.lineTo(x + 12, 60); ctx.lineTo(x - 12, 60); ctx.closePath(); ctx.clip();
     }

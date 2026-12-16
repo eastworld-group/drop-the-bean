@@ -106,16 +106,31 @@ Object.assign(THINGS, {
 
 function bedSoil() { rr(-60, -14, 120, 16, 7); fs("#8A5A2E", "#5C3A1B", 2.2); }
 function stems(n, each) { for (let i = 0; i < n; i++) { const x = -50 + i * (100 / (n - 1)), h = 22 + (i % 3) * 6; line([[x, -10], [x + wob(0.6, i) * 1.5, -10 - h]], "#2F7D32", 2.4); each(x + wob(0.6, i) * 1.5, -10 - h, i); } }
-function hammock(fabric, dark, stripes) {
+function hammock(fabric, dark, stripes, clipDrop) {
+  // A quadratic's midpoint moves half as far as its control point.
+  const drop = clipDrop ?? hammock.drop ?? 0;
+  const sway = wob(.5) * 2;
+  const edge = () => {
+    ctx.beginPath(); ctx.moveTo(-58, -52);
+    ctx.quadraticCurveTo(sway, -22 + 2 * drop, 58, -52);
+  };
+  if (clipDrop != null) {
+    edge();
+    ctx.lineTo(240, -52); ctx.lineTo(240, -500);
+    ctx.lineTo(-240, -500); ctx.lineTo(-240, -52); ctx.closePath();
+    return;
+  }
   for (const d of [-1, 1]) { line([[d * 66, 0], [d * 58, -58]], "#8A5A2E", 5); line([[d * 66, 0], [d * 58, -58]], "#C08A50", 2.4); }
   line([[-70, 0], [70, 0]], "#8A5A2E", 5);
-  const sway = wob(0.5) * 2;
-  ctx.beginPath(); ctx.moveTo(-58, -52); ctx.quadraticCurveTo(0 + sway, -6, 58, -52); ctx.quadraticCurveTo(0 + sway, -22, -58, -52); ctx.closePath();
+  const cloth = () => {
+    edge(); ctx.quadraticCurveTo(sway, -6 + 2 * drop, -58, -52); ctx.closePath();
+  };
+  cloth();
   if (stripes) {
     ctx.save(); ctx.clip();
     stripes.forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(-60, -56 + i * (50 / stripes.length), 120, 50 / stripes.length + 1); });
     ctx.restore();
-    ctx.beginPath(); ctx.moveTo(-58, -52); ctx.quadraticCurveTo(0 + sway, -6, 58, -52); ctx.quadraticCurveTo(0 + sway, -22, -58, -52); ctx.closePath(); fs(null, dark, 2.4);
+    cloth(); fs(null, dark, 2.4);
   } else fs(fabric, dark, 2.4);
 }
 function pond(lily, koi) {

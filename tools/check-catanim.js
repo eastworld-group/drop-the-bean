@@ -1485,7 +1485,8 @@ function companionChecks() {
         if (calm && id==="kt_round" && x===180) {
           // Compare the same forehead pixel above the table, including
           // restoration on both dismissal and purchase.
-          const i=4*(330*W+187);
+          const h=pet.life.bounds;
+          const i=4*(Math.round(h.hy-14*h.unit)*W+Math.round(h.hx+9*h.unit));
           render(); const full=pixels()[i];
           assert(Math.abs(full-clear[i])>100);
           assert(Math.abs((actual[i]-clear[i])/(full-clear[i])-.35)<.02);
@@ -1865,7 +1866,7 @@ function companionChecks() {
       const touch = id === "N1" && i === .45*hz ? [133.14,398.89] :
         id === "N3" && i === .1*hz ? [153,530] :
         id === "N5" && i === 28 ? [111,354] : id === "N5b" && i === 48 ? [120,331] :
-        id === "N5c" && i === 68 ? [95,256] : id === "N7" && i === 2*hz ? [214.92,426.90] : null;
+        id === "N5c" && i === 68 ? [84,255] : id === "N7" && i === 2*hz ? [214.92,426.90] : null;
       if (!touch && !frames.includes(i)) continue;
       paws = []; heads = square = curved = cleared = 0; invite = false;
       render();
@@ -1876,10 +1877,10 @@ function companionChecks() {
       if (touch) click(...touch);
       if (id === "N7b" && i === .4*hz) tap(b,"nose");
       if (id === "B14") {
-        const top = buttons.findLast(r => r.x<=175 && r.x+r.w>=175 && r.y<=446 && r.y+r.h>=446);
+        const top = buttons.findLast(r => r.x<=190 && r.x+r.w>=190 && r.y<=446 && r.y+r.h>=446);
         q.sun = top === visitBoxes.sun; q.cat = !!top?.bean;
-        if (i === 102) dispatch("pointerdown",175,446);
-        if (i === 112) dispatch("pointerup",175,446);
+        if (i === 102) dispatch("pointerdown",190,446);
+        if (i === 112) dispatch("pointerup",190,446);
       }
       q.zone = b.reaction?.zone; q.pets = pet?.pets || 0; q.last = pet?.last;
       if (id === "N2") {
@@ -1938,7 +1939,197 @@ function companionChecks() {
       assert(!pet.pets && !pet.last && !beanPointer,mode);
     }
   }
-  return {guard,study,animScene,animMeasure,replay,visitCancel,...polishChecks(init,step,tap)};
+  // A phone-sized stage, including the real foreground and support layers.
+  function travelGuard(hash) {
+    init("room",375,812);
+    S.stars[249]=S.stars[699]=3; S.feather=true; roomHint=roomFit=xmasYear=0;
+    function stage(view) {
+      time=0; S.roomView=view;
+      S.room.put=[{bed:"b_basket",shelf:"s_books",sill:"l_fishbowl",post:"o_rope",
+        toy:"y_yarn",bowl:"d_basic",cush:"c_round",rug:"u_round"},
+        {ktable:"kt_round",krug:"kru_fish",kbowl:"kb_twin"},
+        {gpond:"gp_lily",ghammock:"gm_stripe",gtoy:"gy_ball"}][view];
+      pet=newPet(); pet.until=Infinity;
+    }
+    function draw() {
+      ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
+    }
+    // Rasterize the actual transformed face and ears in isolation. Count
+    // rows of opaque ink, independent of the hat, tail and nominal scale.
+    const paint=paintHead, mask=document.createElement("canvas");
+    mask.width=W; mask.height=H;
+    const ink=mask.getContext("2d");
+    let height=0, min=Infinity, spots=0;
+    paintHead=(c,...args)=>{
+      ink.resetTransform(); ink.clearRect(0,0,W,H);
+      ink.setTransform(c.getTransform());
+      paint(ink,...args);
+      const pixels=ink.getImageData(0,0,W,H).data;
+      let a=3,b=pixels.length-1;
+      while (a<b && pixels[a]<128) a+=4;
+      while (b>a && pixels[b]<128) b-=4;
+      height=1+Math.floor(b/(4*W))-Math.floor(a/(4*W));
+    };
+    const home=homeStage();
+    drawHomeCat(home.cx,home.catY,home.cs,0);
+    const portrait=height;
+    assert(portrait>130);
+    for (let i=0;i<3;i++) {
+      stage(i);
+      for (const sp of [...petSpots(),"fir"]) {
+        if (!PET_USES[sp]) continue;
+        const ids=ROOM_ITEMS.filter(q=>q.spot===sp).map(q=>q.id);
+        if (!ids.length || petLedge(sp)) ids.push("");
+        for (const id of ids) {
+          S.room.put[sp]=id;
+          petArrive(pet,petSeat(sp)); pet.rest=0; height=0;
+          draw();
+          assert(height>=.40*portrait,[sp,id,height,portrait].join(" "));
+          min=Math.min(min,height); spots++;
+        }
+      }
+    }
+    paintHead=paint;
+    console.log("Phone head height",min,"px / Home",portrait,"px in",spots,"room placements");
+    let prints=0,maxDrift=0,clearance=Infinity;
+    const paw=catPaw, toes=[];
+    catPaw=(C,col,x,y,...rest)=>{
+      const m=ctx.getTransform(), {ox,oy,k}=roomAt;
+      toes.push([(m.e+x*m.a+y*m.c-ox)/k,(m.f+x*m.b+y*m.d-oy)/k]);
+      paw(C,col,x,y,...rest);
+    };
+    for (const sp of ["bed","ghammock","shelf","sill"]) for (const down of [false,true]) {
+      stage(sp==="ghammock"?2:0);
+      const mark=petFoot(sp), seat=petSeat(sp);
+      petArrive(pet,down?seat:mark);
+      petGo(pet,down?petHome():seat);
+      const trip=pet.move, land=trip.launch+trip.air;
+      assert(trip.jump && trip.launch===.32);
+      if (sp==="bed") assert.equal(trip.air,.5);
+      const seek=t=>{
+        const dt=t-trip.t;
+        time+=dt; pet.clock+=dt; petStep(pet,dt);
+        toes.length=0; draw();
+        return pet.motion;
+      };
+      const aim=seek(.13);
+      assert((!down && petLedge(sp) ? -1 : 1)*aim.gazeY>1.5,sp+" target gaze");
+      if (sp==="bed") {
+        // Cross the basket edge while even the lowest painted mitten
+        // is above the upper wicker outline. Repeat on the way out.
+        for (const u of [.44,.5,.56]) {
+          seek(.32+u*trip.air);
+          for (const [,y] of toes) clearance=Math.min(clearance,300-y-9);
+          assert(pet.fy<296 && clearance>0,"basket rim "+clearance);
+        }
+      }
+      let anchors, high;
+      for (const age of [0,.05,.095,.12,.14]) {
+        const m=seek(land+age);
+        if (!age) { assert(m.landing===1 && m.rearLanding<.5); high=m.haunch; }
+        if (age===.095) assert(m.rearLanding===1 && high-m.haunch>=3,"rear catch");
+        const pair=toes.slice(-2).map(([x,y])=>[x,y-m.drop]);
+        assert.equal(pair.length,2);
+        anchors ||= pair;
+        for (let d=0;d<2;d++) {
+          maxDrift=Math.max(maxDrift,Math.hypot(pair[d][0]-anchors[d][0],pair[d][1]-anchors[d][1]));
+          prints++;
+        }
+        if (!down && sp==="ghammock" && age===.12) assert(Math.abs(m.sling-6.8)<.01);
+      }
+      if (!down && sp==="ghammock") {
+        for (const [age,drop] of [[.29,4.5],[.55,5.1]]) {
+          step(land+age); draw();
+          assert(Math.abs(pet.motion.sling-drop)<.02,"sling rebound "+age);
+        }
+      }
+    }
+    catPaw=paw;
+    // Isolate Bean on transparent canvas. Nothing, including a waking
+    // stretch, can leave ink underneath the lowest point of the cloth.
+    stage(2);
+    petArrive(pet,petSeat("ghammock")); pet.rest=0;
+    step(2); petGo(pet,petHome());
+    for (let i=0;i<=16;i++) {
+      step(2+i/12);
+      const m=petMotion(pet), {ox,oy,k}=roomAt;
+      ctx.clearRect(0,0,W,H); ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
+      drawRoomPet(pet,[],m); ctx.restore();
+      const y=Math.ceil(oy+k*(430-29+m.sling+2));
+      const under=ctx.getImageData(Math.round(ox+46*k),y,94,10).data;
+      for(let j=3;j<under.length;j+=4) assert(!under[j],"toe below cloth "+i);
+    }
+    assert(maxDrift<.05,"loaded prints "+maxDrift);
+    console.log(prints,"landing contacts, max drift",maxDrift,"minimum basket clearance",clearance);
+    stage(0); petGo(pet,petSeat("cush")); assert(!pet.move.jump && !pet.move.next);
+    stage(0); petArrive(pet,petFoot("bed")); petGo(pet,petSeat("bed"));
+    petStep(pet,.6); petGo(pet,petSeat("toy"));
+    assert(pet.move.flight>.8 && pet.move.redirect.sp==="toy");
+    S.calm=true; roomUpdate(.01); assert(!pet.move && pet.fadeFrom && !petMotion(pet).reach);
+    S.calm=false;
+    // Direct invitations must not go via the home mark or stop at a
+    // corner. Check the actual swept prints, including the return path.
+    for (const [view,a,b] of [[1,"krug","kbowl"],[1,"kbowl","krug"],
+      [0,"post","cush"],[0,"cush","post"],[0,"toy","sill"],[2,"gtoy","ghammock"]]) {
+      stage(view); petArrive(pet,petSeat(a)); petGo(pet,petSeat(b));
+      const trip=pet.move;
+      assert.equal((trip.next || trip.to).sp,b);
+      if (view===1) assert(trip.path && trip.distance<180);
+      const anchors=[], ticks=Math.ceil((trip.travel-trip.t)*120);
+      for (let i=0;i<ticks && pet.move===trip;i++) {
+        petStep(pet,1/120);
+        if (trip.t<0 || trip.t>=trip.travel) continue;
+        assert.equal(trip.gait,1);
+        trip.paws.forEach(({wx:x,wy:y,lift},j)=>{
+          if (view===1) assert(x>233 || y<335 || y>405,"direct table "+[x,y]);
+          if (view===0) assert((x>124 || y>329) && (x<184 || y>332),"post or bed "+[x,y]);
+          if (view===2) assert(Math.hypot((x-214)/70,(y-362)/24)>1);
+          if (lift) anchors[j]=null;
+          else if (!anchors[j]) anchors[j]=[x,y];
+          else assert(Math.hypot(x-anchors[j][0],y-anchors[j][1])<.01,"bend drift");
+        });
+      }
+    }
+    const samples=[];
+    for (const hz of [30,60,120]) {
+      const trace=[];
+      for (const sp of ["krug","kbowl","gtoy","bed","ghammock","shelf"]) {
+        stage(["krug","kbowl"].includes(sp)?1:sp[0]==="g"?2:0);
+        const foot=petFoot(sp);
+        if (foot) petArrive(pet,foot);
+        const from=pet.k;
+        petGo(pet,petSeat(sp));
+        const m=pet.move;
+        if (sp==="krug") assert(m.turn && -m.t<=.56 && m.path);
+        const n=Math.floor(hz*(m.travel-m.t+.14));
+        for(let i=1;i<=n;i++){
+          time=i/hz; roomUpdate(1/hz);
+          if (sp==="gtoy") assert(pet.k>=from-1e-8,"shrinking while approaching");
+          if (sp==="krug" && time===.4) assert(m.gait>0 && Math.abs(petMotion(pet).look)>.4);
+          if (m.gait===1) {
+            for(const pt of m.paws) {
+              const x=pt.wx,y=pt.wy;
+              if (sp==="krug") assert(x<110 || y<334,"through the tabletop "+[x,y]);
+              if (sp==="kbowl" && x>120 && x<225) assert(y>404,"through the table legs "+[x,y]);
+              if (sp==="gtoy") assert(Math.hypot((x-214)/70,(y-362)/24)>1,"in pond");
+            }
+          }
+          if (i%(hz/30)) continue;
+          draw();
+          if (sp==="krug" && pet.fy<380) assert.equal(pet.motion.tableFront,"kt_round");
+          if (sp==="kbowl") assert(!pet.motion.tableFront);
+          trace.push(hash(ctx.getImageData(0,0,W,H).data));
+        }
+      }
+      if (hz===30) samples.push(...trace);
+      else {
+        assert.equal(samples.length,trace.length);
+        trace.forEach((v,i)=>assert.equal(v,samples[i],"room travel "+hz+" Hz frame "+i));
+      }
+    }
+    console.log(samples.length,"identical room travel RGBA frames at 30/60/120 Hz");
+  }
+  return {travelGuard,guard,study,animScene,animMeasure,replay,visitCancel,...polishChecks(init,step,tap)};
 }
 
 // Frame numbers at 60 Hz except the quarter-speed strips (240 Hz).
@@ -2457,7 +2648,7 @@ function qa2Sheet(ref) {
     ["N4","Stretch • seed 49",[95,109,120,135],210,484,166],
     ["N5","Post • (111,354)",[28,33,41,54],136,367,114],
     ["N5b","Post • (120,331)",[48,54,60,72],136,361,124],
-    ["N5c","Shelf • (95,256)",[68,73,82,97],108,236,95],
+    ["N5c","Shelf • (84,255)",[68,73,82,97],108,236,95],
     ["N6","Landing • ¼ speed",[256,261,266,271,276,281,286,291],104,243,67,240],
     ["N7","Nose • braking",[120,126,131,140],218,424,105],
     ["N7b","Nose • sill flight",[24,30,35,41],216,286,180],
@@ -2525,6 +2716,7 @@ else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility 
 if (!review && createCanvas !== poseCanvas) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
+  companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
   qa2Guard();
   animGuard();
   polishGuard(null,false);
