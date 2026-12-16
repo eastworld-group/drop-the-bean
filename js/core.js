@@ -392,12 +392,12 @@ function cleanShop(shop = {}) {
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function freshSave() {
   return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0 }, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
-    neck: "", necks: [], sound: true, music: true, track: 0, meow: 0, timer: false, shapes: false, calm: false,
+    neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, shapes: false, calm: false,
     daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened.
-    xmasGift: 0, favorites: [], shop: cleanShop(),
+    xmasGift: 0, favorites: [], shop: cleanShop(), legacyChapterStickers: 0,
     notes: [], chests: [], mem: {}, gift: { last: "", day: 0, weeks: 0, waiting: 0 }, stats: { cats: 0, time: 0, best: 0, gifts: 0 },
     // saving: when she last saved a backup (ms), how many levels she had then, the day she was last reminded
     saved: { at: 0, levels: 0, reminded: "" },
@@ -410,6 +410,14 @@ function freshSave() {
 // Save loading runs before SONGS and TRACK_FILES are initialized.
 const TRACK_IDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 const fixTrack = id => Number.isInteger(id) && TRACK_IDS.includes(id) ? id : 0;
+// Before v35, a starred finale counted as a chapter for stickers. Snapshot
+// the two nested badges on load, before any new wins. Zero is final too.
+function chapterBadges(value, stars) {
+  if (value !== undefined) return value === 1 || value === 10 ? value : 0;
+  let finales = 0;
+  for (let i = CHAPTER_SIZE - 1; i < LEVELS.length; i += CHAPTER_SIZE) if (stars[i]) finales++;
+  return finales >= 10 ? 10 : finales ? 1 : 0;
+}
 // Older meows fall back to Mrow.
 const fixMeow = v => (Number.isInteger(v) && v >= 0 && v < MEOW_COUNT ? v : 0);
 // A list of chapter numbers: whole numbers, each once, in order.
@@ -593,6 +601,8 @@ function unpackSave(got, raw) {
     for (const key of ["pu", "daily", "gift", "stats", "saved"]) got[key] = { ...base[key], ...got[key] };
     Object.assign(base, got);
     base.timer = got.timer !== false;  // before a choice was saved, the clock was on
+    base.quietMusic = got.quietMusic === true;
+    base.legacyChapterStickers = chapterBadges(got.legacyChapterStickers, got.stars);
   }
   base.peekGift = base.peekGift === true;
   base.favorites = cleanFavorites(base.favorites);
@@ -702,21 +712,25 @@ function saveLock(work) {
     }).catch(saveFailed);
   } catch (e) { return saveFailed(); }
 }
-const preferences = ["music", "track", "sound", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved"];
+const preferences = ["music", "quietMusic", "track", "sound", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved"];
 const outfit = ["hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
   const data = { ...game, stats: { ...game.stats } };
   delete data.stats.time;
+  delete data.legacyChapterStickers; // badges can be combined without choosing a branch
   for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
   return JSON.stringify(data);
 }
 // Pick ONE complete progress tree. Ownership, inventory, streaks, rewards
-// and Continue boards travel together. Only settings use a field-wise merge.
+// and Continue boards travel together. Each setting merges independently.
 function withPreferences(progress, base, local, remote) {
   const out = { ...progress };
   const choose = (a, b, c) => sameValue(a, b) ? c : b;
   for (const key of preferences) out[key] = choose(base[key], local[key], remote[key]);
+  out.track = fixTrack(out.track);
+  out.quietMusic = out.quietMusic === true;
+  out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
   out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time) };
   const hero = choose(base.hero, local.hero, remote.hero);
   if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
@@ -869,6 +883,7 @@ function writeSave(head, body) {
   const { result, incoming } = mergeGame(base, local, parseSave(head.body));
   const merged = saveBody(result);
   const next = merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
+  S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
   for (const key of [...preferences, ...outfit]) {
     if (sameValue(S[key], local[key])) S[key] = result[key];
@@ -919,7 +934,7 @@ function makeCode() {
   for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
   const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek], pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
     h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
-    x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0] };
+    x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0, S.quietMusic ? 1 : 0] };
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
   const own = new Uint8Array(Math.ceil(ROOM_ITEMS.length / 8));
   for (const id of S.room.own) { const it = roomItem(id); if (it) own[it.n >> 3] |= 1 << (it.n & 7); }
@@ -930,6 +945,7 @@ function makeCode() {
   data.rg = spotNums(GARDEN_SPOTS);
   data.nr = packBits(S.notes);                                       // love notes read, one bit per chapter
   data.cs = packBits(S.chests);                                      // chapter chests opened
+  data.lc = S.legacyChapterStickers;                                 // include zero to prevent another migration
   if (S.mem && Object.keys(S.mem).length) data.mem = cleanMem(S.mem);
   data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
   if (S.gift.waiting) data.gf.push(S.gift.waiting);
@@ -1006,6 +1022,7 @@ function readCode(text) {
   out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
   out.meow = fixMeow(count(x[3], 99));                // a meow that was taken out comes back as Mrow
   out.timer = !!x[4]; out.shapes = !!x[5]; out.calm = !!x[6];
+  out.quietMusic = x[7] === 1;
   // Older codes have no room ("rm", "rp"): the room starts empty. Codes from before the Kitchen
   // and the Garden have no "rk" or "rg": those rooms start empty. Unknown numbers are dropped.
   try {
@@ -1020,6 +1037,7 @@ function readCode(text) {
   // Older codes have none of these: no notes read, no chests opened, a fresh gift week, zero counts.
   out.notes = unpackBits(d.nr, MAX_CHAPTERS);
   out.chests = unpackBits(d.cs, MAX_CHAPTERS);
+  out.legacyChapterStickers = chapterBadges(d.lc, out.stars);
   out.mem = cleanMem(d.mem);
   const gf = Array.isArray(d.gf) ? d.gf : [];
   out.gift = { last: /^\d{4}-\d\d-\d\d$/.test(String(gf[0] || "")) ? String(gf[0]) : "", day: count(gf[1], 7), weeks: count(gf[2], 99999) };

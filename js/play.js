@@ -59,12 +59,11 @@ function go(where) {
 // A rotation is a temporary pause layered over the current card or attempt.
 let beforeTurn = null;
 const turnPrompt = () => beforeTurn && !["pause", "restart", "note"].includes(overlay?.kind);
-const confirmingPurchase = () => overlay?.kind === "buy" || overlay?.kind === "route";
-const noticesPaused = () => turnPrompt() || confirmingPurchase() || ["pause", "restart", "replace"].includes(overlay?.kind);
+const confirmingAction = () => overlay?.kind === "buy" || overlay?.kind === "route" || overlay?.kind === "loadsave";
+const noticesPaused = () => turnPrompt() || confirmingAction() || ["pause", "restart", "replace"].includes(overlay?.kind);
 function layout() {
-  if (LEVELS.length) migrateChapterStickers();
-  // The previous position of Buy or Use is no longer a safe target.
-  if (confirmingPurchase()) { overlay.at = time; overlay.t = 0; }
+  // The old position of a purchase or save choice is no longer a safe target.
+  if (confirmingAction()) { overlay.at = time; overlay.t = 0; }
   const s = safeArea();
   topY = s.t + 8;
   // Hit boxes and pointer offsets belong to the old canvas.
@@ -1016,7 +1015,7 @@ function hintTick() {
   const expected = attemptTimer ? starsNow(timeLeft - (count - 1) * (PAW_STEP + 0.05)) : starsFor(slides + path.length, L.best);
   const warn = expected < starsNow();
   const plan = { kind: "route", t: 0, delay: 0, id: th.id, stamp: th.stamp, path, count, wait, warn, cost };
-  if (th.id === "treat" || warn || cost) overlay = plan;
+  if (th.id === "treat" || warn || cost) { buttons = []; overlay = plan; }
   else confirmRoute(plan);
 }
 
