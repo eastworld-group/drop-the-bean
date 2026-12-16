@@ -22,6 +22,7 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 let lastInput = 0;
 const ours = e => !!press && e.pointerId === press.id;
 function wakeSound() {
+  if (!levelsReady) return;
   if (S.sound || S.music) audio();
   recordedMusic(true);
 }
@@ -214,6 +215,8 @@ const SLIDE_RATE = -60 * Math.log(1 - 26 / 60), NUDGE_RATE = -60 * Math.log(1 - 
 let calendarMinute = -1, menuElapsed = 0;
 const stageTime = () => time - menuElapsed;
 function update(dt) {
+  if (!levelsReady) return;
+  if (savePending && screen === "home" && !overlay && !press) adoptNewSave();
   // An installed game may stay open across midnight or resume weeks later.
   const minute = Math.floor(Date.now() / 60000);
   if (minute !== calendarMinute) {
@@ -311,6 +314,7 @@ function placeBox(el, box) {
   if (el.dataset.at !== style) { el.dataset.at = style; el.style.cssText = style; }
 }
 function render() {
+  if (!levelsReady) return drawLoadError();
   nextCatMotion = Infinity;
   buttons.length = 0;
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
@@ -404,22 +408,72 @@ function frame(now) {
 // Game sounds should behave like sound effects on an iPhone: quiet when the silent switch
 // is on, and never stopping music she is playing in another app.
 try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* older phones: nothing to set */ }
-nameInput.value = S.names[S.hero] || "";
-nameInput.placeholder = CATS[S.hero].name;
+function showSavedGame() {
+  nameInput.value = S.names[S.hero] || "";
+  nameInput.placeholder = CATS[S.hero].name;
+  screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
+  layout();
+}
 resize();
-screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
-layout();
+if (levelsReady) showSavedGame();
+else {
+  opening = null;
+  screen = "loadError";
+  drawLoadError();
+  window.addEventListener("resize", drawLoadError);
+}
 const refund = refundMessage();
 if (refund) toast(refund);
-requestAnimationFrame(frame);
+if (levelsReady) requestAnimationFrame(frame);
 function saveOnHide() {
+  if (!levelsReady) return;
   if (screen === "game") {
     timerOn = false;
     drag = null; press = null; thinking = null;
   }
-  saveProgress();
+  ++saveEpoch;
+  hiding = true;
+  try { saveProgress(); } finally { hiding = false; }
 }
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); });
+// Always reread the primary. Events can arrive late, out of order, or not at
+// all after iOS has suspended the page. Never attach an old board to new coins.
+function adoptNewSave() {
+  if (!levelsReady || document.hidden) return;
+  savePending = false;
+  try {
+    const { raw, stored, other } = currentSave();
+    if (!other) return;
+    if (!stored) keepBroken(raw);
+    if (screen === "game") saveOnHide();  // snapshot the local board before leaving it
+    keepLocal();
+    S = unpackSave(other, raw);
+    savePending = saveBlocked = false;
+  } catch (e) { savePending = false; saveFailed(); return; }
+  for (const key of ["spot", "dailySpot"]) {
+    if (S[key] && (S[key].version ?? 0) !== spotVersion(S[key].level)) delete S[key];
+  }
+  // Discard controls and callbacks from the old game without go(), which
+  // would save the outgoing screen. A restore must be confirmed anew.
+  const incoming = overlay?.kind === "loadsave" && overlay.got;
+  buttons = [];
+  opening = drag = press = rowDrag = shopDrag = chapDrag = assist = aim = thinking = stuckJob = null;
+  purchase = discovery = tapPulse = exitFrame = toastMsg = tryOn = homeFavorite = null;
+  overlay = incoming ? { kind: "loadsave", t: 0, delay: 0, at: time, got: incoming } : null;
+  paused = timerOn = catFromShop = chapVisited = false;
+  page = -1; albumPage = 0; shopTry = {};
+  finishStickers();
+  showSavedGame();
+  screenAt = time;
+  lastDraw = -Infinity;
+  if (!incoming) toast(refundMessage() || "Opened your newer save.");
+}
+window.addEventListener("storage", e => {
+  if (!levelsReady || e.key !== SAVE_KEY) return;
+  savePending = true;
+  if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave")) adoptNewSave();
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else adoptNewSave(); });
+window.addEventListener("pageshow", adoptNewSave);
 window.addEventListener("pagehide", saveOnHide);
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
 
@@ -438,7 +492,7 @@ function maybeRemindSave() {
     toast(t("save_remind")); toastMsg.homeOnly = true;
   }
 }
-setTimeout(maybeRemindSave, refund ? 3000 : 1500);
+if (levelsReady) setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 
 // On a real https address, keep a copy on the phone so it opens with no internet.
 if ("serviceWorker" in navigator && location.protocol === "https:") {

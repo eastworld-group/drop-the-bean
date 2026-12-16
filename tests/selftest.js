@@ -13,6 +13,100 @@
    frame is driven from here with the game's update(dt) and render().
 =================================================================== */
 (() => {
+  // node tests/selftest.js runs the real worker in isolation, without
+  // registering it or opening the phone's Cache Storage.
+  if (typeof window === "undefined") {
+    workerCheck().then(() => console.log("Service worker checks passed"));
+    return;
+  }
+  async function workerCheck() {
+    const assert = require("node:assert/strict");
+    const source = require("node:fs").readFileSync(require.resolve("../sw.js"), "utf8");
+    const root = "https://example.test/game/", events = {}, stores = new Map();
+    class SiteRequest extends Request {
+      constructor(path, init) { super(new URL(path, root), init); }
+    }
+    const url = key => new URL(key.url || key, root).href.split("?")[0];
+    const caches = {
+      async open(name) {
+        if (!stores.has(name)) stores.set(name, new Map());
+        const files = stores.get(name);
+        return {
+          match: async key => files.get(url(key))?.clone(),
+          put: async (key, value) => files.set(url(key), value),
+          keys: async () => [...files.keys()].map(key => new SiteRequest(key)),
+        };
+      },
+      keys: async () => [...stores.keys()],
+      delete: async name => stores.delete(name),
+    };
+    function answer(body, mime, redirected = false, type = "basic") {
+      const res = new Response(body, { headers: { "Content-Type": mime } });
+      // Node's synthetic responses are "default". Model a same-origin fetch
+      // and preserve its response metadata when the cache returns a copy.
+      Object.defineProperties(res, { type: { value: type }, redirected: { value: redirected },
+        clone: { value: () => answer(body, mime, redirected, type) } });
+      return res;
+    }
+    let network, calls = 0, expire;
+    const worker = { addEventListener: (kind, fn) => { events[kind] = fn; } };
+    const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", source + "\nreturn CACHE;")(
+      worker, caches, async req => { calls++; return network(url(req)); }, SiteRequest,
+      (fn, ms, result) => { assert.equal(ms, 3000); expire = () => fn(result); }, () => {});
+    function run(kind) {
+      let promise;
+      events[kind]({ waitUntil: work => { promise = work; } });
+      return promise;
+    }
+    function get(path, headers) {
+      let response;
+      events.fetch({ request: new SiteRequest(path, { headers }), respondWith: work => { response = work; }, waitUntil() {} });
+      return response;
+    }
+    const open = caches.open;
+    caches.open = async () => { throw Error("cache unavailable"); };
+    network = () => answer("online", "text/javascript");
+    assert.equal(await (await get("js/main.js")).text(), "online");
+    caches.open = open;
+    const old = await open("drop-the-bean-v1");
+    await old.put("js/main.js", answer("old", "text/javascript"));
+    await open("another-game");
+    const download = path => answer("release", path.endsWith(".js") ? "application/javascript; charset=UTF-8" :
+      path.endsWith("/") || path.endsWith("index.html") ? "text/html" : "application/octet-stream");
+    network = path => path.endsWith("levels-data.js") ? answer("login", "text/html", true) : download(path);
+    await assert.rejects(run("install"));
+    assert.equal(await (await old.match("js/main.js")).text(), "old");
+    network = path => { if (path.endsWith(".wav")) throw Error("optional"); return download(path); };
+    await run("install");
+    assert(stores.has("drop-the-bean-v1"));
+    await run("activate");
+    assert(!stores.has("drop-the-bean-v1"));
+    assert(stores.has("another-game") && stores.has("drop-the-bean-music") && stores.has(cacheName));
+    calls = 0;
+    network = () => answer("next", "text/javascript");
+    for (const path of ["./", "index.html", "js/main.js?v=2", "levels-data.js"]) {
+      assert.equal(await (await get(path)).text(), "release");
+    }
+    assert.equal(calls, 0, "mixed a network script into the cached release");
+    for (const bad of [answer("login", "text/html"), answer("login", "image/png", true), answer("opaque", "image/png", false, "opaque")]) {
+      network = () => bad;
+      assert.equal(await (await get("icon-180.png")).text(), "release");
+      assert.equal(await (await get("js/main.js")).text(), "release");
+    }
+    network = () => { throw Error("offline"); };
+    assert.equal(await (await get("icon-180.png")).text(), "release");
+    network = () => new Promise(() => {});
+    const slow = get("icon-180.png");
+    await new Promise(resolve => setImmediate(resolve));
+    expire();
+    assert.equal(await (await slow).text(), "release");
+    network = () => answer("abcd", "audio/mp4");
+    const range = await get("sounds/track.m4a", { Range: "bytes=1-2" });
+    assert.equal(range.status, 206);
+    assert.equal(await range.text(), "bc");
+    assert(stores.get("drop-the-bean-music").has(url("sounds/track.m4a")));
+    assert(!stores.get(cacheName).has(url("sounds/track.m4a")));
+  }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
   const $ = id => document.getElementById(id);
@@ -134,14 +228,13 @@
     game = null;
   }
   // Load the real game into a fresh frame of this size. Resolves with helpers to drive it.
-  async function openGame(w, h, phase) {
+  async function openGame(w, h, phase, store = memoryStorage()) {
     closeGame();
     const fr = document.createElement("iframe");
     fr.title = "Game being tested"; fr.tabIndex = -1; fr.setAttribute("aria-hidden", "true");
     fr.style.width = w + "px"; fr.style.height = h + "px";
     $("stage").appendChild(fr);
     showStage(w, h);
-    const store = memoryStorage();
     const ready = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("the game did not finish loading in 30 seconds")), 30000);
       window.__selftestReady = win => { clearTimeout(timer); resolve(win); };
@@ -163,6 +256,9 @@
           };
         }
       } catch (e) { return false; }
+      // The frame uses a synchronous memory store. There are no other
+      // writers unless a test explicitly simulates one.
+      Object.defineProperty(win.navigator, "locks", { configurable: true, value: undefined });
       win.__errors = [];
       win.addEventListener("error", e => { win.__errors.push(describe(e.error || e.message)); });
       win.addEventListener("unhandledrejection", e => { win.__errors.push("unhandled promise: " + describe(e.reason)); });
@@ -176,7 +272,7 @@
       try { Object.defineProperty(win.navigator, "share", { configurable: true, value: undefined }); } catch (e) { /* fine */ }
       return true;
     };
-    window.__selftestTags = gameTags;
+    window.__selftestTags = phase === "missing" ? gameTags.replace(/<script src="[^"]*levels-data\.js[^"]*"[^>]*><\/script>/, "") : gameTags;
     const doc = fr.contentDocument;
     doc.open(); doc.write(frameHTML); doc.close();
     const win = await ready;
@@ -1123,6 +1219,66 @@
       buttons[0].onTap();
       if (stuck || overlay || boardStamp() !== safe || S.coins !== 60) return "did not recover the last safe square";
     },
+    legacyRevision() {
+      this.reset('{"setup":true,"stars":{"7":2},"coins":91}');
+      if (S.coins !== 91 || S.stars[7] !== 2 || !save()) return "could not upgrade a legacy save";
+      const first = parseSave(localStorage.getItem(SAVE_KEY));
+      if (!(first.revision > 0) || !first.writer) return "missing revision or writer";
+      const backup = readCode(makeCode());
+      S.coins += 10; save();
+      const before = localStorage.getItem(SAVE_KEY);
+      useSave(backup);
+      if (S.coins !== 91 || S.revision <= parseSave(before).revision ||
+          localStorage.getItem(SAVE_KEY + ".good") !== before) return "confirmed restore lost the previous game or rewound its revision";
+    },
+    staleSave(steps) {
+      this.reset(this.emptySave());
+      S.setup = true; S.xmasGift = xmasYear; save();
+      const idle = loadSave();
+      const why = this.replay(0, steps, false);
+      if (why) return why;
+      const win = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
+      if (S.coins !== 85 || S.stars[0] !== 3) return "missing first win";
+      S = idle; screen = "home"; overlay = null;
+      window.dispatchEvent(new Event("pagehide"));
+      S.player = "Other tab";
+      if (save() || localStorage.getItem(SAVE_KEY) !== win || localStorage.getItem(SAVE_KEY + ".good") !== good)
+        return "idle tab rewound progress or rotated the recovery copy";
+      const local = parseSave(localStorage.getItem(conflictKey));
+      if (local.player !== "Other tab" || local.coins !== 60) return "lost local changes";
+      window.dispatchEvent(new Event("pageshow"));
+      if (S.coins !== 85 || S.stars[0] !== 3 || S.player || !save()) return "did not adopt the exact winning game";
+    },
+    storageAdoption() {
+      this.reset(this.emptySave());
+      S.setup = true; S.xmasGift = xmasYear;
+      startLevel(0); doStep(beds[0], 1, 0);
+      const incoming = JSON.stringify({ ...S, coins: 85, stars: { 0: 3 }, revision: S.revision + 1, writer: "other" });
+      localStorage.setItem(SAVE_KEY, incoming);
+      window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
+      if (!savePending || S.coins !== 60 || screen !== "game") return "missed storage event or replaced a live board";
+      goHome(); update(0.01);
+      if (S.coins !== 85 || S.stars[0] !== 3 || S.spot || savePending ||
+          parseSave(localStorage.getItem(conflictKey)).spot?.board.slides !== 1) return "lost the local board or merged the saves";
+      const tied = JSON.stringify({ ...S, writer: "different", coins: 35 });
+      localStorage.setItem(SAVE_KEY, tied);
+      window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
+      if (S.coins !== 35 || S.writer !== "different") return "ignored a tied writer or trusted a delayed event";
+      if (parseSave(localStorage.getItem(conflictKey)).spot?.board.slides !== 1) return "an idle update replaced the conflict copy";
+      // The primary changes after the card was drawn but before the tap.
+      this.loadsave();
+      const latest = JSON.stringify({ ...S, stars: { 0: 3, 1: 2 }, writer: "other", revision: S.revision + 1 });
+      localStorage.setItem(SAVE_KEY, latest);
+      buttons[0].onTap();
+      if (localStorage.getItem(SAVE_KEY) !== latest || !overlay?.got || starSum(S) !== 5 || starSum(overlay.got) !== 3)
+        return "restore didn't ask again after the current game changed";
+    },
+    missingLevels() {
+      render();
+      if (levelsReady || screen !== "loadError" || opening || buttons.length !== 1) return "missing Retry screen";
+      window.dispatchEvent(new Event("pagehide"));
+      if (save() || save(freshSave())) return "accepted a save without levels";
+    },
     recoveryCheck() {
       this.reset(this.emptySave());
       S.coins = 88; save(); S.coins = 100; save();
@@ -1132,6 +1288,9 @@
       localStorage.setItem(SAVE_KEY, "{bad");
       S = loadSave();
       if (S.coins !== 88 || localStorage.getItem(SAVE_KEY + ".broken") !== "{bad") return "missing last good save or raw text";
+      if (!save() || parseSave(localStorage.getItem(SAVE_KEY)).coins !== 88 ||
+          parseSave(localStorage.getItem(SAVE_KEY + ".good")).coins !== 88) return "recovery lost the working copy";
+      localStorage.setItem(SAVE_KEY, "{bad");
       localStorage.removeItem(SAVE_KEY + ".good");
       S = loadSave();
       if (save() || localStorage.getItem(SAVE_KEY) !== "{bad") return "fresh save replaced unreadable progress";
@@ -1283,7 +1442,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 11 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
+    planned = N + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 15 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -1329,6 +1488,9 @@
     record("codes", "Level 69, star budget, failed and stale routes", attempt(g, () => g.lib.hintSafety()));
     record("codes", "Peek gift, five seconds, backup and Continue", attempt(g, () => g.lib.blanketCheck()));
     record("codes", "Level 501, clock and last safe square", attempt(g, () => g.lib.trapCheck()));
+    record("codes", "Legacy saves upgrade and explicit restore advances the revision", attempt(g, () => g.lib.legacyRevision()));
+    record("codes", "An idle instance cannot undo a win", attempt(g, () => g.lib.staleSave(solutions[0])));
+    record("codes", "Storage events defer adoption until Home and retain the local puzzle", attempt(g, () => g.lib.storageAdoption()));
     record("codes", "Recover a damaged save without losing the raw text", attempt(g, () => g.lib.recoveryCheck()));
     record("codes", "New replay stars and drag direction", attempt(g, () => g.lib.replayCheck(solutions[2])));
     record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
@@ -1336,6 +1498,17 @@
     record("screens", "Shop previews, purchases, collections and backups", attempt(g, () => g.lib.shopFlows()));
     record("screens", "Navigation memory and ready chests", attempt(g, () => g.lib.shopNavigation()));
     record("screens", "Toast queue and persistent save errors", attempt(g, () => g.lib.toastQueue()));
+
+    // Boot a fresh copy with a real Continue board but no levels script.
+    g.lib.reset(g.lib.emptySave());
+    g.ev("startLevel(10); saveOnHide()");
+    const key = g.ev("SAVE_KEY"), raw = g.store.getItem(key), partial = memoryStorage();
+    partial.setItem(key, raw);
+    let writes = 0;
+    partial.setItem = () => { writes++; };
+    g = await openGame(375, 812, "missing", partial);
+    record("safety", "Missing levels offer Retry without writing or dropping Continue", attempt(g, () =>
+      g.lib.missingLevels() || (writes || !JSON.parse(raw).spot || partial.getItem(key) !== raw ? "changed the save" : null)));
 
     /* ----- every screen and card ----- */
     for (const saveName of ["empty save", "full save"]) {

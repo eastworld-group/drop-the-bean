@@ -1,5 +1,5 @@
 // Keeps a copy of the game on the phone so it opens with no internet.
-// Online: fetch the newest files. Offline, or when the network is too slow: use the saved copy.
+// Install stages a complete release. Only activation switches the shell.
 const CACHE = "drop-the-bean-v34";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
@@ -14,7 +14,15 @@ const FILES = ["./", "index.html", "levels-data.js", "js/core.js", "js/art.js", 
 const isMusic = url => /\.(m4a|mp3)$/.test(new URL(url).pathname);
 // Only a real, whole answer from this site is worth keeping: not an error page,
 // not a piece of a file, not a page some Wi-Fi sign-in sent us to instead.
-const good = res => !!res && res.status === 200 && res.type === "basic" && !res.redirected;
+function good(res, url) {
+  if (!res || res.status !== 200 || res.type !== "basic" || res.redirected) return false;
+  const type = (res.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  const path = new URL(url).pathname;
+  if (/\.js$/i.test(path)) return /^(?:text|application)\/(?:x-)?(?:java|ecma)script$/.test(type);
+  const html = type === "text/html" || type === "application/xhtml+xml";
+  return /\/(?:index\.html)?$/.test(path) ? html : !html;
+}
+const shell = url => /\/(?:index\.html|levels-data\.js|js\/[^/]+\.js)?$/.test(new URL(url).pathname);
 const WAIT = 3000;                 // how long the network gets before the saved copy is used
 
 // A phone asks for music in pieces ("ranges"). Keep the whole file and hand out the piece asked for.
@@ -26,7 +34,7 @@ async function music(req) {
   } catch (e) { /* the song can still play online */ }
   if (!full) {
     try { full = await fetch(req.url); } catch (e) { return new Response("", { status: 503 }); }
-    if (!good(full)) return full;
+    if (!good(full, req.url)) return full;
     if (cache) {
       try { await cache.put(req.url, full.clone()); } catch (e) { /* no room to keep this song */ }
     }
@@ -46,43 +54,73 @@ async function music(req) {
     "Content-Range": `bytes ${start}-${end}/${len}`, "Content-Length": String(end - start + 1) } });
 }
 
-// Everything else: ask the network, and keep the answer if it is a good one. If the network
-// fails, answers with an error, or says nothing for three seconds, hand back the saved copy.
 async function fresh(event) {
-  const req = event.request;
-  const cache = await caches.open(CACHE);
-  const saved = async () => (await cache.match(req, { ignoreSearch: true })) || (req.mode === "navigate" ? cache.match("index.html") : undefined);
-  const hold = work => { try { event.waitUntil(work); } catch (e) { /* too late to ask for more time: the work still runs */ } };
+  const req = event.request, fixed = shell(req.url);
+  let cache;
+  try { cache = await caches.open(CACHE); }
+  catch (e) { return fetch(req); }
+  async function saved() {
+    try {
+      const copy = await cache.match(req, { ignoreSearch: true });
+      if (good(copy, req.url)) return copy;
+      if (req.mode === "navigate") {
+        const home = await cache.match("index.html");
+        if (good(home, new URL("index.html", req.url))) return home;
+      }
+    } catch (e) { /* cache unavailable: try the network */ }
+  }
+  // Never refresh an individual script in the active release.
+  if (fixed) {
+    const copy = await saved();
+    if (copy) return copy;
+    return fetch(req);
+  }
+
+  // Assets still race the saved copy. A late, valid answer can refresh it.
   const net = fetch(req).then(res => {
-    if (good(res)) hold(cache.put(req, res.clone()).catch(() => { /* storage full: still playable */ }));
+    if (good(res, req.url)) {
+      const put = cache.put(req, res.clone()).catch(() => { /* no room */ });
+      try { event.waitUntil(put); } catch (e) { /* response already sent */ }
+    }
     return res;
   });
   let timer;
-  const slow = new Promise(resolve => { timer = setTimeout(resolve, WAIT, "slow"); });
+  const slow = new Promise(resolve => { timer = setTimeout(resolve, WAIT, null); });
   try {
     const first = await Promise.race([net, slow]);
-    if (first !== "slow") {
-      if (!first.ok) { const copy = await saved(); if (copy) return copy; }
-      return first;
-    }
+    if (first && good(first, req.url)) return first;
     const copy = await saved();
-    if (copy) { hold(net.catch(() => { /* a late answer still refreshes the saved copy */ })); return copy; }
-    return await net;                                 // nothing saved yet: keep waiting for the network
+    if (copy) {
+      if (!first) event.waitUntil(net.catch(() => {}));
+      return copy;
+    }
+    return first || await net;
   } catch (e) {
     return (await saved()) || Response.error();
   } finally { clearTimeout(timer); }
 }
 
-self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(async cache => {
-    // Get the whole game fresh before switching over. A missing sound can wait.
-    const core = FILES.filter(path => !path.startsWith("sounds/"));
-    await cache.addAll(core.map(path => new Request(path, { cache: "reload" })));
-    const sounds = FILES.filter(path => path.startsWith("sounds/"));
-    await Promise.all(sounds.map(path => cache.add(path).catch(() => { /* try again when played */ })));
-    return self.skipWaiting();
+// The release number changes at publish. Fetch past the HTTP cache and
+// reject captive portals before putting any part of the new shell on disk.
+// Let the browser wait for old clients to close before switching workers.
+async function install() {
+  const cache = await caches.open(CACHE);
+  const assets = await Promise.all(FILES.map(async path => {
+    try {
+      const req = new Request(path, { cache: "reload" });
+      const res = await fetch(req);
+      if (!good(res, req.url)) throw new Error("Invalid download: " + path);
+      return { req, res };
+    } catch (e) {
+      if (!path.startsWith("sounds/")) throw e;
+    }
   }));
-});
+  await Promise.all(assets.filter(Boolean).map(async ({ req, res }) => {
+    try { await cache.put(req, res); }
+    catch (e) { if (!new URL(req.url).pathname.includes("/sounds/")) throw e; }
+  }));
+}
+self.addEventListener("install", e => { e.waitUntil(install()); });
 // A new version clears out the old game files. Music found in an old store is moved into
 // the music store first, so nothing she already downloaded has to be fetched again.
 async function tidy() {
@@ -94,12 +132,11 @@ async function tidy() {
       for (const req of await old.keys()) {
         if (!isMusic(req.url) || await music.match(req.url)) continue;
         const res = await old.match(req);
-        if (good(res)) await music.put(req.url, res);
+        if (good(res, req.url)) await music.put(req.url, res);
       }
     } catch (e) { /* could not move it: it will be fetched again when played */ }
     await caches.delete(key);
   }
-  await self.clients.claim();
 }
 self.addEventListener("activate", e => { e.waitUntil(tidy()); });
 self.addEventListener("fetch", e => {
