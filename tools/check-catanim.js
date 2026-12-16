@@ -52,6 +52,10 @@ function poseCanvas() {
   return { getContext: () => ctx };
 }
 
+// Each fixture has isolated storage and one writer. Keep its ID off the
+// seeded Math.random stream that drives Bean's actions and nap time.
+const fixtureCrypto = { randomUUID: () => "00000000-0000-4000-8000-000000000001" };
+
 function game(ref, canvas = createCanvas(400, 400)) {
   const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" }) : fs.readFileSync(file, "utf8");
   const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
@@ -66,7 +70,7 @@ function game(ref, canvas = createCanvas(400, 400)) {
   let seed = 12345;
   math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   return Function("document", "window", "localStorage", "assert", "Math", source + clock + "return (" + harness + ")()")(
-    document, {}, { getItem: () => null }, assert, math);
+    document, { crypto: fixtureCrypto }, { getItem: () => null }, assert, math);
 }
 
 function harness() {
@@ -1238,7 +1242,7 @@ function companionGame(ref) {
   const element = () => ({style:{},dataset:{},addEventListener(){}});
   const doc = { body:{appendChild(){}}, addEventListener:cv.addEventListener, getElementById:id => id==="game" ? cv : element(),
     createElement:tag => tag==="canvas" ? createCanvas(1,1) : element() };
-  const win = {addEventListener(){}};
+  const win = {crypto:fixtureCrypto, addEventListener(){}};
   const data = new Map();
   const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   Function("window", read("levels-data.js"))(win);
