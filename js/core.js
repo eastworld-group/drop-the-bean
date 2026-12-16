@@ -1487,51 +1487,102 @@ const TRACK_VOL = {
   8: trackGain(-25.4), 9: trackGain(-19.2), 10: trackGain(-24.3),
 };
 const trackVol = id => TRACK_VOL[id] ?? 0.67;
-const players = {};
+const players = {}, recordingGains = {};
+const musicLevel = () => S.quietMusic ? 0.35 : 1;
+let appliedLevel = 1;
+function applyMusicLevel() {
+  appliedLevel = musicLevel();
+  if (songBus) songBus.gain.value = (SONGS[songId].mix || 1) * appliedLevel;
+  for (const id in players) {
+    const volume = trackVol(id) * appliedLevel;
+    if (recordingGains[id]) recordingGains[id].gain.value = volume;
+    else players[id].volume = volume;
+  }
+}
+function toggleMusicLevel() {
+  S.quietMusic = !S.quietMusic;
+  applyMusicLevel();
+  save();
+}
+
+// Match the worker's whole recording, not a partial media response or a
+// previous play. Never fetch a song just to populate the picker.
+const downloadedMusic = new Set();
+async function checkDownload(id) {
+  try {
+    const response = await window.caches.match(TRACK_FILES[id], { cacheName: "drop-the-bean-music" });
+    if (response?.status === 200) downloadedMusic.add(id);
+    else downloadedMusic.delete(id);
+  } catch { downloadedMusic.delete(id); }
+}
 const brokenAt = {};                // recorded tracks that would not load (no internet yet), and when that happened
-let playingTrack = -1, resumeTrack = -1;
+let playingTrack = -1, resumeTrack = -1, playAttempt = 0;
+const retryOnTouch = new Set();
 const trackBroken = id => brokenAt[id] !== undefined;
+const usingFallback = id => trackBroken(id) || retryOnTouch.has(id);
 // A failed recording falls back to Lullaby until the player recovers.
 function synthTrack() {
-  if (!S.music || document.hidden || (TRACK_FILES[S.track] && !trackBroken(S.track))) return -1;
+  if (!S.music || document.hidden || (TRACK_FILES[S.track] && !usingFallback(S.track))) return -1;
   return SONGS[S.track] ? S.track : 0;
 }
 // Start, switch or stop the recorded track so it matches the setting.
 // A phone only lets sound start from a touch, so starting waits for one.
 function recordedMusic(fromTouch) {
+  if (appliedLevel !== musicLevel()) applyMusicLevel();
   const want = S.music && TRACK_FILES[S.track] && !document.hidden ? S.track : -1;
   if (songBus && songId !== synthTrack()) stopSong(document.hidden && S.music);
   if (document.hidden && playingTrack !== -1) resumeTrack = playingTrack;
-  if (playingTrack !== -1 && playingTrack !== want) { players[playingTrack].pause(); playingTrack = -1; }
-  if (want === -1) return;
+  if (playingTrack !== -1 && playingTrack !== want) {
+    playAttempt++;
+    players[playingTrack].pause();
+    playingTrack = -1;
+  }
+  if (want === -1 || (!fromTouch && resumeTrack !== want)) return;
   let el = players[want];
+  const current = () => players[want] === el && playingTrack === want && S.music && S.track === want && !document.hidden;
+  const failedFile = () => {
+    if (players[want] !== el) return;
+    if (current()) brokenAt[want] = Date.now();
+    if (playingTrack === want) playingTrack = -1;
+    delete players[want];
+    delete recordingGains[want];
+  };
   if (!el) {
-    if (!fromTouch) return;
     if (trackBroken(want) && Date.now() - brokenAt[want] < 20000) return;     // it just failed: wait a little before trying again
     el = players[want] = new Audio(TRACK_FILES[want]);
     el.loop = true; el.preload = "auto";
     // iPhones can ignore media element volume. Route each player through one gain node.
     try {
       const gain = actx.createGain();
-      gain.gain.value = trackVol(want);
+      gain.gain.value = trackVol(want) * musicLevel();
       gain.connect(musicOut());
       actx.createMediaElementSource(el).connect(gain);
-    } catch (e) { el.volume = trackVol(want); }           // direct playback without Web Audio
-    // The file could not be fetched (first play with no internet): throw this player away so a
-    // later touch can try again. Until one works, musicTick plays a built-in tune instead.
-    el.addEventListener("error", () => {
-      brokenAt[want] = Date.now();
-      if (players[want] === el) delete players[want];
-      if (playingTrack === want) playingTrack = -1;
+      recordingGains[want] = gain;
+    } catch (e) { el.volume = trackVol(want) * musicLevel(); }
+    el.addEventListener("error", failedFile);
+    el.addEventListener("playing", () => {
+      if (!current()) return;
+      delete brokenAt[want];
+      retryOnTouch.delete(want);
+      if (songBus) stopSong(false);
+      checkDownload(want);
     });
-    el.addEventListener("playing", () => { delete brokenAt[want]; });
   }
-  if (el.paused && (fromTouch || resumeTrack === want)) {
-    const pr = el.play();
-    if (pr && pr.catch) pr.catch(() => {});
+  if (el.paused) {
+    playingTrack = want;
+    const attempt = ++playAttempt;
+    const rejected = () => {
+      if (attempt !== playAttempt || !current()) return;
+      if (el.error) return failedFile();
+      if (!el.paused) return;
+      // A gesture restriction is not a missing file. Keep the player
+      // and let the very next touch retry, with Lullaby in the meantime.
+      retryOnTouch.add(want);
+      playingTrack = -1;
+    };
+    try { el.play()?.catch(rejected); } catch { rejected(); }
   }
   resumeTrack = -1;
-  if (!el.paused || fromTouch) playingTrack = want;
 }
 
 function musicTick() {
@@ -1543,7 +1594,7 @@ function musicTick() {
     if (songId !== id) songStep = 0;
     songId = id;
     songBus = actx.createGain();
-    songBus.gain.value = song.mix || 1;
+    songBus.gain.value = (song.mix || 1) * musicLevel();
     songBus.connect(musicOut());
     songAt = now + .04;
   }
@@ -1566,4 +1617,8 @@ function chooseTrack(id) {
   save(); if (S.music) audio();
   recordedMusic(true);
 }
-const musicLabel = () => t("s_music", S.music ? t("m_" + S.track) : t("off"));
+function musicLabel() {
+  if (!S.music) return t("s_music", t("off"));
+  if (usingFallback(S.track)) return t("s_music", t("m_0")) + " (fallback)";
+  return t("s_music", t("m_" + S.track));
+}

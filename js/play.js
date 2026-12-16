@@ -10,7 +10,7 @@ let catsLeft = 0, timeLeft = 0, timerOn = false, overlay = null, drag = null, to
 let slides = 0, isDaily = false, guideRuns = [], guideIdx = 0, hinting = false, paused = false, introT = 9;
 let cell = 60, gx = 0, gy = 0, topY = 0;
 let toastMsg = null, press = null;
-let guideAt = 0, guideSolo = 0;
+let guideAt = 0, guideSolo = 0, requestedGuide = false;
 let aim = null;                     // "treat" or "hint" while she is choosing what to use the powerup on
 let snoozeAt = -9, snoozeWake = 0;          // visual return to sleep, never saved
 let snoozed = false, usedPowerup = false;   // this level: was a Snooze used, was any powerup used
@@ -37,6 +37,7 @@ let popups = [];                    // the small "x3" bubbles, floating over the
 let balls = [], lastPushT = -9;
 
 function go(where) {
+  if (screen === "levels" && page >= 0) S.lastChapter = page;
   if (where === "home" && screen !== "home" && typeof maybeRemindSave === "function") setTimeout(maybeRemindSave, 600);
   if (where === "home") saveProgress();
   else save();                                        // keeps the time played and anything else that changed
@@ -57,7 +58,13 @@ function go(where) {
 
 // A rotation is a temporary pause layered over the current card or attempt.
 let beforeTurn = null;
+const turnPrompt = () => beforeTurn && !["pause", "restart", "note"].includes(overlay?.kind);
+const confirmingPurchase = () => overlay?.kind === "buy" || overlay?.kind === "route";
+const noticesPaused = () => turnPrompt() || confirmingPurchase() || ["pause", "restart", "replace"].includes(overlay?.kind);
 function layout() {
+  if (LEVELS.length) migrateChapterStickers();
+  // The previous position of Buy or Use is no longer a safe target.
+  if (confirmingPurchase()) { overlay.at = time; overlay.t = 0; }
   const s = safeArea();
   topY = s.t + 8;
   // Hit boxes and pointer offsets belong to the old canvas.
@@ -96,7 +103,7 @@ function dismissToast() { toastMsg = toastMsg?.next || null; }
 function updateToast(dt) {
   if (saveNotice) { toast(saveNotice); saveNotice = ""; }
   if (toastMsg?.homeOnly && (screen !== "home" || overlay)) dismissToast();
-  if (toastMsg) {
+  if (toastMsg && !noticesPaused()) {
     toastMsg.t += dt;
     if (!toastMsg.sticky && toastMsg.t >= 2) dismissToast();
   }
@@ -187,7 +194,9 @@ function startLevel(i, asDaily, resume = false, replace = false) {
 }
 
 /* ---------- the finger demo (teaching levels and hints) ---------- */
-function setGuide(runs) {
+const freeGuideActive = () => requestedGuide && guideIdx < guideRuns.length;
+function setGuide(runs, requested = false) {
+  requestedGuide = requested;
   guideIdx = 0; guideRuns = []; guideSolo = 0; guideAt = time;
   const at = {}; beds.forEach(b => { at[b.id] = [b.r, b.c]; });
   for (const g of runs) {
@@ -214,7 +223,7 @@ function advanceGuide(bed) {
   const follows = g.bed === bed.id && g.end[0] === bed.r && g.end[1] === bed.c;
   // A few squares ahead of the finger means she has the idea. Fade
   // the lesson, but keep a requested Hint until its last step.
-  if (!hinting && drag) guideSolo = time - guideAt < 0.7 ? guideSolo + 1 : 0;
+  if (!hinting && !requestedGuide && drag) guideSolo = time - guideAt < 0.7 ? guideSolo + 1 : 0;
   guideAt = time;
   if (follows && ++guideIdx < guideRuns.length && guideSolo < 4) return;
   hinting = false; setGuide([]);
@@ -228,7 +237,7 @@ function showGuideAgain() {
   if (!L.guide || finished || assist || stuck) return;
   resumePlay();
   aim = null; hinting = false; thinking = null;
-  setGuide(slides ? [] : L.guide);
+  setGuide(slides ? [] : L.guide, true);
   if (slides) startHint(null, "guide");  // from her current position, without spending a Hint
 }
 
@@ -282,7 +291,7 @@ function saveProgress() {
       timer: attemptTimer, timeLeft, snoozed, usedPowerup,
       board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
       safe: lastSafe, pending: pendingSteps.slice(-SPOT_UNDO),
-      guideIdx, hint: guideRuns.length ? guideRuns : null, teaching: !hinting && guideRuns.length > 0,
+      guideIdx, requestedGuide: freeGuideActive(), hint: guideRuns.length ? guideRuns : null, teaching: !hinting && guideRuns.length > 0,
     };
   }
   save();
@@ -300,7 +309,7 @@ function resumeBoard(p) {
   restoreBoard(p.board);
   undoStack = p.undo;
   timeLeft = p.timeLeft; snoozed = p.snoozed; usedPowerup = p.usedPowerup;
-  if (p.hint) { guideRuns = p.hint; hinting = !p.teaching; }
+  if (p.hint) { guideRuns = p.hint; hinting = !p.teaching; requestedGuide = p.requestedGuide === true; }
   else setGuide([]);
   guideIdx = p.guideIdx;
   touched = slides > 0; introT = 9; meterStars = starsNow();
@@ -999,7 +1008,7 @@ function hintTick() {
   if (r.none) return foundStuck();
   if (!r.path || !r.path.length) { toast(t("route_failed")); sfx.no(); return; }
   const path = r.path, first = upToCat(path);
-  if (th.id === "guide") { setGuide(runsOf(path)); return; }
+  if (th.id === "guide") { setGuide(runsOf(path), true); return; }
   const other = first.findIndex(m => m[0] !== first[0][0]);
   const count = th.id === "treat" && other > 0 ? other : first.length;
   const wait = first[0][0] !== th.bed || other > 0;
@@ -1014,7 +1023,7 @@ function hintTick() {
 // Recheck the entire route from the live position, without branching.
 // Nothing is spent on a stale preview, a broken path or a cancelled search.
 function confirmRoute(plan) {
-  if (finished || assist || stuck) return;
+  if (finished || assist || stuck || (plan.id === "hint" && freeGuideActive())) return;
   if (overlay !== plan && (overlay || plan.id === "treat" || plan.warn || plan.cost)) return;
   overlay = null; buttons = [];
   const { path, count, id, stamp, cost } = plan;
@@ -1117,6 +1126,10 @@ function searchTick() {
    { name, price, pic: ["hat" | "neck" | "pu", id] }. onYes runs after the coins are taken. */
 function askBuy(item, onYes) {
   if (S.coins < item.price) { toast(t("need_coins", item.price - S.coins)); sfx.no(); return; }
+  const lockedCat = msg => msg && HEROES.some(k => msg.text === t("cat_locked", CATS[k].name, CAT_STARS[k]));
+  if (lockedCat(toastMsg?.next)) delete toastMsg.next;
+  if (lockedCat(toastMsg)) dismissToast();
+  buttons = [];
   overlay = { kind: "buy", t: 1, delay: 0, at: time, item, onYes, prev: overlay };    // "prev": the card to go back to (Time's up)
 }
 function buyNo() { if (overlay && overlay.kind === "buy") overlay = overlay.prev || null; }
@@ -1152,12 +1165,15 @@ function aimRoute(id) {
   if (S.coins < cost) { toast(t("need_coins", cost - S.coins)); return; }
   aim = id;
 }
-function useHint() { if (learning()) showGuideAgain(); else aimRoute("hint"); }
+function useHint() {
+  if (freeGuideActive() || thinking?.id === "guide") return;
+  if (learning()) showGuideAgain(); else aimRoute("hint");
+}
 function useTreat() { aimRoute("treat"); }
 function hintBed(bed) {
   const id = aim || "hint";
   aim = null;
-  if (overlay || finished || assist || !beds.includes(bed)) return;
+  if (overlay || finished || assist || thinking || !beds.includes(bed) || (id === "hint" && freeGuideActive())) return;
   startHint(bed, id);
 }
 const hasBlanket = () => floorCats.some(row => row.some(cat => cat && cat.hidden));

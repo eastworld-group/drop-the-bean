@@ -172,6 +172,14 @@ function roundButton(x, y, size, icon, onTap, o) {
 // One button system: "primary" is orange and filled (the main thing to do), the rest are cream
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
 const smallPrimary = "#B34A05";
+function downloadMark(x, y, color) {
+  ctx.save();
+  ctx.lineCap = ctx.lineJoin = "round";
+  line([[x, y - 7], [x, y + 2]], color, 2);
+  line([[x - 4, y - 1], [x, y + 3], [x + 4, y - 1]], color, 2);
+  line([[x - 5, y + 6], [x + 5, y + 6]], color, 2);
+  ctx.restore();
+}
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || EMPTY_OPTIONS;
   ctx.save();
@@ -184,8 +192,10 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
     if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill(); }
     else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
   }
-  label(text, x + w / 2, y + h / 2 + 1 + down, size,
-    primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20);
+  const inset = o.download ? 18 : 0;
+  if (o.download) downloadMark(x + w - 16, y + h / 2 + down, primary ? "#FFFFFF" : INK);
+  label(text, x + (w - inset) / 2, y + h / 2 + 1 + down, size,
+    primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20 - inset);
   ctx.restore();
   if (!o.dim) {
     const box = o.box || {};

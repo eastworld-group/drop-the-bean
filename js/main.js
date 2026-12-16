@@ -36,6 +36,11 @@ cv.addEventListener("pointerdown", e => {
   exitFrame = null;
   drag = null;
   press = { at: time, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
+  // A press that began under a notice or before a confirmation was
+  // actionable must not turn into a purchase when the finger lifts.
+  const top = buttons[buttons.length - 1];
+  if (top?.notice && pressedIn(top.x, top.y, top.w, top.h)) { press.notice = top.notice; return; }
+  if (!turnPrompt() && confirmingPurchase() && !buttons.length) { press = null; return; }
   if (rewardActive(overlay)) { press.skip = true; return; }
   tapPulse = press;
   if (overlay) {
@@ -93,6 +98,11 @@ function release() {
   if (chapDrag) { if (S.calm || !press || !press.moved || time - chapDrag.t > 0.12) chapVel = 0; chapDrag = null; }
   // A card that opened under her finger needs a tap of its own.
   if (press && !press.moved && press.overlay === overlay) {
+    if (press.notice) {
+      if (press.notice === toastMsg) dismissToast();
+      press = null;
+      return;
+    }
     if (press.skip || rewardActive(overlay)) { press = null; skipReward(overlay); return; }
     const wasAim = aim;
     let hit = null;
@@ -162,6 +172,7 @@ function cardDuration(o) {
   }
 }
 function rewardActive(o) {
+  if (turnPrompt()) return false;
   if (purchase || discovery || (!o && stickerPlaying())) return true;
   if (!o || o.skipped) return false;
   const reward = ["win", "chest", "gift", "calendar"].includes(o.kind) || (o.kind === "note" && o.fresh);

@@ -94,8 +94,14 @@ function chipIndicator(key, index, x, y, step) {
     rr(x + i * step - 18, y, 36, 4, 2); fs("#CF5B16");
   });
 }
+function chapterAnchor(next = nextUnsolved()) {
+  if (!S.stars[next]) return pageOf(next);
+  if (S.spot) return pageOf(S.spot.level);
+  if (page >= 0 && page < chapCount()) return page;
+  return Number.isInteger(S.lastChapter) && S.lastChapter >= 0 && S.lastChapter < chapCount() ? S.lastChapter : 0;
+}
 function goTab(where) {
-  if (where === "levels" && page < 0) showLevel(nextUnsolved());
+  if (where === "levels" && (page < 0 || (screen === "home" && S.spot && S.stars[nextUnsolved()]))) page = chapterAnchor();
   if (where !== "mycat") catFromShop = false;
   go(where);
   fade = 0.8;
@@ -915,6 +921,10 @@ function homeBusy() {
   return !S.calm || !!beanBusy(homeCat.life);
 }
 
+function continueCaption() {
+  const spot = S.spot;
+  return t("continue_level", spot.level + 1) + (spot.snoozed || (spot.timer ?? S.timer) ? " · Timed" : "");
+}
 function drawHome() {
   const next = nextUnsolved();
   const { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
@@ -994,19 +1004,20 @@ function drawHome() {
   if (toastMsg && !toastMsg.sticky) ctx.globalAlpha *= 1 - clamp01(toastProgress(toastMsg));
   if (S.stars[next]) {
     const title = "All " + LEVELS.length.toLocaleString("en-US") + " levels complete";
-    fitLabel(title, W / 2 - 53, lineY + 15, 16, W - 145, INK, 800);
-    pillButton(W / 2 + 58, lineY - 4, 88, 36, t("album"), openAlbum, false);
+    const choose = () => goTab("levels"), side = S.spot ? 134 : 88;
+    fitLabel(title, (W - side) / 2, lineY + 15, 16, W - side - 42, INK, 800);
+    pillButton(W - side - 16, lineY - 4, side, 36, S.spot ? "Choose a level" : t("album"), S.spot ? choose : openAlbum, false);
     ctx.restore();
-    pillButton(W / 2 - 130, playY, 260, playH, "Choose a level", () => goTab("levels"), true, ui.play);
+    pillButton(W / 2 - 130, playY, 260, playH, S.spot ? continueCaption() : "Choose a level", S.spot ? resumeSpot : choose, true, ui.play);
     return;
   }
   const ch = pageOf(next), from = ch * CHAPTER_SIZE, count = Math.min(CHAPTER_SIZE, LEVELS.length - from);
   let done = 0;
   for (let i = 0; i < count; i++) if (S.stars[from + i]) done++;
-  if (ui.next !== next || ui.done !== done || ui.resume !== S.spot?.level) {
-    ui.next = next; ui.done = done; ui.resume = S.spot?.level;
+  if (ui.next !== next || ui.done !== done || ui.resume !== S.spot) {
+    ui.next = next; ui.done = done; ui.resume = S.spot;
     ui.line = t("chapter_line", ch + 1, chapterName(ch), done, count);
-    ui.caption = S.spot ? t("continue_level", S.spot.level + 1) : t("play", next + 1);
+    ui.caption = S.spot ? continueCaption() : t("play", next + 1);
   }
   fitLabel(ui.line, W / 2, lineY + 10, 15, W - 40, INK, 800);
   const bw = Math.min(200, W - 80);
@@ -1068,7 +1079,7 @@ function levelBed(x, y, s, n, stars, isNext, pressed) {
 
 function drawLevels(next, y0, y1) {
   const pages = Math.ceil(LEVELS.length / CHAPTER_SIZE);
-  if (page < 0 || page >= pages) page = pageOf(Math.max(0, next));
+  if (page < 0 || page >= pages) page = chapterAnchor();
   const TH = look();                                        // the page being shown sets the colors of the whole screen
 
   // which chapter, with arrows to turn the page
@@ -1179,6 +1190,9 @@ const pickHat = id => pickWear("hat", id);
 // end that has more, and tapping an arrow slides one screenful. cell(i, cx, y) draws cell i
 // centred on cx and returns what a tap on it does. "focus": the cell to show when the page opens.
 function drawRow(key, n, focus, y, cw, ch, cell) {
+  if (key === "outfits" && !S.setup && tryOn) {
+    label(S.coins + " coins to start", W - 20, y - 12, 14, INK, 800, "right");
+  }
   const total = n * cw, fits = total <= W - 24;
   const w = fits ? total : Math.max(1, Math.floor((W - 96) / cw)) * cw;
   const x0 = (W - w) / 2, max = total - w;
@@ -2012,7 +2026,7 @@ const chapCount = () => Math.max(1, Math.ceil(LEVELS.length / CHAPTER_SIZE));
 const chapMax = () => Math.max(0, chapCount() * CHAP_ROW - chapListBox().h + 8);
 function openChapters() {
   go("chapters");
-  const box = chapListBox(), here = page < 0 ? pageOf(nextUnsolved()) : page;
+  const box = chapListBox(), here = page < 0 ? chapterAnchor() : page;
   if (!chapVisited) chapScroll = Math.max(0, Math.min(chapMax(), here * CHAP_ROW - box.h / 2 + CHAP_ROW / 2));
   chapVel = 0; chapDrag = null; chapVisited = true;
 }
@@ -2041,7 +2055,7 @@ function leftLabel(text, x, y, size, maxW, color) {
   label(text, x, y, size, color, 800, "left", maxW);
 }
 function drawChapters() {
-  const s = safeArea(), box = chapListBox(), next = nextUnsolved(), here = S.stars[next] ? -1 : pageOf(next);
+  const s = safeArea(), box = chapListBox(), next = nextUnsolved(), here = chapterAnchor(next);
   roundButton(16, topY + 6, 44, "back", () => go("levels"));
   starPill(W - 16 - 86, topY + 11);
   fitLabel(t("chapters"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
@@ -2413,7 +2427,7 @@ function drawTurnCard() {
 
 function drawGame() {
   if (beforeTurn) {
-    if (overlay?.kind !== "pause" && overlay?.kind !== "restart") drawTurnCard();
+    if (turnPrompt()) drawTurnCard();
     return;
   }
   const s = safeArea(), TH = look();
@@ -2561,7 +2575,7 @@ function drawGame() {
     if (assist) fitLabel(t("paw_busy"), W / 2, by + 36, 17, W - 30, INK, 800);
     return;
   }
-  const free = learning();
+  const free = learning() || freeGuideActive() || thinking?.id === "guide";
   const pus = hasBlanket() ? ["hint", "peek", "treat"] : ["hint", "treat"];
   const use = { hint: useHint, treat: useTreat, peek: usePeek };
   const step = Math.min(free ? 112 : 92, (W - 18) / pus.length);
@@ -2572,9 +2586,10 @@ function drawGame() {
     if (aim === id || think || active) {                                       // the one being aimed (or thinking) wears a ring
       ctx.fillStyle = PU_ICON[id][1]; ctx.globalAlpha = 0.3 + 0.25 * beat; oval(x + 27, by + 29, 35, 35); ctx.fill(); ctx.globalAlpha = 1;
     }
+    const disabled = active || (guide && (freeGuideActive() || think));
     roundButton(x, by, 54, PU_ICON[id][0], use[id],
-      { color: PU_ICON[id][1], badge: think || guide ? undefined : active ? Math.ceil((peekUntil - performance.now()) / 1000) : count > 0 ? count : "+", dim: active });
-    if (!active) {
+      { color: PU_ICON[id][1], badge: think || guide ? undefined : active ? Math.ceil((peekUntil - performance.now()) / 1000) : count > 0 ? count : "+", dim: disabled });
+    if (!disabled) {
       const target = buttons[buttons.length - 1];
       target.x = x + 27 - step / 2 + 1; target.w = step - 2; target.h = 88;
     }
@@ -2586,7 +2601,7 @@ function drawGame() {
         ctx.fillStyle = "#FFFFFF"; oval(bx - 8 + k * 8, bdy - hop, 2.6, 2.6); ctx.fill();
       }
     }
-    fitLabel(t(think ? "thinking" : guide ? "guide_again" : "pu_" + id), x + 27, by + 70, 14, step - 4, INK, 800);
+    fitLabel(guide && freeGuideActive() ? "Guiding" : t(think ? "thinking" : guide ? "guide_again" : "pu_" + id), x + 27, by + 70, 14, step - 4, INK, 800);
   });
 
   if (rugLesson() && !slides && !overlay && gy + bh + 36 < by) {
@@ -2645,7 +2660,18 @@ function drawTwistCard() {
 /* ==================================================================
    POP-UP CARDS: win, lose, pause, settings
 =================================================================== */
-const goHome = () => { showLevel(levelIndex + (overlay && overlay.kind === "win" && !isDaily ? 1 : 0)); go("home"); };
+function leaveResult(o, then) {
+  if (o?.kind === "win" && o.note >= 0 && !o.noteShown) {
+    o.noteShown = true;
+    openNote(o.note, then);
+  } else then();
+}
+const goHome = () => leaveResult(overlay, () => {
+  const advance = overlay?.kind === "win" && !isDaily && !S.stars[nextUnsolved()];
+  showLevel(levelIndex + (advance ? 1 : 0));
+  if (!isDaily) S.lastChapter = page;
+  go("home");
+});
 
 const STAR_AT = [0.10, 0.24, 0.38]; // start of each rise, chime and crest 0.18 s later
 // The news lines under the coins on a win card, the biggest first, two at most: something new
@@ -2771,7 +2797,7 @@ function winRewards(o, y, news) {
 }
 
 function drawOverlay() {
-  if (beforeTurn && overlay.kind !== "pause" && overlay.kind !== "restart") return;
+  if (turnPrompt()) return;
   const o = overlay, u = clamp01(cardAge(o) / CARD_IN);
   const enter = S.calm ? u : easeOutBackK(u);
   ctx.save();
@@ -2858,9 +2884,7 @@ function drawCardContents(o) {
     // rewards
     winRewards(o, y, news);
     // On the first clear of the last bed, show its note before moving on.
-    const leave = fn => () => {
-      if (o.note >= 0 && !o.noteShown) { o.noteShown = true; openNote(o.note, fn); } else fn();
-    };
+    const leave = fn => () => leaveResult(o, fn);
     const hasNext = levelIndex + 1 < LEVELS.length;
     const b1 = y + (wide ? 230 : 236) + more, b2 = wide ? b1 : y + 306 + more;
     const firstW = wide ? 145 : bw, firstH = wide ? 44 : 54;
@@ -2870,13 +2894,13 @@ function drawCardContents(o) {
     ctx.globalAlpha *= 0.45 + 0.55 * enter;
     if (!S.calm) ctx.translate(0, 7 * (1 - enter));
     const next = !isDaily && hasNext;
-    pillButton(x + 28, b1, firstW, firstH, t(next ? "next" : "home"), leave(next ? () => startLevel(levelIndex + 1) : goHome), true);
+    pillButton(x + 28, b1, firstW, firstH, t(next ? "next" : "home"), next ? leave(() => startLevel(levelIndex + 1)) : goHome, true);
     glints(x + 28 + firstW / 2, b1 + firstH / 2, firstW * 0.52, 31, o.t - 0.31, 6, 5);
     if (!S.calm && !wide) ctx.translate(0, 4 * (1 - enter));
     const retry = leave(() => startLevel(levelIndex, isDaily));
     const tryThree = o.stars < 3, replay = tryThree || !o.perfect;
     if (next) {
-      pillButton(secondX, b2, replay ? 92 : secondW, 44, t("home"), leave(goHome), false);
+      pillButton(secondX, b2, replay ? 92 : secondW, 44, t("home"), goHome, false);
     }
     if (!next || replay) {
       const offset = next ? 102 : 0;
@@ -2903,21 +2927,29 @@ function drawCardContents(o) {
 
 function drawPause() {
   buttons = [];
-  const wide = W > H, cw = Math.min(wide ? 514 : 320, W - 40), rowH = 54;
-  const ch = 110 + (wide ? 3 : L.guide ? 6 : 5) * rowH;
+  const wide = W > H, cw = Math.min(wide ? 514 : 320, W - 40);
+  const rows = wide ? 4 : L.guide ? 8 : 7, available = H - safeArea().b - topY - 12;
+  const head = Math.max(66, Math.min(96, available - rows * 45 - 12));
+  const rowH = Math.max(45, Math.min(54, (available - head - 12) / rows));
+  const ch = head + rows * rowH + 12;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - safeArea().b - ch) / 2);
   card(x, y, cw, ch);
-  fitLabel(t(wide ? "upright" : "paused"), W / 2, y + 36, wide ? 20 : 26, cw - 28, INK, 900);
-  fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + 70, 15, cw - 32, SOFT, 700);
+  fitLabel(t(wide ? "upright" : "paused"), W / 2, y + head * .35, wide ? 20 : 26, cw - 28, INK, 900);
+  fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + head * .73, 15, cw - 32, SOFT, 700);
   const width = wide ? (cw - 60) / 2 : cw - 48;
   const row = (i, text, fn, primary) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
-    y + 96 + (wide ? Math.floor(i / 2) : i) * rowH, width, 44, text, fn, primary);
+    y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, rowH - 10, text, fn, primary);
   row(0, t("resume"), resumePlay, true);
   row(1, t("restart"), requestRestart);
-  if (L.guide) row(5, t("guide_again"), showGuideAgain);
   row(2, t("home"), goHome);
-  row(3, t("s_sound", S.sound ? t("on") : t("off")), () => { S.sound = !S.sound; save(); });
-  row(4, t("s_music", S.music ? t("on") : t("off")), toggleMusic);   // a quick on/off here; tracks are chosen in Settings
+  row(3, t("s_sound", S.sound ? t("on") : t("off")), flipSetting("sound"));
+  row(4, t("s_music", S.music ? t("on") : t("off")), toggleMusic);
+  if (L.guide) row(5, freeGuideActive() ? "Hide guide" : t("guide_again"), freeGuideActive() ? () => {
+    setGuide([]); resumePlay();
+  } : showGuideAgain);
+  const first = L.guide ? 6 : 5;
+  row(first, t("s_calm", S.calm ? t("on") : t("off")), flipSetting("calm"));
+  row(first + 1, t("s_shapes", S.shapes ? t("on") : t("off")), flipSetting("shapes"));
 }
 
 // "Buy this?": every purchase stops here first. Nothing is spent until she taps Buy.
@@ -2967,7 +2999,19 @@ function drawMusicPicker(o) {
   const ch = 180 + rows * rowH, y = topY + (bottom - topY - ch) / 2;
   const left = x + 14, width = cw - 28, tabW = width / MUSIC_GROUPS.length;
   card(x, y, cw, ch);
-  fitLabel(musicLabel(), W / 2, y + 30, 21, width, INK, 900);
+  const recordings = o.group.ids.filter(id => TRACK_FILES[id]);
+  if (recordings.length && !o.checkedDownloads) {
+    o.checkedDownloads = true;
+    recordings.forEach(checkDownload);
+  }
+  const needsDownload = recordings.some(id => !downloadedMusic.has(id));
+  fitLabel(musicLabel(), W / 2, y + (needsDownload ? 18 : 30), 21, width, INK, 900);
+  if (needsDownload) {
+    const text = "Needs first download";
+    ctx.font = "700 14px " + FONT;
+    downloadMark(W / 2 - ctx.measureText(text).width / 2 - 7, y + 39, secondaryInk);
+    label(text, W / 2 + 9, y + 40, 14, SOFT, 700);
+  }
   rr(left, y + 54, width, 44, 22); fs("#FFF3DF");
   MUSIC_GROUPS.forEach((group, i) => {
     const tx = left + i * tabW, active = group === o.group;
@@ -2978,11 +3022,13 @@ function drawMusicPicker(o) {
   o.group.ids.forEach((id, i) => {
     const bx = left + (i % cols) * (bw + 8), by = y + 112 + Math.floor(i / cols) * rowH;
     pillButton(bx, by, bw, rowH - 10, t("m_" + id), () => chooseTrack(id),
-      S.music && S.track === id, { fill: "#FFFFFF", text: .36 });
+      S.music && S.track === id, { fill: "#FFFFFF", text: .36, download: TRACK_FILES[id] && !downloadedMusic.has(id) });
   });
-  const half = (width - 8) / 2;
-  pillButton(left, y + ch - 63, half, 44, t("off"), () => chooseTrack(-1), !S.music);
-  pillButton(left + half + 8, y + ch - 63, half, 44, t("done"), () => { overlay = o.prev || null; }, true);
+  const side = Math.floor((width - 16) * .26), footer = y + ch - 63;
+  pillButton(left, footer, side, 44, t("off"), () => chooseTrack(-1), !S.music);
+  pillButton(left + side + 8, footer, width - 2 * side - 16, 44,
+    S.quietMusic ? "Volume: Quiet" : "Volume: Normal", toggleMusicLevel, false, { text: .34 });
+  pillButton(left + width - side, footer, side, 44, t("done"), () => { overlay = o.prev || null; }, true);
 }
 
 // Choosing previews a sound immediately. Done goes back to Settings.
@@ -3014,6 +3060,7 @@ function drawChoose() {
   if (time - o.at < 0.25) buttons = [];                                 // the tap that opened it can't also choose
 }
 
+const flipSetting = key => () => { S[key] = !S[key]; save(); };
 function drawSettings() {
   buttons = [];
   const wide = W > H, cw = Math.min(wide ? 560 : 330, W - 32);
@@ -3029,12 +3076,11 @@ function drawSettings() {
   const width = wide ? (cw - 60) / 2 : cw - 48;
   const row = (i, text, fn, primary = false) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
     y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, rowH - 10, text, fn, primary);
-  const flip = key => () => { S[key] = !S[key]; save(); };
-  row(0, t("s_sound", onOff(S.sound)), flip("sound"));
+  row(0, t("s_sound", onOff(S.sound)), flipSetting("sound"));
   row(1, musicLabel(), () => { overlay = { kind: "choose", what: "music", t: 1, delay: 0, at: time, prev: overlay }; });
-  row(2, S.timer ? t("s_timer") : t("s_timer_off"), flip("timer"));
-  row(3, t("s_shapes", onOff(S.shapes)), flip("shapes"));
-  row(4, t("s_calm", onOff(S.calm)), flip("calm"));
+  row(2, "Timer for new games: " + onOff(S.timer), flipSetting("timer"));
+  row(3, t("s_shapes", onOff(S.shapes)), flipSetting("shapes"));
+  row(4, t("s_calm", onOff(S.calm)), flipSetting("calm"));
   row(5, t("s_meow", t("w_" + (S.meow || 0))), () => { overlay = { kind: "choose", what: "meow", t: 1, delay: 0, at: time, prev: overlay }; });
   row(6, t("backup"), openBackup);
   const next = nextCat();                                               // stars open up new cats
@@ -3050,7 +3096,7 @@ function toastProgress({ t: age, sticky }) {
     (sticky ? 0 : easeInCubic((age - 1.82) / 0.18));
 }
 function drawToast() {
-  if (!toastMsg) return;
+  if (!toastMsg || noticesPaused()) return;
   const { text, sticky } = toastMsg;
   const game = screen === "game", margin = game ? (sticky ? 32 : 70) : 16;
   const padding = sticky ? 42 : 24;
@@ -3071,6 +3117,6 @@ function drawToast() {
     for (const d of [-1, 1]) line([[cx - 4, cy - d * 4], [cx + 4, cy + d * 4]], "#FFFFFF", 2);
   }
   ctx.restore();
-  // Only a lasting warning takes taps. A short note fades by itself and never covers the buttons under it.
-  if (sticky) buttons.push({ x, y, w, h, onTap: dismissToast });
+  // Include the six-pixel entrance and exit travel in the shield.
+  if (buttons.length || sticky) buttons.push({ x, y: y - 6, w, h: h + 12, notice: toastMsg, onTap: dismissToast });
 }
