@@ -1453,6 +1453,65 @@
 
   /* ----- PLAYFIX regression checks (in the isolated game frame) ----- */
   const playChecks = {
+    tuckChains(solutions) {
+      const check = (ok, msg) => { if (!ok) throw Error(msg); };
+      const original = { ...sfx }, runs = [], tucks = [];
+      let voices = 0;
+      try {
+        sfx.cascade = n => runs.push(n);
+        sfx.chorus = () => voices++;
+        sfx.tuck = n => tucks.push(n);
+        for (const hz of [30, 60, 120]) {
+          const tick = seconds => {
+            for (let i = 0; i < Math.round(seconds * hz); i++) { time += 1 / hz; update(1 / hz); }
+          };
+          this.reset(this.emptySave());
+          startLevel(24);
+          runs.length = voices = tucks.length = 0;
+          const words = [];
+          for (const [id, dr, dc] of solutions[24]) {
+            check(doStep(beds.find(b => b.id === id), dr, dc), "illegal combo replay");
+            const word = popups[0]?.word;
+            if (word && !words.includes(word)) words.push(word);
+            tick(.2);
+          }
+          tick(2);
+          check(tucks.join() === "0,1,2,3,4,5,6,7,8,9,10" && voices === 1 && runs.join() === "11", hz + " Hz win");
+          check(words.join() === "Mew!,Purrfect!,Pawsome!,Meowvelous!", "combo tiers");
+          check(winNews(overlay).includes("New best chain: x11!") && loadSave().stats.bestChain === 11, "record missing");
+          check(readCode(makeCode()).stats.bestChain === 11, "record lost from backup");
+          startLevel(24);
+          runs.length = 0;
+          comboStep(beds[0], 2); tick(1.8);
+          comboStep(beds[0], 2); tick(1.8);
+          check(combo === 4 && !runs.length, "multi-cat grace");
+          tick(.1); check(!combo && popups[0]?.finale && runs.join() === "4", "gap finale");
+          comboStep(beds[0], 3); tick(2);
+          check(runs.length === 1, "short chain played a run");
+          for (const stop of ["undo", "restart", "pause"]) {
+            startLevel(24);
+            undoStack.push(snapshot());
+            comboStep(beds[0], 4);
+            if (stop === "undo") undo();
+            if (stop === "restart") requestRestart();
+            if (stop === "pause") { paused = true; overlay = {kind: "pause", t: 0, delay: 0}; }
+            tick(2.2);
+            check(!combo && !popups.length && runs.length === 1, stop + " left a pending combo");
+          }
+        }
+        const legacy = freshSave();
+        delete legacy.stats.bestChain;
+        check(unpackSave(legacy, null).stats.bestChain === 0, "legacy chain");
+        const data = JSON.parse(new TextDecoder().decode(unb64(findCode(makeCode()))));
+        data.st.pop();
+        const body = b64(new TextEncoder().encode(JSON.stringify(data)));
+        check(readCode("BEAN-" + body + "-" + codeSum(body)).stats.bestChain === 0, "old backup");
+        const local = freshSave(), remote = freshSave();
+        local.stats.bestChain = 13; remote.stats.bestChain = 6; remote.coins++;
+        const { incoming, result } = mergeGame(freshSave(), local, remote);
+        check(incoming && result.stats.bestChain === 13 && result.coins === remote.coins, "merged record");
+      } finally { Object.assign(sfx, original); }
+    },
     lessonDetour() {
       localStorage.setItem("dropthebean.guide.1", "1"); // old versions marked detours as learned
       startLevel(1);

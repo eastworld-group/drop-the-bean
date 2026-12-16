@@ -63,6 +63,12 @@ function coinPill(x, y, value = S.coins, bump = 0) {
   ctx.restore();
 }
 function starPill(x, y) {
+  // The empty left seat opposite the star total on Stickers / My stats.
+  if (screen === "album" && albumTab === "stickers") {
+    pill(12, y, 90, 34);
+    fitLabel("Best chain", 57, y + 10, 14, 82, INK, 800);
+    label(S.stats.bestChain ? "x" + S.stats.bestChain : "–", 57, y + 25, 15, "#9B2455", 900);
+  }
   pill(x, y, 86, 34);
   drawStar(x + 19, y + 17, 10, true);
   label(String(totalStars()), x + 55, y + 18, 16);
@@ -2380,6 +2386,11 @@ function particle(type, x, y, size, progress, tint = 0, angle = 0, background = 
       for (const [a, b, r] of [[-10, 3, 11], [9, 4, 12], [0, -5, 13]]) {
         g.beginPath(); g.arc(a, b, r, 0, Math.PI * 2); g.fill();
       }
+    } else if (type === "paw") {
+      g.beginPath(); g.ellipse(0, 8, 13, 11, 0, 0, 2 * Math.PI); g.fill();
+      for (const dx of PAW_TOES) {
+        g.beginPath(); g.arc(34 * dx, Math.abs(dx) < .2 ? -14 : -7, 4.5, 0, 2 * Math.PI); g.fill();
+      }
     } else if (type === "dot") {
       g.beginPath(); g.arc(0, 0, 22, 0, Math.PI * 2); g.fill();
     } else if (type === "paper" || type === "splinter") g.fillRect(-10, -20, 20, 40);
@@ -2419,92 +2430,135 @@ function bedShine(b) {
 }
 
 const easeOutCubic = u => 1 - easeInCubic(1 - u);
-// Reserve the remaining rise, including the little dot. Keep the
-// chosen spot while clear, even when a neighbouring bed fades away.
+// Full footprint at peak stretch. Check both ends of a slide, including
+// the lifted bed and every cat still in flight. Never borrow a bed cell.
 function comboLane(p, inset = safeArea().b) {
-  const size = Math.max(14, Math.min(19, Math.round(cell * 0.28)));
-  const bw = size * (p.text.length > 2 ? 2.6 : 2.2), bh = size * 1.5;
-  const half = bw / 2 + 2, head = bh / 2 + 2, tail = bh * 0.74 + 2;
   const bed = p.bed, left = gx + bed.c * cell, top = gy + bed.r * cell;
   const [cx, cy] = bedCenter(bed, left, top);
-  const right = 2 * cx - left, bottom = 2 * cy - top;
-  const limit = H - inset - 92;
-  const rise = S.calm ? 0 : Math.min(14, cell * 0.22);
-  const gap = cell * 0.13;
-  const occupied = beds.concat(leaving);
-  const progress = easeOutCubic(p.t / p.life);
-  function clear(x, y, dy, side, spare) {
-    const y0 = y - (side === "below" ? tail : head) - dy;
-    const y1 = y + (side === "below" ? head : tail) - dy * progress;
-    if (y0 < topY + 112 || y1 > limit) return false;
-    const hits = (px, py, r) => Math.abs(px - x) < half + r && py + r > y0 && py - r < y1;
-    const tile = (r, c) => hits(gx + (c + 0.5) * cell, gy + (r + 0.5) * cell, cell * 0.46);
-    return !floorCats.some((row, r) => row.some((cat, c) => cat && tile(r, c))) &&
-      !balls.some(b => tile(b.y, b.x)) &&
-      !occupied.some(b => {
-        const lift = !S.calm && !b.need ? 0.3 * catSine((b.leaveT - 0.65) / 0.3) : 0;
-        // When boxed in, a vacant paw print can take the bubble.
-        // Keep the count, key, locks and slide arrows clear.
-        const vacant = spare && b.need && !b.axis && !isLocked(b) && !beds.some(other => other.lock === b.id);
-        return b.cells.some(([r, c], i) => {
-          if (vacant && i >= b.fills.length && i < b.cells.length - 1) return false;
-          return tile(b.y + r - lift, b.x + c) || tile(b.r + r, b.c + c);
-        });
-      }) && !flying.some(f => hits(f.x, f.y, cell * 0.39));
-  }
+  const minY = topY + 112, maxY = H - inset - 100 - (hintWordsShown() ? 56 : 0);
+  const clear = (x, y, w, h) => {
+    if (x - w < 3 || x + w > W - 3 || y - h < minY || y + h > maxY) return false;
+    const hits = (px, py, r) => Math.abs(px - x) < w + r && Math.abs(py - y) < h + r;
+    const tile = (r, c, pad = 0) => hits(gx + (c + .5) * cell, gy + (r + .5) * cell, cell * .5 + pad);
+    const occupied = b => {
+      const lift = !S.calm && !b.need ? .3 * catSine((b.leaveT - .65) / .3) : 0;
+      return b.cells.some(([r, c]) => tile(b.r + r, b.c + c) ||
+        tile(b.y + b.ny + r - lift, b.x + b.nx + c, b === drag?.bed ? 6 : 1));
+    };
+    return !beds.some(occupied) && !leaving.some(occupied) &&
+      !floorCats.some((row, r) => row.some((cat, c) => cat && tile(r, c))) &&
+      !balls.some(b => tile(b.y, b.x) || tile(b.r, b.c)) &&
+      !flying.some(f => hits(f.x, f.y, cell * .46));
+  };
   const last = p.lane;
-  if (last && last.cx === cx && last.cy === cy && last.cell === cell &&
-      !(S.calm && last.rise) && clear(last.x, last.y, last.rise, last.side, last.spare)) return last;
-  // Try a shorter rise before giving up the centred spot. Search the
-  // other three edges from their middles out to the adjoining corners.
-  let best = null, distance = Infinity;
-  function trySpot(x, base, side, spare) {
-    const d = (x - cx) ** 2 + (base - cy) ** 2;
-    if (d >= distance) return;
-    const room = side === "below" ? limit - base - head : base - head - topY - 112;
-    if (room < 0) return;
-    for (const dy of [Math.min(room, rise), 0]) {
-      const y = base + (side === "below" ? dy : 0);
-      if (!clear(x, y, dy, side, spare)) continue;
-      best = { x, y, cx, cy, cell, side, spare, rise: dy, size, bw, bh };
+  if (last && last.cell === cell && last.calm === S.calm && clear(last.x, last.y, last.half, last.head)) {
+    last.clear = clear;
+    return last;
+  }
+
+  // Prefer the nearby gap, then a wider strip elsewhere on the board.
+  // On boxed-in boards try a slim label before dropping the word.
+  const tier = p.count >= 10 ? 3 : p.count >= 7 ? 2 : p.count >= 5 ? 1 : 0;
+  const wordW = p.word ? [51, 80, 91, 115][tier] : 0;
+  let fallback = null;
+  for (let mode = 0; mode <= (wordW ? 3 : 2); mode++) {
+    const mini = mode === 2 && wordW && tier === 0;
+    const size = mini ? 15 : mode >= 2 ? 17 : (mode ? 18 : 22) + tier * 2;
+    const bh = mode >= 2 ? 22 : size + (mode ? 8 : 13);
+    const badge = mini ? 26 : Math.round(size * (p.count >= 10 ? 2.27 : 1.85)) + (mode ? 2 : 8);
+    const bw = mini ? 62 : badge + wordW * [1, .88, .8, 0][mode];
+    const half = Math.ceil(bw * (S.calm ? .5 : mode ? .52 : .55) + 3);
+    const head = Math.ceil(bh * (S.calm ? .5 : mode ? .55 : .60) + 4);
+    let best = null, distance = Infinity;
+    function trySpot(x, y) {
+      const d = (x - cx) ** 2 + (y - cy) ** 2;
+      if (d >= distance || !clear(x, y, half, head)) return;
+      best = { clear, x, y, half, head, cell, tier, size, bw, bh, badge, mode, calm: S.calm,
+        side: y < top ? "above" : y > 2 * cy - top ? "below" : x < cx ? "left" : "right", rise: 0 };
       distance = d;
-      break;
+    }
+    const above = top - head - 4;
+    trySpot(cx, above);
+    if (!best) {
+      for (let r = 0; r <= rows; r++) {
+        const y = gy + r * cell;
+        for (const yy of [y + cell / 2, y - head - 2, y + head + 2]) {
+          if (yy < minY + head || yy > maxY - head || (yy - cy) ** 2 >= distance) continue;
+          trySpot(cx, yy);
+          for (let c = 0; c <= cols; c++) {
+            if (mini) trySpot(gx + c * cell, yy);
+            trySpot(gx + c * cell + half + 2, yy);
+            trySpot(gx + c * cell - half - 2, yy);
+          }
+          trySpot(W / 2, yy);
+        }
+      }
+    }
+    if (best) {
+      // Prefer the word to a bare number when it fits on a phone.
+      if (mode === 3 && fallback && cell >= 36) break;
+      if (cell >= 50 || (Math.abs(best.x - cx) <= cell * 1.5 && Math.abs(best.y - cy) <= cell * 2))
+        return p.lane = best;
+      if (!fallback) fallback = best;
     }
   }
-  for (const spare of [false, true]) {
-    trySpot(cx, top - tail - cell * 0.19, "above", spare);
-    if (best) break;
-    const x1 = Math.max(half + 2, left - half - gap);
-    const x2 = Math.min(W - half - 2, right + half + gap);
-    for (let y = top - cell / 2; y <= bottom + cell / 2; y += cell / 2) {
-      trySpot(x1, y, "left", spare);
-      trySpot(x2, y, "right", spare);
-    }
-    for (let x = left + cell / 2; x < right; x += cell / 2)
-      trySpot(x, bottom + tail + 1, "below", spare);
-    if (best) break;
-  }
-  p.lane = best;
-  return best;
+  return p.lane = fallback;
+}
+
+const COMBO_COLORS = [
+  ["#FFD5E6", "#E35D8B", "#9B2455"], ["#FFD3B0", "#EE824F", "#963914"],
+  ["#FFE3A0", "#EB9329", "#863905"], ["#FFDC63", "#DF861C", "#7D320D"],
+];
+function comboShine(x, y, w, h, age) {
+  if (S.calm || age <= 0 || age >= .34) return;
+  ctx.save();
+  rr(x - w / 2, y - h / 2, w, h, h / 2); ctx.clip();
+  ctx.translate(x + (age / .34 - .5) * (w + h), y);
+  ctx.rotate(.38);
+  ctx.fillStyle = "rgba(255,255,255,.46)";
+  ctx.fillRect(-6, -h, 10, h * 2); ctx.fillRect(7, -h, 3, h * 2);
+  ctx.restore();
 }
 function drawPopups(inset) {
   if (overlay && !overlay.delay) return;
   for (const p of popups) {
-    // Let the slide settle before measuring the gaps beside it.
-    if (!S.calm && p.t < 0.1 - 1e-8) continue;
     const lane = comboLane(p, inset);
     if (!lane) continue;
-    const { x, size, bw, bh } = lane, u = clamp01(p.t / p.life);
-    const y = lane.y - lane.rise * easeOutCubic(u);
+    const { x, y, size, bw, bh, badge, tier, mode } = lane;
+    const [cream, edge, ink] = COMBO_COLORS[tier];
+    const age = p.t, shine = p.finale ? (cascadeLength(p.count) - 1) * BELL_GAP : .27;
+    const n = S.calm || p.finale ? p.count : Math.min(p.count, p.from + Math.floor(age / TUCK_GAP));
+    const kick = p.finale ? .42 * catPulse(age % BELL_GAP, BELL_GAP) * (age < shine ? 1 : 0)
+      : catPulse(age - .06, .23) - .35 * catPulse(age - .29, .14);
+    const squash = catPulse(age, .10);
     ctx.save();
-    ctx.globalAlpha *= (1 - u) ** 2;
-    if (!S.calm) scaleAt(x, y, 0.86 + 0.14 * easeOutBackK(p.t / 0.22));
-    rr(x - bw / 2, y - bh / 2, bw, bh, bh / 2); fs("#FFFDF9", "#F7B6C8", 2);
-    const dotX = x + (lane.side === "left" ? 1 : -1) * bw * 0.22;
-    const dotY = y + (lane.side === "below" ? -1 : 1) * bh * 0.62;
-    oval(dotX, dotY, size * 0.16, size * 0.16); fs("#FFFDF9", "#F7B6C8", 2);
-    label(p.text, x, y + 1, size, "#C2456E", 900);
+    ctx.globalAlpha *= easeInOutSine(age / (S.calm ? .15 : .055)) * easeInOutSine((p.life - age) / .22);
+    ctx.translate(x, y);
+    if (!S.calm) {
+      const k = mode ? .38 : 1, start = 1 - .28 * (1 - easeOutCubic(clamp01(age / .13)));
+      ctx.scale(start + k * (.09 * kick + .08 * squash), start + k * (.19 * kick - .18 * squash));
+    }
+    const l = -bw / 2, t = -bh / 2, r = bh / 2;
+    rr(l, t + 2, bw, bh, r); fs(edge, "#FFFFFF", 3);
+    rr(l, t, bw, bh, r); fs(cream, edge, 2);
+    rr(l + 3, t + 3, badge - 6, bh - 6, r - 3); fs("#FFFCF2");
+    comboShine(0, 0, bw - 2, bh - 2, age - shine + (p.finale ? .09 : 0));
+    fitLabel("x" + n, l + badge / 2, 1, size, badge - 9, ink, 900);
+    if (p.word && mode !== 3) fitLabel(p.word, badge / 2 - 2, 1, mode ? 14 : 16, bw - badge - 6, ink, 900);
     ctx.restore();
+    if (!S.calm) {
+      const u = (age - (p.finale ? shine : .08)) / .45;
+      if (u < 0 || u >= 1) continue;
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 - .34;
+        const px = x + Math.cos(a) * (bw * .55 + 13 + 13 * u);
+        const py = y + Math.sin(a) * (bh * .6 + 13 + 13 * u);
+        if (lane.clear(px, py, 11, 11)) {
+          const print = i === 2 || i === 5;
+          particle(print ? "paw" : "glint", px, py, 21, u, print ? 2 : i % 3, print ? -.36 : 0);
+        }
+      }
+    }
   }
 }
 
@@ -2577,6 +2631,7 @@ function drawGame() {
   ctx.globalAlpha = hud;
   roundButton(16, topY + 6, 44, "pause", () => {
     if (overlay || finished || assist) return;
+    cancelCombo();
     paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
   });
   if (H - topY >= 540) ctx.globalAlpha = 1;
@@ -2700,11 +2755,11 @@ function drawGame() {
       for (const [dr, dc] of b.cells) buttons.push({ x: gx + (b.c + dc) * cell, y: gy + (b.r + dr) * cell, w: cell, h: cell, onTap: () => hintBed(b) });
     }
   }
+  drawPopups(s.b);
   for (const f of effects) {
     const d = f.type === "puff" ? 22 : f.type === "splinter" ? cell * 0.18 : cell * 0.29;
     particle(f.type, f.x, f.y, d, 1 - f.life / f.max, f.tint, f.type === "heart" ? 0 : f.rot, true);
   }
-  drawPopups(s.b);
   if (!keyBed) drawGuide();
 
   // Keep Peek next to Hint only as long as there is a blanket.
@@ -2824,6 +2879,7 @@ function winNews(o) {
   if (o.chest) news.push(t("chest_ready"));
   if (o.roll) news.push(t("on_roll"));                                  // three or more perfect levels in a row
   if (o.daily) news.push(t("streak_days", dailyStreak()));
+  if (o.newChain) news.splice(1, 0, "New best chain: x" + o.newChain + "!");
   return news.slice(0, 2);
 }
 // Keep the board visible while she checks the single bed that will move.
@@ -3018,7 +3074,14 @@ function drawCardContents(o) {
     }
     // time left, and how stars are won
     const head = attemptTimer ? t("time_left", clock(o.left)) : t("move_done", slides);
-    fitLabel(head, W / 2, y + 148, 15, cw - 30, INK, 800);
+    const offset = o.chain ? 26 : 0;
+    fitLabel(head, W / 2 - offset, y + 148, 15, cw - 30 - offset * 2, INK, 800);
+    if (o.chain) {
+      const bx = W / 2 + Math.min(cw / 2 - 42, 84), by = y + 147;
+      rr(bx - 23, by - 10, 46, 20, 10); fs("#FFEDB7");
+      comboShine(bx, by, 46, 20, o.t - Math.max(.12, o.shineAt - .12));
+      label("x" + o.chain, bx, by + 1, 16, "#873A06", 900);
+    }
     fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + 167, 14, cw - 30, SOFT, 700);
     // rewards
     winRewards(o, y, news);

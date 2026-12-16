@@ -28,7 +28,8 @@ let stuck = false;                  // a broken board or an arrow left no bed a 
 let stuckJob = null;                // the search that checks for that, a little each frame
 let thinking = null;                // a hint being worked out, a little each frame (see hintTick)
 let memo = null;                    // the last whole solution found, and how far along it she is
-let combo = 0, lastTuckT = -9;      // cats tucked in one after another, and when the last one was
+let combo = 0, lastTuckT = -9, comboUntil = 0, comboBed = null;
+let newChain = 0;                   // best improved this attempt, even if the last chain is shorter
 let nextTuckT = 0;                 // leave a little space between notes, even in one quick drag
 let chorusDone = false;             // the cat chorus (six cats in a row) has sung this level
 let popups = [];                    // the small "x3" bubbles, floating over the board
@@ -37,6 +38,7 @@ let popups = [];                    // the small "x3" bubbles, floating over the
 let balls = [], lastPushT = -9;
 
 function go(where) {
+  if (screen === "game" && where !== "game") cancelCombo();
   if (screen === "levels" && page >= 0) S.lastChapter = page;
   if (where === "home" && screen !== "home" && typeof maybeRemindSave === "function") setTimeout(maybeRemindSave, 600);
   if (where === "home") saveProgress();
@@ -73,6 +75,7 @@ function layout() {
   if (screen !== "game" || !L) { beforeTurn = null; return; }
   if (W > H) {
     if (!beforeTurn) beforeTurn = { paused, at: performance.now() };
+    cancelCombo();
     paused = true;
   } else if (beforeTurn) {
     paused = beforeTurn.paused;
@@ -176,8 +179,8 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   drag = null; touched = false; hinting = false;
   timeLeft = L.time; timerOn = false; introT = 0;
   meterStars = 3; meterJump = -9; snoozeAt = -9; snoozed = false; usedPowerup = false;
-  stuck = false; stuckJob = null; memo = null; combo = 0; lastTuckT = -9;
-  chorusDone = false; popups = [];
+  stuck = false; stuckJob = null; memo = null;
+  cancelCombo(); newChain = 0; chorusDone = false;
   go("game");
   setGuide(learning() ? L.guide : []);
   peekAround(true);
@@ -265,7 +268,7 @@ function restoreBoard(s) {
 function undo() {
   if (!undoStack.length || overlay || finished || assist || stuck) return;
   restoreBoard(undoStack.pop());
-  combo = 0; lastTuckT = -9; effects = []; popups = [];                              // a step back ends a chain of cats
+  cancelCombo(); effects = [];
   stuck = false; stuckJob = null; thinking = null; memo = null;
   leaving = []; drag = null; aim = null;
   hinting = false; setGuide([]);
@@ -460,18 +463,7 @@ function doStep(bed, dr, dc) {
   timerOn = true;                                         // a touch or a blocked slide leaves the clock waiting
   for (const [k, r, c] of got.balls) { balls[k].r = r; balls[k].c = c; }        // yarn balls roll on ahead of the bed
   if (got.balls.length) { lastPushT = time; sfx.yarn(); }
-  if (got.length) {
-    const first = time - lastTuckT < 1.5 ? combo + 1 : 0;
-    nextTuckT = first ? Math.max(time, nextTuckT) : time;
-    for (let i = 0; i < got.length; i++) {
-      sfx.tuck(first + i, nextTuckT - time);
-      nextTuckT += 0.09;
-    }
-    combo = first + got.length - 1;
-    lastTuckT = time;
-    bed.squash = 1;
-    comboStep(bed);                                       // one bubble for the whole slide
-  }
+  if (got.length) comboStep(bed, got.length);
   for (const [r, c] of got) tuck(bed, r, c);
   if (bed.need === 0) completeBed(bed);
   if (arrowLesson !== -2) {
@@ -522,17 +514,51 @@ function completeBed(bed) {
 }
 
 /* ---------- combos ----------
-   Cats tucked in one after another (each within 1.5 seconds of the last) make a chain; "combo"
-   counts from 0, so the chain is combo + 1 cats long. The rising notes are in sfx.tuck.
-   3 or more: a small "x3" bubble floats up from the bed. 6: two soft meows sing together, once
-   a level. A chain wins no coins: it is just for fun. */
-function comboStep(bed) {
-  const n = combo + 1;
-  if (n >= 3) {
-    popups = popups.filter(p => p.kind !== "combo");     // one bubble at a time: the newest
-    popups.push({ kind: "combo", text: "x" + n, bed, t: 0, life: 0.9 });
+   Count cats, including several under one leading edge. The window starts
+   at the last pluck of that slide. No timer on screen and no reward changes. */
+const COMBO_WINDOW = 1.8, TUCK_GAP = .09;
+const COMBO_WORDS = { 3: "Mew!", 5: "Purrfect!", 7: "Pawsome!", 10: "Meowvelous!" };
+function cancelCombo() {
+  combo = nextTuckT = comboUntil = 0;
+  lastTuckT = -9; comboBed = null; popups.length = 0;
+  stopBells();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) cancelCombo(); });
+
+function endCombo(won = false) {
+  if (combo >= 4) {
+    // Keep a win flourish clear of the final pluck, without delaying the card.
+    const delay = won ? Math.max(.14, nextTuckT - time + .05) : 0;
+    sfx.cascade(combo, delay);
+    if (won) {
+      overlay.chain = combo;
+      overlay.shineAt = delay + (cascadeLength(combo) - 1) * BELL_GAP - overlay.delay;
+    }
+    else popups = [{ bed: comboBed, count: combo, t: 0, life: .9, finale: true }];
   }
-  if (n >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
+  combo = 0; comboBed = null;
+}
+function comboStep(bed, count) {
+  if (combo && time >= comboUntil - 1e-8) endCombo();
+  const from = combo;
+  nextTuckT = combo ? Math.max(time, nextTuckT) : time;
+  let word = "";
+  for (let i = 0; i < count; i++) {
+    sfx.tuck(combo, nextTuckT - time);
+    nextTuckT += TUCK_GAP;
+    combo++;
+    if (COMBO_WORDS[combo]) word = COMBO_WORDS[combo];
+  }
+  lastTuckT = time;
+  comboUntil = time + COMBO_WINDOW + (count - 1) * TUCK_GAP;
+  comboBed = bed;
+  bed.squash = 1;
+  if (combo >= 2 && combo > S.stats.bestChain) {
+    newChain = combo;
+    S.stats.bestChain = combo;
+  }
+  if (combo >= 3) popups = [{ bed, count: combo, from: Math.max(3, from + 1), word, t: 0, life: .9 }];
+  if (combo >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
 function playExtras(dt, ease) {
@@ -553,6 +579,12 @@ function playExtras(dt, ease) {
     const px = b.x, py = b.y;
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
     b.rot += ((b.x - px) + (b.y - py)) * 2.6;      // it rolls a little as it goes (not with calm motion)
+  }
+  if ((paused && !beforeTurn) || (overlay && (overlay.kind !== "win" || overlay.skipped))) {
+    if (combo || popups.length || bellBus) cancelCombo();
+  } else {
+    if (!S.sound && bellBus) stopBells();
+    if (combo && time >= comboUntil - 1e-8) endCombo();
   }
   for (const p of popups) p.t += dt;
   popups = popups.filter(p => p.t < p.life - 1e-8);
@@ -599,7 +631,9 @@ function finish(kind, delay) {
   overlay = { kind, stars, delay, t: 0, left: timeLeft, rang: false, coins: 0, gift: null, unlocked: null, daily: false, perfect: false,
     party: false, golden: false, note: -1, room: 0 };
   if (kind === "lose" && attemptTimer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; }   // offered once: play without the clock
-  if (kind !== "win") { save(); return; }
+  if (kind !== "win") { cancelCombo(); save(); return; }
+  overlay.newChain = newChain;
+  endCombo(true);
   const previous = S.stars[levelIndex] || 0, first = !previous, before = totalStars();
   const chapterEnd = (levelIndex + 1) % CHAPTER_SIZE === 0;
   // The last bed unlocks a keepsake, even if she skipped earlier beds.
@@ -1051,8 +1085,8 @@ function spendRoute(plan) {
 }
 function cancelAssist() {
   restoreBoard(assist.before);
-  assist = null; memo = null; leaving = []; effects = []; popups = []; combo = 0;
-  lastTuckT = -9; lastSafe = snapshot();
+  assist = null; memo = null; leaving = []; effects = []; cancelCombo();
+  lastSafe = snapshot();
 }
 function assistStep() {
   const a = assist, [id, dr, dc] = a.plan.path[a.at], bed = beds.find(b => b.id === id);
@@ -1101,7 +1135,7 @@ function goBackSafe() {
   restoreBoard(lastSafe);
   lastSafe = snapshot(); pendingSteps = [];
   stuck = false; overlay = null; memo = null; hinting = false; setGuide([]);
-  leaving = []; effects = []; popups = []; combo = 0; lastTuckT = -9;
+  leaving = []; effects = []; cancelCombo();
   saveProgress(); sfx.undo();
 }
 function searchTick() {
@@ -1188,6 +1222,7 @@ function usePeek() {
 }
 function requestRestart() {
   if (finished || assist || (overlay && overlay.kind !== "pause")) return;
+  cancelCombo();
   if (slides < 5 && !usedPowerup) return startLevel(levelIndex, isDaily);
   overlay = { kind: "restart", t: 0, delay: 0, prev: overlay };
 }
