@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --life [baseline git ref]
 // node tools/check-catanim.js --review [baseline git ref]
 // node tools/check-catanim.js --review2 [baseline git ref]
 // node tools/check-catanim.js --rig [baseline git ref]
@@ -12,7 +13,7 @@ const { execFileSync } = require("node:child_process");
 const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
-const review = rig || catwalk || phaseTwo || process.argv[2] === "--review";
+const review = process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
 let createCanvas = poseCanvas;
 try { createCanvas = require("@napi-rs/canvas").createCanvas; }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -38,6 +39,8 @@ function poseCanvas() {
       const [a, b, c, d, e, f] = mat;
       return { a, b, c, d, e, f };
     },
+    setTransform(...args) { mat = args; }, clearRect() {}, drawImage() {}, fillText() {}, strokeText() {},
+    measureText(s) { return { width:String(s).length*8 }; }, setLineDash() {}, globalAlpha:1,
     ellipse() {}, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, bezierCurveTo() {},
     closePath() {}, fill() {}, stroke() {}, clip() {}, arcTo() {}, arc() {}, rect() {}, fillRect() {},
     createLinearGradient() { return { addColorStop() {} }; },
@@ -55,7 +58,7 @@ function game(ref, canvas = createCanvas(400, 400)) {
     getElementById: () => canvas, createElement: tag => tag === "canvas" ? createCanvas(1, 1) : { style: {} },
   };
   // main.js is omitted here. No menus pause the stage during pose checks.
-  const clock = "\nconst stageTime = () => time, purchase = null;\n";
+  const clock = "\nconst stageTime = () => time, purchase = null, screenAt = 0;\n";
   const math = Object.create(Math);
   let seed = 12345;
   math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -161,11 +164,14 @@ function harness() {
     }
     for (const tap of [false, true]) {
       reset("k", "party", "scarf");
-      Object.assign(homeCat, { neck: {}, knead: false, pawAt: 0, squishT: tap ? 0 : -9 });
-      row(tap ? "Home  /  tap and purr" : "Home  /  paw lift", seq(tap ? 1.45 : .45), t => {
-        homeCat.purr = tap ? clamp01(t / .18) : 0;
+      homeCat.life = beanLife("home");
+      if (tap) beanReact(homeCat.life,"head",1);
+      else beanAction(homeCat.life,"paw",0);
+      row(tap ? "Home  /  tap and purr" : "Home  /  paw lift", seq(tap ? 1.85 : 1), t => {
+        homeCat.life.now = t;
         return frame(() => drawHomeCat(0, 0, 140, t), 0, -14, 2.25);
       });
+      homeCat.life = null;
     }
 
     reset("k", "", "");
@@ -436,8 +442,11 @@ function harness() {
       reset(key, hat, neck); petGo(pet, petSeat("sill")); sample("walk and jump", 4);
       reset(key, hat, neck); visit("shelf", "s_jar"); petGo(pet, petHome()); sample("jump down", 2.2);
       for (const knead of [false, true]) {
-        reset(key, hat, neck); Object.assign(homeCat, { pawAt: 0, knead });
-        sample("home paw", 2.2);
+        reset(key, hat, neck);
+        homeCat.life = beanLife("home");
+        beanAction(homeCat.life, knead ? "knead" : "paw", 0);
+        sample("home paw", 2.2, t => homeCat.life.now = t);
+        homeCat.life = null;
       }
     }
     ctx.lineTo = lineTo; catForeleg = leg; catPaw = paw; drawCat = draw;
@@ -639,8 +648,9 @@ function harness() {
     petStep(pet, .095);
     assert.equal(petMotion(pet).rearLanding, 1);
     reset("k", "", "");
+    beanAction(pet.life, "wash", 1.8); pet.life.weight = 1;
     for (const [age, pose] of [[.57, "lick"], [.96, "lick"], [1.7, "wipe"], [2.55, "blink"]]) {
-      time = pet.clock = 1.8 + age;
+      time = pet.clock = pet.life.now = 1.8 + age;
       assert(petMotion(pet)[pose] > .99, "wash " + pose);
     }
     // Observe the *painted* paw in world coordinates, including coat fit,
@@ -857,6 +867,7 @@ function harness() {
     if (kind === "nap") visit("bed", "b_basket");
     if (kind === "stretch") pet.stretch = 0;
     if (kind === "knead") pet.happy = 2;
+    if (pet.life && kind === "groom") beanAction(pet.life, "wash", 1.8);
     if (kind === "hop") Object.assign(pet, { tapT: 0, hop: 1 });
     if (kind === "gaze") Object.assign(pet, { lookAt: 0, target: "view" });
     pet.until = pet.lookAt = pet.loafAt = pet.yawnAt = Infinity;
@@ -1075,7 +1086,60 @@ function harness() {
       assert(tail>0 && length<=.02,"turn silhouette or length");
     }
   }
-  return { rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
+  // Sample the actual world-space mitten and head transforms across a
+  // cheek wipe -> high five, a paw switch, a stretch interrupt and a boop.
+  function jointTrace(hz) {
+    S.calm = false;
+    reset("k","santa","sweater");
+    const life = homeCat.life = beanLife("home",()=>.5);
+    const original = catPaw, paws = [], trace = [];
+    catPaw = (_,paint,x,y) => {
+      const {a,b,c,d,e,f} = ctx.getTransform();
+      paws.push([a*x+c*y+e,b*x+d*y+f]);
+    };
+    life.next = life.left = life.right = life.blinkAt = Infinity;
+    let prev, peak = 0;
+    for (let i=0; i<=hz*6; i++) {
+      time=i/hz;
+      if (i) homeUpdate(1/hz);
+      if (i===0) beanAction(life,"wash",0);
+      if (time===1.7) beanReact(life,"paw",1,true);
+      if (time===2.1) beanReact(life,"paw",-1,true);
+      if (time===2.5) beanReact(life,"tail",1,true);
+      if (time===2.9) beanReact(life,"nose",1,true);
+      if (time===3.6) beanAction(life,"stretch",life.now);
+      if (time===4.4) beanReact(life,"head",-1,true);
+      paws.length=0;
+      drawHomeCat(0,0,100,time);
+      assert.equal(paws.length,2);
+      paws.sort((a,b)=>a[0]-b[0]);
+      const h=life.bounds, tx=h.plume[14], ty=h.plume[15];
+      const points=[...paws,[h.nx,h.ny],[h.x+h.a*tx+h.c*ty,h.y+h.b*tx+h.d*ty]];
+      if (prev) points.forEach(([x,y],j)=>{
+        const speed=Math.hypot(x-prev[j][0], y-prev[j][1])*hz/60;
+        peak=Math.max(peak,speed);
+        assert(speed<6, "joint "+j+" at "+time+" jump "+speed);
+      });
+      if (!(i%(hz/30))) trace.push(...points.flat());
+      prev=points;
+    }
+    homeCat.life=null; catPaw=original;
+    return {trace,peak};
+  }
+  function jointGuard() {
+    W=cv.width=375; homeCat.enter = 0;
+    S.xmasGift=xmasYear;
+    const base=jointTrace(30);
+    let spread=0, peak=base.peak;
+    for (const hz of [60,120]) {
+      const run=jointTrace(hz);
+      run.trace.forEach((v,i)=>spread=Math.max(spread,Math.abs(v-base.trace[i])));
+      peak=Math.max(peak,run.peak);
+    }
+    assert(spread<1e-7,"joint spread "+spread);
+    console.log("Interrupted paw, nose and tip peak",peak.toFixed(3),"units per 60 Hz frame, spread",spread);
+  }
+  return { jointGuard, rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
 }
 
 // Assemble strips at native pixel size, with one clock per row.
@@ -1151,7 +1215,310 @@ function rigSheet(ref) {
   fs.writeFileSync("review-rig.png",sheet.toBuffer("image/png"));
 }
 
+// Include the real pointer handlers, layout, and screen stacking. Simulate
+// only the DOM, storage and frame delivery. No installed game data is read.
+function companionGame(ref) {
+  const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding:"utf8", maxBuffer: 8e6 }) : fs.readFileSync(file,"utf8");
+  const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
+    .map(m => read(m[1])).join("\n").split("/* ---------- start ---------- */")[0];
+  const cv = createCanvas(375,667), listeners = {};
+  cv.addEventListener = (type, fn) => (listeners[type] ||= []).push(fn);
+  const dispatch = (type,x,y) => listeners[type].forEach(fn => fn({ type, pointerId: 7, isPrimary:true, clientX:x, clientY:y }));
+  const element = () => ({style:{},dataset:{},addEventListener(){}});
+  const doc = { body:{appendChild(){}}, addEventListener(){}, getElementById:id => id==="game" ? cv : element(),
+    createElement:tag => tag==="canvas" ? createCanvas(1,1) : element() };
+  const win = {addEventListener(){}};
+  Function("window", read("levels-data.js"))(win);
+  let seed = 34;
+  const math = Object.create(Math);
+  math.random = () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
+  return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch",
+    source + "\nreturn (" + companionChecks + ")();")(doc,win,{getItem(){},setItem(){}},()=>({}),math,assert,dispatch);
+}
+
+function companionChecks() {
+  function init(where, w=375, h=667, dpr=1) {
+    S = freshSave();
+    Object.assign(S,{setup:true,hero:"k",hat:"",neck:"",music:false,sound:false,calm:false,xmasGift:xmasYear});
+    S.gift.waiting = 0; S.room.put = {};
+    screen = where; time = menuElapsed = screenAt = fade = 0;
+    opening = overlay = press = pet = roomPaused = null;
+    myCatFresh = true; tryOn = null; wiggleT = -9; homeCat.enter = -1; homeCat.neck = {}; homeCat.soundAt = -9;
+    roomFx.length = 0;
+    Object.assign(window, {innerWidth:w,innerHeight:h,devicePixelRatio:dpr});
+    resize(); step(.5); render();
+    return where === "home" ? homeCat.life : where === "room" ? pet.life : portraitLife;
+  }
+  function step(t) {
+    while (t > time + 1e-9) {
+      const dt = Math.min(t-time, 1/60);
+      time += dt; update(dt);
+    }
+  }
+  const zones = ["head","nose","belly","paw","tail"];
+  function point(b,zone) {
+    const h = b.bounds;
+    if (zone === "nose") return [h.nx,h.ny];
+    if (zone === "head") return [h.hx + 12*h.unit, h.hy - 12*h.unit];
+    const [x,y] = zone==="belly" ? [0,21] : zone==="paw" ? [-11,35] : h.plume.slice(12,14);
+    return [h.x+h.a*x+h.c*y,h.y+h.b*x+h.d*y];
+  }
+  function tap(b,zone) {
+    const xy = point(b,zone);
+    dispatch("pointerdown",...xy); dispatch("pointerup",...xy);
+  }
+  function hits() {
+    let count = 0;
+    for (const [w,h,dpr] of [[375,667,1],[667,375,2]]) for (const where of ["home","room","mycat"]) {
+      for (const zone of zones) {
+        const b = init(where,w,h,dpr);
+        tap(b,zone);
+        const id = where+" "+w+" "+zone;
+        assert.equal(b.reaction?.zone,zone,id);
+        step(.76); render();
+        const q = beanOffsets(b);
+        assert(({head:q.smile,nose:q.blink,belly:q.pawL+q.pawR,paw:q.pawL,tail:beanTail(b,0,false)})[zone] > .05,id+" missing acting");
+        assert(!overlay && screen===where && !pet?.feather,id);
+        count++;
+      }
+      const b = init(where,w,h,dpr), [x,y] = point(b,"head");
+      dispatch("pointerdown",x,y); step(.7); render();
+      dispatch("pointermove",...point(b,"tail")); step(.93); render();
+      assert.equal(b.reaction.zone,"tail",where+" stroke");
+      assert(!pet?.feather);
+      dispatch("pointercancel",x,y); assert(!b.held && !press);
+    }
+    const b = init("home"); S.gift.waiting = 1; render(); tap(b,"head");
+    assert(overlay && !b.reaction,"gift took priority");
+    init("mycat");
+    const row = myRows.outfits;
+    dispatch("pointerdown",row.x+100,row.y+10); dispatch("pointermove",row.x+30,row.y+10);
+    assert(rowDrag && !portraitLife.reaction); dispatch("pointerup",row.x+30,row.y+10);
+    render();
+    dispatch("pointerdown",row.x+105,row.y+12); dispatch("pointerup",row.x+105,row.y+12);
+    assert((tryOn || S.hat) && !portraitLife.reaction,"outfit preview priority");
+    const roomLife = init("room");
+    decorating=true; render(); tap(roomLife,"head");
+    assert(!roomLife.reaction && !pet.feather,"decorating priority");
+    decorating=false;
+    init("room");
+    dispatch("pointerdown",roomAt.ox+12,roomAt.oy+16); dispatch("pointermove",roomAt.ox+48,roomAt.oy+20);
+    assert(pet.feather && !pet.life.reaction,"play outside Bean");
+    dispatch("pointercancel",0,0);
+    const life=init("room");
+    S.room.own.push("p_bean");
+    for (let i=0;i<7;i++) {
+      step(.5+i*.11); render(); tap(life,"head");
+      if (i===1) assert.equal(life.mood,"affectionate");
+      if (i===2) assert.equal(life.mood,"surprised");
+    }
+    step(1.52);
+    assert.equal(life.mood,"playful"); assert.equal(pet.pets,7);
+    console.log(count+" zone taps and six head-to-tail strokes, seven taps, gift, rows, preview, decorating and feather priority pass");
+  }
+  function roomIdle() {
+    for (const [view,put] of [[0,{toy:"y_yarn",post:"o_rope",view:"v_rain"}],
+      [1,{kbowl:"kb_fountain"}],[2,{gtoy:"gy_butterfly"}]]) {
+      init("room");
+      S.roomView=view; S.room.put=put; pet=newPet();
+      const b=pet.life, seen={};
+      let visits=0, last;
+      for (let i=0;i<6000;i++) {
+        time+=1/30; roomUpdate(1/30);
+        assert(!b.action || (!pet.move && !pet.at && !b.reaction && !pet.feather),"idle lock");
+        if (pet.move && pet.move!==last && pet.last && b.now+18-1/30 <= pet.visits[pet.last]+1e-7) {
+          assert(!seen[pet.last] || b.now-seen[pet.last]>=18-1e-7,"repeat room visit");
+          seen[pet.last]=b.now; visits++;
+        }
+        last=pet.move;
+      }
+      assert(visits>1 && b.requests===2,"room "+view+" visits "+visits+" requests "+b.requests);
+      assert(!pet.pets,"automatic discovery");
+    }
+  }
+  function schedule(hz,calm) {
+    S.calm = calm;
+    let seed = 74892;
+    const b = beanLife("room", () => (seed = (Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+    const events = [], seen = {}, moods = new Set(), kinds = new Set();
+    let last = -10, previous, doubles=0, invites=0;
+    for (let i=1; i<=600*hz; i++) {
+      beanAdvance(b,1/hz);
+      if (i%(hz/30)) continue;
+      moods.add(b.mood);
+      const a = b.action;
+      if (a && a !== previous) {
+        assert(a.at >= last + .99,"overlap or missing rest");
+        assert(a.at >= (seen[a.name] || 0),a.name+" cooldown");
+        seen[a.name] = a.end + BEAN_ACTIONS[a.name][1]; last = a.end;
+        if (a.name === "invite") {
+          if (!invites) assert(a.at>=20 && a.at<=40);
+          invites++;
+        }
+        events.push([a.name,a.at,a.end,b.mood]); kinds.add(a.name);
+      }
+      previous = a;
+      if (b.closedAt===i/hz && b.blink==="double") {
+        doubles++; events.push(["double",b.closedAt]);
+      }
+      if (calm) {
+        const o={}; beanPose(b,o);
+        assert(!o.hop && !o.lean && !o.contact && !o.stretch && !o.shift && !o.kneadL && !o.tailWag);
+      }
+    }
+    assert.equal(invites,2);
+    assert(doubles && moods.size===7);
+    if (!calm) assert.equal(kinds.size,BEAN_KEYS.length);
+    return {events,doubles};
+  }
+  function trace(hz,calm) {
+    S.calm = calm;
+    const b = beanLife("home",()=>.44), samples=[], moods=new Set();
+    let prev, jump=0, blend=0;
+    b.next = b.blinkAt = b.left = b.right = Infinity;
+    for (let i=0; i<=hz*12; i++) {
+      if (i) beanAdvance(b,1/hz);
+      const t=i/hz;
+      if (Number.isInteger(t) && t<7) beanMood(b,BEAN_FEELINGS[t],t,8);
+      if (t===7 || t===7.2 || t===7.4 || t===7.6 || t===7.8) {
+        const zone=zones[Math.round((t-7)*5)];
+        const old = {...beanOffsets(b)};
+        beanReact(b,zone,1,true);
+        assert.deepEqual(beanOffsets(b),old, "interrupt discontinuity");
+      }
+      if (t===8.5 || t===8.6 || t===8.7) beanReact(b,"head",-1);
+      if (t===9.5) assert.equal(b.mood,"playful");
+      if (t===10) beanTrack(b,1,-1);
+      if (t===11) beanTrack(b,0,0);
+      const o = {}; beanPose(b,o); moods.add(b.mood);
+      if (t===10.1) assert(o.look>.69 && o.look<.75 && o.headLook>.54 && o.headLook<.59);
+      if (calm) assert(!o.hop && !o.lean && !o.shift && !o.contact && !o.tuck);
+      const v=[o.nod,o.shift,35*o.lean,25*o.tilt,10*o.earL,10*o.earR,7*o.blink,5*o.pupil,
+        o.hop,19*(o.contact?.[1]?.amount||0),o.look,o.headLook,o.nose,o.tailWag?.(.12)||0];
+      if (prev) for (let j=0;j<v.length;j++) {
+        const delta=Math.abs(prev[j]-v[j])*hz/60;
+        if (t<7) blend=Math.max(blend,delta);
+        jump=Math.max(jump,delta);
+      }
+      prev=v;
+      if (!(i%(hz/30))) samples.push(...v);
+    }
+    assert.equal(moods.size,8);
+    assert(blend < 1.7 && jump < 4.2, "joint speed "+blend+" / "+jump);
+    return {samples,jump,blend};
+  }
+  function guard() {
+    let spread=0, peak=0, mood=0;
+    for (const calm of [false,true]) {
+      const base=schedule(30,calm), pose=trace(30,calm);
+      for (const hz of [60,120]) {
+        assert.deepEqual(schedule(hz,calm),base);
+        const run=trace(hz,calm);
+        peak=Math.max(peak,run.jump); mood=Math.max(mood,run.blend);
+        run.samples.forEach((x,i)=>spread=Math.max(spread,Math.abs(x-pose.samples[i])));
+      }
+      console.log(calm?"Calm":"Normal",base.events.length-base.doubles,"actions,",base.doubles,"double blinks / 600s");
+    }
+    assert(spread<1e-7,"refresh spread "+spread);
+    console.log("Peak mood / reaction change per 60 Hz frame",mood.toFixed(3),peak.toFixed(3),"rate spread",spread);
+    S.calm=false;
+    const b=beanLife("home",()=>.5);
+    beanAdvance(b,90); assert.equal(b.sleep,1);
+    beanInput(b); beanReact(b,"head",1); beanAdvance(b,.7); assert.equal(b.sleep,0);
+    hits(); roomIdle();
+  }
+  function study(before, cell) {
+    const b = init("home"), {cx,catY,cs} = homeStage();
+    function snap(row,col,n,label,x=cx,y=catY,s=cs) {
+      render();
+      cell(row,col,n,label,cv,x,y,s);
+    }
+    for (let i=0; i<60; i++) {
+      step(.5+i/2);
+      snap(2*Math.floor(i/12)+(before?0:1),i%12,12,time.toFixed(1)+"s");
+    }
+    if (before) return;
+    Object.keys(BEAN_MOODS).forEach((name,i) => {
+      const life=init("home");
+      beanMood(life,name,0,6);
+      snap(10,i,8,name);
+    });
+    const times = [[0,.1,.25,.6,1.42,1.9],[0,.1,.18,.27,.4,.62],[0,.15,.34,.49,.68,1],
+      [0,.16,.28,.47,.72,1],[0,.18,.4,.61,.78,1.1],[0,.25,.5,.75,1,1.25],[0,.18,.3,.48,.74,1.06]];
+    times.forEach((steps,i) => {
+      const life=init("home");
+      const [x,y]=point(life,"head");
+      steps.forEach((age,j) => {
+        if (i===6 && j===1) { step(.62); tap(life,"head"); }
+        if (i===6 && j===2) { step(.74); tap(life,"head"); }
+        step(.5+age);
+        snap(11+i,j,6,"+"+age.toFixed(2)+(i===6?"   "+life.mood:""));
+        if (i===5) {
+          if (!j) dispatch("pointerdown",x,y);
+          dispatch("pointermove",x+(j<2?90:-110),y+(j<2?-40:66));
+          if (j===5) dispatch("pointercancel",x,y);
+        } else if (!j) tap(life,zones[i] || "head");
+      });
+    });
+    const sleepy=init("home");
+    [sleepy.nap-2,sleepy.nap+.75,sleepy.nap+2,sleepy.nap+2.21,sleepy.nap+2.41,sleepy.nap+2.8].forEach((t,i)=>{
+      step(t); snap(18,i,6,t.toFixed(2)+"s");
+      if (i===2) tap(sleepy,"head");
+    });
+    for (const where of ["mycat","room"]) {
+      const life=init(where);
+      S.hat="santa"; S.neck="sweater"; render();
+      const h=life.bounds, x=h.x, y=h.y, size=h.unit*100;
+      [0,.12,.23,.43,.73,1.04].forEach((age,j)=>{
+        step(.5+age);
+        snap(where==="mycat"?19:20,j,6,"+"+age.toFixed(2),x,y,size*1.08);
+        if (!j) tap(life,where==="mycat"?"head":"paw");
+      });
+    }
+    for (const [i,name] of ["wash","stretch","knead","yawn","invite"].entries()) {
+      const life=init("home");
+      life.blinkAt=Infinity; life.requests=2;
+      beanAction(life,name,.5);
+      for (let j=0;j<12;j++) {
+        const t=BEAN_ACTIONS[name][0]*j/11/life.action.rate;
+        step(.5+t); snap(21+i,j,12,"+"+t.toFixed(2));
+      }
+    }
+  }
+  return {guard,study};
+}
+
+function lifeSheet(ref) {
+  const titles=["Moods","Head pet","Nose boop","Belly rub","High five","Tail flick","Finger follow","Rapid taps","Sleep and wake","My Cat  /  head","Room  /  paw","Wash","Stretch","Knead","Yawn","Second invitation"];
+  const sheet=createCanvas(1704,10*139+192+10*224+5*139+66), c=sheet.getContext("2d");
+  c.fillStyle="#242138"; c.fillRect(0,0,sheet.width,sheet.height);
+  c.font="bold 28px Helvetica"; c.fillStyle="#fff7f0"; c.fillText("DROP THE BEAN     /     Companion study",20,42);
+  c.font="19px Helvetica"; c.fillStyle="#eee5fa"; c.fillText("Home     •     30 s at 0.5 s intervals       /       "+ref+" and working tree",965,40);
+  function cell(row,col,n,label,canvas,cx,cy,s) {
+    const width=1536/n, height=n===12?139:n===8?192:224;
+    const left=168+col*width, top=66+(row<10?row*139:1390+(row===10?0:192+Math.min(10,row-11)*224+Math.max(0,row-21)*139));
+    if (!col) {
+      c.fillStyle=row<10?(row%2?"#9fe4cc":"#ffd5ab"):"#eee5fa";
+      c.font="bold 17px Helvetica"; c.textAlign="left";
+      c.fillText(row<10?(row%2?"AFTER":"BEFORE"):titles[row-10],14,top+height/2,150);
+    }
+    c.fillStyle=col%2?"#f2eaf6":"#fbf4f7"; c.fillRect(left,top,width,height-2);
+    const scale= Math.min(width/1.28,(height-26)/1.04);
+    const w=s*width/scale, h=s*(height-26)/scale;
+    c.drawImage(canvas,cx-w/2,cy-h/2-.046*s,w,h,left,top,width,height-26);
+    c.fillStyle="#4a385a"; c.textAlign="center"; c.font="15px Helvetica";
+    c.fillText(label,left+width/2,top+height-8);
+  }
+  companionGame(ref).study(true,cell);
+  companionGame().study(false,cell);
+  fs.writeFileSync("review-life.png",sheet.toBuffer("image/png"));
+}
+
+
 const checks = game(null, poseCanvas());
+companionGame().guard();
+game(null,poseCanvas()).jointGuard();
+if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
 if (rig) {
   const ref = process.argv[3] || "HEAD";
   rigSheet(ref);

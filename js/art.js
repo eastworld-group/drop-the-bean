@@ -1282,7 +1282,8 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   const awake = o.peekEyes || clamp01((w - 0.4) / 0.4);
   const smile = awake && !sad ? awake * clamp01(o.smile ?? (o.happy ? 1 : 0)) : 0;
   const open = awake * (1 - Math.max(smile, clamp01(o.blink || 0)));
-  const lidWeight = open ? 1 - catEase(open - 0.11, 0.25) : 1;
+  // Keep the iris clear of the lid on the companion's lingering squints.
+  const lidWeight = o.pupil ? 1 - catEase(open - .24, .12) : open ? 1 - catEase(open - 0.11, 0.25) : 1;
   const shine = open ? catEase(open - 0.32, 0.43) : 0;
   const lid = C.lid || C.face;
   for (let d = -1; d <= 1; d += 2) {
@@ -1325,7 +1326,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; ctx.stroke();
       if (C.eye) {
-        oval(-d * 0.25 + look * 1.3, -0.45, 3.65, 5); ctx.fillStyle = bean || C.mark === "tux" ? C.dark : C.face; ctx.fill();
+        oval(-d * 0.25 + look * 1.3, -0.45, 3.65 * (o.pupil || 1), 5 * (o.pupil || 1)); ctx.fillStyle = bean || C.mark === "tux" ? C.dark : C.face; ctx.fill();
       }
       if (shine) {
         if (shine < 1) ctx.globalAlpha *= shine;
@@ -1345,7 +1346,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
     ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); ctx.stroke();
   } else {
     const content = o.content ?? (o.mood === "content" ? 1 : 0);
-    const mouth = awake && catEase(awake - 0.32, 0.53) * (1 - content * (1 - smile));
+    const mouth = awake && catEase(awake - 0.32, 0.53) * (1 - content * (1 - (o.pupil ? smile ** 3 : smile)));
     if (mouth) {
       // Stretch the same mouth and tongue with the jaw, in face coordinates.
       const yawn = o.yawn || 0, alpha = ctx.globalAlpha;
@@ -1366,6 +1367,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   }
   if (bean) {
     ctx.restore();
+    if (o.nose) { ctx.save(); ctx.translate(o.nose, 0); }
     // Black nose and a little off-centre ink spot on the upper lip.
     ctx.fillStyle = C.dark;
     ctx.beginPath(); ctx.moveTo(0, 8.5);
@@ -1379,8 +1381,10 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
     if (detail) {
       ctx.fillStyle = "#737182"; oval(-1.2, 5.3, 0.85, 0.4, -0.2); ctx.fill();
     }
+    if (o.nose) ctx.restore();
     return;
   }
+  if (o.nose) { ctx.save(); ctx.translate(o.nose, 0); }
   ctx.fillStyle = "#EE7589";
   ctx.beginPath(); ctx.moveTo(0, 10.7);
   ctx.bezierCurveTo(-1, 10.7, -4.4, 7, -1.8, 7);
@@ -1389,6 +1393,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   if (detail) {
     ctx.fillStyle = "#FFC7CA"; oval(-0.95, 8, 0.7, 0.36, -0.25); ctx.fill();
   }
+  if (o.nose) ctx.restore();
 }
 
 // Distance from the face centre to the top of the tallest hats, including trim.
