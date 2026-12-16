@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --polish [baseline git ref]
 // node tools/check-catanim.js --life [baseline git ref]
 // node tools/check-catanim.js --review [baseline git ref]
 // node tools/check-catanim.js --review2 [baseline git ref]
@@ -13,7 +14,8 @@ const { execFileSync } = require("node:child_process");
 const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
-const review = process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
+const polish = process.argv[2] === "--polish";
+const review = polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
 let createCanvas = poseCanvas;
 try { createCanvas = require("@napi-rs/canvas").createCanvas; }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -1225,15 +1227,17 @@ function companionGame(ref) {
   cv.addEventListener = (type, fn) => (listeners[type] ||= []).push(fn);
   const dispatch = (type,x,y) => listeners[type].forEach(fn => fn({ type, pointerId: 7, isPrimary:true, clientX:x, clientY:y }));
   const element = () => ({style:{},dataset:{},addEventListener(){}});
-  const doc = { body:{appendChild(){}}, addEventListener(){}, getElementById:id => id==="game" ? cv : element(),
+  const doc = { body:{appendChild(){}}, addEventListener:cv.addEventListener, getElementById:id => id==="game" ? cv : element(),
     createElement:tag => tag==="canvas" ? createCanvas(1,1) : element() };
   const win = {addEventListener(){}};
+  const data = new Map();
+  const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   Function("window", read("levels-data.js"))(win);
   let seed = 34;
   const math = Object.create(Math);
   math.random = () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
   return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch",
-    source + "\nreturn (" + companionChecks + ")();")(doc,win,{getItem(){},setItem(){}},()=>({}),math,assert,dispatch);
+    source + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + companionChecks + ")();")(doc,win,storage,()=>({}),math,assert,dispatch);
 }
 
 function companionChecks() {
@@ -1485,7 +1489,7 @@ function companionChecks() {
       }
     }
   }
-  return {guard,study};
+  return {guard,study,...polishChecks(init,step,tap)};
 }
 
 function lifeSheet(ref) {
@@ -1515,6 +1519,354 @@ function lifeSheet(ref) {
 }
 
 
+// Run the real update/render functions. Only the platform clock, audio,
+// storage and events are simulated. Each captured pose owns a fresh game.
+function polishChecks(init, step, tap) {
+  function scene(where, calm = false) {
+    const b = init(where,390,844);
+    S.calm = calm;
+    toastMsg = null; xmasYear = 0;
+    calendarMinute = Math.floor(Date.now()/60000);
+    if (pet) pet.until = Infinity;
+    return b;
+  }
+  function jump(sp) {
+    const mark = petFoot(sp);
+    Object.assign(pet,mark,{fy:mark.feet});
+    petGo(pet,petSeat(sp));
+  }
+  function workload(i) {
+    scene(i < 3 || i === 7 ? "home" : "room");
+    if (i >= 7) return {draw:render,ctx};
+    const hats = ["","","santa","wizard","santa","party","beanie"];
+    const necks = ["","","sweater","scarf","sweater","bowtie","collar"];
+    S.hat=hats[i]; S.neck=necks[i];
+    if (i===3) {
+      pet.k=150/PET_S; pet.x=80;
+      petGo(pet,{x:280,feet:pet.fy,k:pet.k,face:1}); step(1.8);
+    }
+    if (i===5) { jump("sill"); step(1.65); }
+    if (i===4 || i===6) {
+      const sp=i===4?"post":"bed";
+      S.room.put[sp]=i===4?"o_rope":"b_basket";
+      petArrive(pet,petSeat(sp)); step(i===4?1.31:1.6);
+    }
+    const original=drawCat;
+    let args;
+    drawCat=(x,y,s,key,o)=>{args=[195,422,s,key,o];};
+    if (!i) {
+      cell=60;
+      drawFloorCat(0,0,{color:"k",seed:1,peek:1},1,0);
+    } else if (i<3) drawHomeCat(195,422,homeStage().cs);
+    else drawPetBody(pet,petMotion(pet));
+    drawCat=original;
+    const draw=()=>drawCat(...args);
+    if (!i) {
+      // Seed 0 is still flicking an ear at this timestamp.
+      draw();
+      assert(CAT_SHAPES.k.nap && args[2]===57, "sleeper must use the head cache");
+    }
+    return {draw,ctx};
+  }
+  function rate(where,calm,quiet) {
+    const life=scene(where,calm);
+    if(quiet) life.next=life.blinkAt=life.dwell=Infinity;
+    last=0; lastDraw=-Infinity; lastInput=-9;
+    let count=0;
+    const paint=render;
+    render=()=>{count++; paint();};
+    for (let i=1;i<=360;i++) {
+      frame(i*1000/60);
+      if (i===60) count=0;
+    }
+    assert(!frameError);
+    return count/5;
+  }
+  function prepare(kind) {
+    const b = scene(kind==="sill" || kind==="shelf" || kind==="nap" || kind==="basket" ? "room" :
+      kind==="mycat" ? "mycat" : "home");
+    if (kind==="home") homeCat.squishT=stageTime();
+    if (kind==="purr") tap(b,"head");
+    if (kind==="mycat") beanReact(b,"surprised",1);
+    if (kind==="sill" || kind==="shelf") jump(kind);
+    if (kind==="nap" || kind==="basket") {
+      const sp=kind==="nap"?"cush":"bed";
+      S.room.put[sp]=kind==="nap"?"c_round":"b_basket";
+      petArrive(pet,petSeat(sp));
+    }
+    return b;
+  }
+  function strip(kind,times,paint) {
+    prepare(kind);
+    const start=time;
+    for (const age of times) {
+      step(start+age); render();
+      const h=homeStage(), {ox,oy,k}=roomAt;
+      if (kind==="sill") paint(cv,ox+222*k,oy+207*k,308*k);
+      else if (kind==="nap" || kind==="basket") paint(cv,ox+pet.x*k,oy+(pet.fy-28)*k,115*k);
+      else if (kind==="purr") paint(cv,h.cx,h.catY+45,179);
+      else paint(cv,h.cx,h.catY+13,363);
+    }
+  }
+  function trace(kind,hz,digest) {
+    const b=prepare(kind), samples=[], start=time;
+    let shadows=0, min=1, peak=0, ledge=0, light=Infinity, heavy=0;
+    const shadow=contactShadow, fill=ctx.fill;
+    contactShadow=(x,y,rx,ry,h,w=1,onLedge)=>{
+      if(w>0 && rx>0 && ry>0) {
+        ctx.fill=function(...args) {
+          shadows+=ctx.globalAlpha;
+          if(pet && y===SPOT_AT[kind]?.y+3) ledge+=ctx.globalAlpha;
+          return fill.apply(this,args);
+        };
+        shadow(x,y,rx,ry,h,w,onLedge);
+        ctx.fill=fill;
+      }
+    };
+    const draws = kind==="sill" || kind==="shelf" ? 1.4 : 1.1;
+    for(let i=1;i<=Math.round(draws*hz);i++) {
+      const age=i/hz;
+      time=start+age; update(1/hz);
+      shadows=ledge=0; render();
+      assert(shadows>.25,kind+" shadow at "+age);
+      if(kind==="home") {
+        const sink=cushionSink(homeCat.options.hop,age-.52);
+        min=Math.min(min,sink); peak=Math.max(peak,sink);
+        assert(sink>=0 && sink<.11);
+      }
+      if((kind==="sill" || kind==="shelf") && age>=1.06) assert(ledge>.95,"ledge contact");
+      light=Math.min(light,shadows); heavy=Math.max(heavy,shadows);
+      if(i%(hz/30)===0 && digest) samples.push(digest(ctx.getImageData(0,0,W,H).data));
+    }
+    if(kind==="home") {
+      assert(min===0 && peak>.08 && cushionSink(0,.58)===.032);
+      assert(heavy-light>.5);
+    }
+    if(kind==="mycat") assert(heavy-light>.25);
+    return samples;
+  }
+  function resume(kind) {
+    const b=prepare(kind);
+    step(time+.63); render();
+    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...b.bounds.plume,pet?.clock||0,pet?.move?.t||0];
+    const old=pose();
+    document.hidden=true; dispatch("visibilitychange");
+    frame(10000); frame(20000);
+    document.hidden=false; dispatch("visibilitychange");
+    frame(60000);
+    assert(!frameError);
+    const jump=Math.max(...pose().map((v,i)=>Math.abs(v-old[i])));
+    assert(jump<1e-7,kind+" resume delta "+jump);
+    const at=time;
+    frame(61000);
+    assert(Math.abs(time-at-.05)<1e-9);
+    return jump;
+  }
+  function drift() {
+    const save=ctx.save, restore=ctx.restore;
+    let depth=0;
+    ctx.save=function(){depth++;return save.call(this);};
+    ctx.restore=function(){assert(--depth>=0);return restore.call(this);};
+    for(const [kind,n] of [["home",4000],["sill",5000],["mycat",1000]]) {
+      prepare(kind);
+      for(let i=0;i<n;i++) {
+        time+=1/60; update(1/60); render();
+        const {a,b,c,d,e,f}=ctx.getTransform();
+        assert(depth===0 && a===1 && d===1 && b===0 && c===0 && e===0 && f===0,kind+" drift "+i);
+        if(ctx.getImageData && i%48===0) ctx.getImageData(0,0,1,1);
+      }
+    }
+  }
+  function materials() {
+    scene("room");
+    for(const [id,sp] of [["b_basket","bed"],["b_cloud","bed"],["c_round","cush"]]) {
+      S.room.put[sp]=id; petArrive(pet,petSeat(sp)); step(time+1);
+      const m=petMotion(pet);
+      assert(m.sink>.05 && m.sink<.12);
+      assert(Math.abs(m.y+.37*m.s*m.sy-pet.fy-m.sink*PET_BEDS[id][0])<1e-8);
+      petSit(pet); step(time+.5);
+      assert(petMotion(pet).sink>0);
+      petGo(pet,petHome()); step(time+pet.move.dur-pet.move.t+.01); assert.equal(petMotion(pet).sink,0);
+      pet=newPet();
+    }
+    let cycles=0;
+    for(let i=1;i<1000;i++) {
+      const v=purrShift(i/1000);
+      assert(Math.abs(v)<=.6);
+      if(v>0 && purrShift((i-1)/1000)<=0) cycles++;
+    }
+    assert.equal(cycles,25);
+    S.calm=true; assert.equal(purrShift(.81),0); assert.equal(cushionSink(6,.05),.032);
+  }
+  return {workload,rate,strip,trace,resume,drift,materials};
+}
+
+const workloads=["Sleeper · 57","Home · bare","Home · Santa / sweater","Walk · wizard / scarf",
+  "Scratch · Santa / sweater","Landing · party / bow","Basket · beanie / collar","Full Home","Full bedroom"];
+function benchmark(ref,i,readback) {
+  const {draw,ctx}=companionGame(ref).workload(i);
+  const times=new Float64Array(2000);
+  for(let j=-150;j<times.length;j++) {
+    const start=process.hrtime.bigint();
+    draw();
+    if(readback) ctx.getImageData(0,0,1,1);
+    const ns=process.hrtime.bigint()-start;
+    if(j>=0) times[j]=Number(ns)/1e6;
+    // Bound the backend's deferred command buffer outside the timed calls.
+    if(!readback && j%32===0) ctx.getImageData(0,0,1,1);
+  }
+  times.sort();
+  return [times[1000],times[1900]];
+}
+
+async function allocation(ref,i) {
+  const {draw,ctx}=companionGame(ref).workload(i);
+  for(let j=0;j<150;j++) draw();
+  ctx.getImageData(0,0,1,1);
+  const session=new (require("node:inspector").Session)();
+  session.connect();
+  const post=require("node:util").promisify(session.post.bind(session));
+  try {
+    await post("HeapProfiler.startSampling",{samplingInterval:512,
+      includeObjectsCollectedByMajorGC:true,includeObjectsCollectedByMinorGC:true});
+    for(let j=0;j<500;j++) draw();
+    const {profile}=await post("HeapProfiler.stopSampling");
+    const costs={};
+    function visit(n) {
+      const k=n.callFrame.functionName;
+      costs[k]=(costs[k]||0)+n.selfSize/512000;
+      n.children.forEach(visit);
+    }
+    visit(profile.head);
+    return Object.values(costs).reduce((a,b)=>a+b,0);
+  } finally {session.disconnect();}
+}
+
+
+function polishSheet(ref,rows) {
+  const sheet=createCanvas(1920,2070), g=sheet.getContext("2d");
+  const ink="#302941", cream="#fff8f0", mint="#a1ebda", pink="#ffcebf";
+  g.fillStyle=ink; g.fillRect(0,0,sheet.width,sheet.height);
+  function text(s,x,y,size=19,color=cream,bold=false) {
+    g.fillStyle=color; g.font=(bold?"bold ":"")+size+"px Helvetica"; g.fillText(s,x,y);
+  }
+  // The system Helvetica fallback has no arrow glyph.
+  function comparison(a,b,x,y) {
+    text(a,x,y);
+    const mid=x+g.measureText(a).width+17;
+    g.strokeStyle=mint; g.lineWidth=1.6; g.beginPath();
+    g.moveTo(mid-7,y-6); g.lineTo(mid+7,y-6);
+    g.moveTo(mid+2,y-11); g.lineTo(mid+7,y-6); g.lineTo(mid+2,y-1); g.stroke();
+    text(b,mid+17,y);
+  }
+  text("DROP THE BEAN    /    Weight and contact",30,45,30,cream,true);
+  text("03     •     "+ref+"   /   working tree      •      elapsed seconds",1385,44,18,mint);
+  function strip(y,h,label,kind,times,before=false) {
+    text(label,30,y+27,20,before?pink:mint,true);
+    let i=0;
+    const width=1860/times.length;
+    companionGame(before?ref:null).strip(kind,times,(cv,cx,cy,size)=>{
+      const x=30+i*width;
+      const w=width-3, sourceW=size*w/h;
+      g.fillStyle=cream; g.fillRect(x,y+39,w,h);
+      g.drawImage(cv,cx-sourceW/2,cy-size/2,sourceW,size,x,y+39,w,h);
+      text(times[i].toFixed(3),x+5,y+h+58,16);
+      i++;
+    });
+  }
+  const hop=[0,.08,.15,.23,.31,.45,.52,.57,.70,1.08];
+  strip(67,176,"HOME    /    Before", "home",hop,true);
+  strip(312,176,"HOME    /    After                                          Lift at 0.10 s     •     Touch at 0.52 s     •     Spring recovery", "home",hop);
+  strip(557,296,"SILL    /    Floor to ledge                              Front contact at 1.06 s     •     Hind paws follow 95 ms later","sill",
+    [0,.32,.43,.57,.71,.85,.99,1.06,1.155,1.33]);
+  const nap=[0,.1,.18,.26,.34,.43,.54,.68,.84,1.08];
+  strip(924,147,"ROOM    /    Cushion nap before","nap",nap,true);
+  strip(1140,147,"ROOM    /    Cushion nap after","nap",nap);
+  strip(1356,185,"PURR    /    Slow study                                  25 Hz     •     5 ms between frames","purr",
+    Array.from({length:8},(_,i)=>.80+i*.005));
+  text("Render cost in milliseconds",30,1652,24,mint,true);
+  text("390 × 844   /   DPR 1   /   150 warm-ups + 2,000 calls   /   Node "+process.version+"   /   @napi-rs/canvas",30,1685,17);
+  const col=[30,352,564,775];
+  ["Pose or screen","Median","p95","Median + readback"].forEach((s,i)=>text(s,col[i],1724,19,pink,true));
+  rows?.times.forEach((row,i)=>{
+    text(workloads[i],30,1758+i*32,19);
+    row.forEach(([a,b],j)=>comparison(a.toFixed(3),b.toFixed(3),col[j+1],1758+i*32));
+  });
+  text("V8 sampling    /    KiB per render",1090,1652,24,mint,true);
+  text("500 renders   /   512-byte interval, including collected objects",1090,1685,17);
+  rows?.alloc.forEach(([a,b],i)=>{
+    text(i?"Bedroom":"Home",1090,1728+i*33);
+    comparison(a.toFixed(2),b.toFixed(2),1300,1728+i*33);
+    text(((b/a-1)*100).toFixed(1)+"%",1540,1728+i*33,19,mint,true);
+  });
+  text("Draws per second    /    Simulated 60 Hz",1090,1820,24,mint,true);
+  ["Stage","Normal","Calm","Quiet Calm"].forEach((s,i)=>text(s,1090+200*i,1860,19,pink,true));
+  rows?.rates.forEach((row,i)=>{
+    text(["Home","Room","My Cat"][i],1090,1898+33*i);
+    row.forEach((pair,j)=>comparison(String(pair[0]),String(pair[1]),1290+200*j,1898+33*i));
+  });
+  text("30 / 60 / 120 Hz     •     "+(rows?.frames||0)+" matched frames     •     Identity after 10,000 renders",1090,2022,18,mint);
+  fs.writeFileSync("review-polish.png",sheet.toBuffer("image/png"));
+}
+
+// Keep V8 optimization history from earlier scenes out of the samples.
+// A new process gives each revision exactly the same 150 warm-up calls.
+function isolatedAllocation(ref,i) {
+  return Number(execFileSync(process.execPath,[__filename,"--allocation",String(i),ref || ""],{encoding:"utf8"}));
+}
+if (process.argv[2]==="--allocation") {
+  allocation(process.argv[4],Number(process.argv[3])).then(n=>console.log(n));
+  return;
+}
+function polishGuard(ref,review) {
+  const digest=data=>require("node:crypto").createHash("sha256").update(data).digest("hex");
+  const rows={times:[],rates:[],alloc:[],frames:0};
+  companionGame().materials();
+  for(const kind of ["home","sill","shelf","nap","basket","purr","mycat"]) {
+    const trace=companionGame().trace(kind,30,digest);
+    for(const hz of [60,120]) assert.deepEqual(companionGame().trace(kind,hz,digest),trace,kind+" at "+hz+" Hz");
+    rows.frames+=trace.length;
+    companionGame().resume(kind);
+  }
+  console.log(rows.frames+" identical RGBA frames at 30/60/120 Hz, loaded cushions, shadow coverage, purr and resume pass");
+  companionGame().drift();
+  console.log("10,000 full renders, balanced saves and identity transforms");
+  for(const i of [7,8]) {
+    // The ordinary guard also works in a source archive without Git.
+    const before=ref ? isolatedAllocation(ref,i) : i===7 ? 36 : 50;
+    const after=isolatedAllocation(null,i);
+    console.log(workloads[i],"KiB/render",before,after);
+    rows.alloc.push([before,after]);
+    if(i===7) assert(after<=before*.70,"Home must cut allocation by at least 30%");
+  }
+  for(const where of ["home","room","mycat"]) {
+    const rate=[];
+    for(const [calm,quiet] of [[false,false],[true,false],[true,true]]) {
+      const pair=(ref?[ref,null]:[null]).map(version=>companionGame(version).rate(where,calm,quiet));
+      if(quiet || !calm) assert.equal(pair.at(-1),quiet?20:60);
+      rate.push(pair);
+    }
+    console.log(where,"normal, Calm and quiet Calm draws/s",rate);
+    rows.rates.push(rate);
+  }
+  if(!review) return;
+  for(let i=0;i<workloads.length;i++) {
+    const row=[];
+    for(const readback of [false,true]) {
+      const a=benchmark(ref,i,readback), b=benchmark(null,i,readback);
+      row.push([a[0],b[0]]);
+      if(!readback) row.push([a[1],b[1]]);
+    }
+    console.log(workloads[i],"median, p95, median with readback",JSON.stringify(row));
+    rows.times.push(row);
+  }
+  polishSheet(ref,rows);
+}
+
+if (polish) {
+  polishGuard(process.argv[3] || "HEAD",true);
+  return;
+}
 const checks = game(null, poseCanvas());
 companionGame().guard();
 game(null,poseCanvas()).jointGuard();
@@ -1531,6 +1883,12 @@ checks.cadence(false);
 checks.guard();
 if (createCanvas !== poseCanvas) { game().rigInk(false); game().visibility(false); }
 else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility gates");
+if (!review && createCanvas !== poseCanvas) {
+  // BASELINE.md §6 gives the reference KiB per render. --polish
+  // additionally samples the requested Git revision on the same machine.
+  polishGuard(null,false);
+  return;
+}
 if (!review || rig) process.exit(0);
 if (catwalk) { walkSheet(); process.exit(0); }
 const rows = [];

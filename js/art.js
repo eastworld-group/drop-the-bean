@@ -16,11 +16,25 @@ function addRR(x, y, w, h, r) {
 function rr(x, y, w, h, r) { ctx.beginPath(); addRR(x, y, w, h, r); }
 function oval(x, y, rx, ry, rot) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot || 0, 0, Math.PI * 2); }
 
+// Stage-owned contact only. A flat translucent oval needs no gradient
+// or blur. Keep a faint footprint even at the top of the arc.
+function contactShadow(x, y, rx, ry, height, weight = 1, ledge = false) {
+  if (weight <= 0) return;
+  const u = clamp01(height), scale = 1 - .32 * u;
+  ctx.save();
+  ctx.globalAlpha *= weight * (1 - .62 * u);
+  ctx.fillStyle = ledge ? "rgba(47,38,89,0.20)" : "rgba(30,40,100,0.14)";
+  oval(x, y, rx * scale, ry * scale);
+  ctx.fill();
+  ctx.restore();
+}
+
+const PAW_TOES = [-.42, -.15, .15, .42];
 function paw(x, y, s) {
   oval(x, y + s * 0.25, s * 0.42, s * 0.34); ctx.fill();
-  [[-0.42, -0.2], [-0.15, -0.45], [0.15, -0.45], [0.42, -0.2]].forEach(([a, b]) => {
-    oval(x + a * s, y + b * s, s * 0.14, s * 0.18); ctx.fill();
-  });
+  for (let i = 0; i < 4; i++) {
+    oval(x + PAW_TOES[i] * s, y - (i === 0 || i === 3 ? .2 : .45) * s, s * .14, s * .18); ctx.fill();
+  }
 }
 
 function drawStar(cx, cy, r, filled) {
@@ -112,6 +126,12 @@ function pressedIn(x, y, w, h) {
 }
 
 // Expand small drawings around their center without changing the artwork.
+function placeButton(box, x, y, w, h) {
+  if (box.x !== x || box.y !== y || box.w !== w || box.h !== h) {
+    box.x = x; box.y = y; box.w = w; box.h = h;
+  }
+  buttons.push(box);
+}
 function tapBox(x, y, w, h) {
   const width = Math.max(44, w), height = Math.max(44, h);
   return { x: x + (w - width) / 2, y: y + (h - height) / 2, w: width, h: height };
@@ -129,8 +149,9 @@ function pressFeedback(x, y, w, h) {
   scaleAt(x + w / 2, y + h / 2, 1 - 0.06 * k);
   return k * 2;
 }
+const EMPTY_OPTIONS = {};
 function roundButton(x, y, size, icon, onTap, o) {
-  o = o || {};
+  o = o || EMPTY_OPTIONS;
   ctx.save();
   const down = o.dim ? 0 : pressFeedback(x, y, size, size);
   const cx = x + size / 2, cy = y + size / 2 + (S.calm ? 0 : down);
@@ -151,7 +172,7 @@ function roundButton(x, y, size, icon, onTap, o) {
 // One button system: "primary" is orange and filled (the main thing to do), the rest are cream
 // with a warm outline, and o.quiet is plain text. o.fill can still tint a second button.
 function pillButton(x, y, w, h, text, onTap, primary, o) {
-  o = o || {};
+  o = o || EMPTY_OPTIONS;
   ctx.save();
   const down = o.dim ? 0 : pressFeedback(x, y, w, h);
   if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
@@ -164,7 +185,12 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
   label(text, x + w / 2, y + h / 2 + 1 + down, Math.round(h * (o.text || 0.38)),
     primary ? "#FFFFFF" : o.quiet ? SOFT : INK, 800, "center", w - 20);
   ctx.restore();
-  if (!o.dim) buttons.push({ ...tapBox(x, y, w, h + 5), onTap });
+  if (!o.dim) {
+    const box = o.box || {};
+    box.onTap = onTap;
+    const bw = Math.max(44, w), bh = Math.max(44, h + 5);
+    placeButton(box, x + (w - bw) / 2, y + (h + 5 - bh) / 2, bw, bh);
+  }
 }
 
 function pill(x, y, w, h, fill) {
@@ -177,13 +203,25 @@ function card(x, y, w, h) {
   rr(x, y, w, h, 28); ctx.fillStyle = "#FFFFFF"; ctx.fill();
 }
 
+// Bounded by the visible label set. Reuse the selected font, never
+// TextMetrics or pixels. A changed width or string requires a fresh fit.
+const labelFonts = new Map();
 function label(text, x, y, size, color, weight, align, maxW) {
   ctx.save();
   size = Math.max(14, size);
-  ctx.fillStyle = color || INK; ctx.font = `${weight || 800} ${size}px ${FONT}`;
-  while (maxW && size > 14 && ctx.measureText(text).width > maxW) {
-    size = Math.max(14, size - 1);
-    ctx.font = `${weight || 800} ${size}px ${FONT}`;
+  ctx.fillStyle = color || INK;
+  weight = weight || 800;
+  const fit = labelFonts.get(text);
+  if (fit && fit.width === maxW && fit.size === size && fit.weight === weight) ctx.font = fit.font;
+  else {
+    const initial = size;
+    let font = ctx.font = weight + " " + size + "px " + FONT;
+    while (maxW && size > 14 && ctx.measureText(text).width > maxW) {
+      size = Math.max(14, size - 1);
+      font = ctx.font = weight + " " + size + "px " + FONT;
+    }
+    if (labelFonts.size >= 128) labelFonts.clear();
+    labelFonts.set(text, { width: maxW, size: initial, weight, font });
   }
   ctx.textAlign = align || "center"; ctx.textBaseline = "middle";
   if (maxW) ctx.fillText(text, x, y, maxW);
@@ -1528,7 +1566,7 @@ let nextCatMotion = Infinity;
 // wake blends the curled and seated poses. Awake cats blink without losing
 // their smile. A sad mood takes precedence over the petting squint.
 function drawCat(cx, cy, s, key, o) {
-  o = o || {};
+  o = o || EMPTY_OPTIONS;
   const C = CATS[key], shape = CAT_SHAPES[key];
   const paint = shape.paint || (shape.paint = catPaint(C));
   const seed = o.seed || 0, tt = time + seed, w = clamp01(o.wake || 0);
@@ -1789,9 +1827,8 @@ function twinkle(x, y, r, target = ctx) {
 // Only the player's own cat is dressed up.
 // Each cat keeps her own outfit: the one she is dressing now wears S.hat and S.neck, every
 // other cat wears what she last put on that cat in My cat (S.wear), or nothing.
-const wornBy = key => (key === S.hero ? [S.hat, S.neck] : (S.wear && S.wear[key]) || ["", ""]);
-const hatFor = key => wornBy(key)[0] || "";
-const neckFor = key => wornBy(key)[1] || "";
+const hatFor = key => (key === S.hero ? S.hat : S.wear?.[key]?.[0]) || "";
+const neckFor = key => (key === S.hero ? S.neck : S.wear?.[key]?.[1]) || "";
 
 /* ---------- a cat hiding under a blanket ---------- */
 function drawBlanket(cx, cy, s, seed) {
