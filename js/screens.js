@@ -52,7 +52,8 @@ function showLevel(i) { page = pageOf(Math.max(0, Math.min(LEVELS.length - 1, i)
 const TAB_H = 62;
 const TABS = [["levels", "t_levels"], ["mycat", "mycat"], ["home", "t_home"], ["room", "t_room"], ["album", "album"]];
 const tabTop = () => H - safeArea().b - TAB_H;          // where the tab bar starts: screens keep above it
-const hasTabs = () => ["home", "levels", "room", "album"].includes(screen) || (screen === "mycat" && S.setup);
+const TAB_SCREENS = ["home", "levels", "room", "album"];
+const hasTabs = () => TAB_SCREENS.includes(screen) || (screen === "mycat" && S.setup);
 // Keep the old indicator until the new selection has been drawn once.
 const indicators = new Map();
 function indicator(key, index, draw) {
@@ -104,18 +105,22 @@ function tabIcon(id, cx, cy, k, col) {
     oval(cx + 5 * k, cy - 4 * k, 2 * k, 2 * k); ctx.fill();
   }
 }
+const tabButtons = TABS.map(([id, key]) => ({ id, title: t(key), onTap: () => { if (screen !== id) goTab(id); } }));
 function drawTabBar() {
-  const y = tabTop(), s = safeArea(), w = W / TABS.length;
+  const bottom = safeArea().b, y = H - bottom - TAB_H, w = W / TABS.length;
   ctx.fillStyle = "rgba(20, 28, 90, 0.10)"; ctx.fillRect(0, y - 3, W, 3);
-  ctx.fillStyle = "#FFFDF8"; ctx.fillRect(0, y, W, TAB_H + s.b);
-  chipIndicator("main", TABS.findIndex(([id]) => id === screen), w / 2, y, w);
-  TABS.forEach(([id, key], i) => {
+  ctx.fillStyle = "#FFFDF8"; ctx.fillRect(0, y, W, TAB_H + bottom);
+  let active = -1;
+  for (let i = 0; i < TABS.length; i++) if (TABS[i][0] === screen) active = i;
+  chipIndicator("main", active, w / 2, y, w);
+  for (let i = 0; i < TABS.length; i++) {
+    const box = tabButtons[i], id = box.id;
     const cx = w * (i + 0.5), on = screen === id || (id === "levels" && screen === "chapters"), mid = id === "home";
     if (mid) { ctx.fillStyle = on ? "#FFE9C7" : "#F3EEE6"; oval(cx, y + 22, 24, 20); ctx.fill(); }
     tabIcon(id, cx, y + 21, mid ? 1.15 : 1, on ? INK : "#7C84B0");
-    fitLabel(t(key), cx, y + 47, 13, w - 4, on ? INK : SOFT, on ? 900 : 700);
-    buttons.push({ x: w * i, y, w, h: TAB_H + s.b, onTap: () => { if (screen !== id) goTab(id); } });
-  });
+    fitLabel(box.title, cx, y + 47, 13, w - 4, on ? INK : SOFT, on ? 900 : 700);
+    placeButton(box, w * i, y, w, TAB_H + bottom);
+  }
 }
 
 /* ---------- top bar: coins (opens the Shop), stars, and a quiet gear (Settings) ---------- */
@@ -153,19 +158,30 @@ function noticeFavorite(win) {
   lastWin = win;
   homeFavorite = S.favorites.length && shopList("favorites").find(q => !shopOwned(q) && shopPrice(q) <= S.coins);
 }
+// Home controls keep their slots. Re-evaluate eligibility every draw,
+// including gift priority and the cat that currently owns the hit zone.
+const homeUI = {
+  bank: { onTap: () => openShop(screen) },
+  shop: { text: .46, box: {} }, play: { text: .36, box: {} },
+  settings: { onTap: () => { overlay = { kind: "settings", t: 0, delay: 0 }; } },
+  cat: {}, daily: { onTap: () => startLevel(dailyIndex(), true) },
+  week: { onTap: () => { overlay = { kind: "calendar", t: 0, delay: 0, at: time }; } },
+  chapter: { onTap: () => { showLevel(homeUI.next); goTab("levels"); } },
+  start: () => startLevel(homeUI.next),
+};
 function topBar() {
   coinPill(16, topY + 2);
-  buttons.push({ x: 16, y: topY - 2, w: 86, h: 44, onTap: () => openShop(screen) });
+  placeButton(homeUI.bank, 16, topY - 2, 86, 44);
   const middle = (W - 44) / 2;
   if (screen === "home") {
-    pillButton(middle - 32, topY + 2, 64, 34, t("shop"), () => openShop(), false, { text: 0.46 });
+    pillButton(middle - 32, topY + 2, 64, 34, WORDS.en.shop, openShop, false, homeUI.shop);
   } else readyChest(middle, topY - 2);
   starPill(W - 16 - 44 - 86, topY + 2);
   const gx = W - 16 - 22, gy = topY + 19;                     // the gear
   ctx.strokeStyle = SOFT; ctx.fillStyle = SOFT; ctx.lineWidth = 3.2; ctx.lineCap = "round";
   for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * 8, gy + Math.sin(a) * 8); ctx.lineTo(gx + Math.cos(a) * 12, gy + Math.sin(a) * 12); ctx.stroke(); }
   ctx.lineWidth = 3; oval(gx, gy, 8, 8); ctx.stroke();
-  buttons.push({ x: gx - 22, y: topY, w: 44, h: 44, onTap: () => { overlay = { kind: "settings", t: 0, delay: 0 }; } });
+  placeButton(homeUI.settings, gx - 22, topY, 44, 44);
 }
 
 /* ---------- the stage ---------- */
@@ -425,10 +441,27 @@ function beanOffsets(b, now = b.now) {
   return q;
 }
 
+function beanTwitch(t) {
+  return catPulse(t, .24) - .32 * catPulse(t - .24, .29);
+}
+// Reuse the drawing options per companion. Clear every additive channel
+// before layering the base pose, the scheduler and touch over each other.
+function beanOptions(owner) {
+  const o = owner.options || (owner.options = { still: true, noShadow: true });
+  o.look = o.tilt = o.nod = o.lean = o.shift = o.hop = o.gazeY = 0;
+  o.earL = o.earR = o.tuck = o.stretch = o.yawn = o.kneadL = o.kneadR = 0;
+  o.blink = o.smile = o.content = o.wrap = o.groom = o.lick = o.nose = 0;
+  o.contact = o.follow = o.neckJoint = o.headLook = o.tailCurl = o.tailWag = null;
+  o.pupil = o.sway = o.swish = undefined;
+  o.haunch = 0; o.sx = o.sy = 1;
+  return o;
+}
 // Apply offsets in the same fitted, local coordinate system as drawCat.
 // A travelling or occupied Room cat retains her authored contacts and gaze.
 function beanPose(b, o, weight = 1) {
-  const now = b.now, q = beanOffsets(b), m = beanMoodMix(b, now);
+  // A sub-nanosecond residue at a cue boundary must not select a
+  // different paw contour. Round the paint sample only.
+  const now = Math.round(b.now * 1e9) / 1e9, q = beanOffsets(b, now), m = beanMoodMix(b, now);
   const k = weight * (1 - b.sleep), motion = S.calm ? 0 : k;
   const f = b.finger, age = now - f.at;
   const eyes = lerp(f.eyes, f.tx, 1 - Math.exp(-age / .08));
@@ -440,7 +473,6 @@ function beanPose(b, o, weight = 1) {
   const blinkAge = now - (b.closedAt ?? -9);
   const blink = b.blink === "slow" ? petBeat(blinkAge, 0, .39, .62, 1.14) :
     petBeat(blinkAge, 0, .14, .21, .42) + (b.blink === "double" ? petBeat(blinkAge, .46, .59, .65, .84) : 0);
-  const twitch = t => catPulse(t, .24) - .32 * catPulse(t - .24, .29);
   o.look = (o.look || 0) + k * lerp(q.look + eyes, eyes, track);
   o.headLook = (o.headLook || 0) + k * lerp(q.skull + head, head, track);
   o.gazeY = (o.gazeY || 0) + k * (q.gaze + 1.9 * down);
@@ -453,8 +485,8 @@ function beanPose(b, o, weight = 1) {
   o.smile = Math.max(o.smile || 0, k * (1 - track) * Math.max(q.smile, .36 * m.lids));
   o.pupil = 1 + k * (m.pupil - 1); o.nose = motion * q.nose;
   o.content = Math.max(o.content || 0, k * m.content * (1 - q.yawn));
-  o.earL = (o.earL || 0) + motion * (m.ears + q.ear + q.left - .28 * q.look + twitch(now - (b.leftAt ?? -9)));
-  o.earR = (o.earR || 0) + motion * (m.ears + q.ear + q.right + .32 * q.look + twitch(now - (b.rightAt ?? -9)));
+  o.earL = (o.earL || 0) + motion * (m.ears + q.ear + q.left - .28 * q.look + beanTwitch(now - (b.leftAt ?? -9)));
+  o.earR = (o.earR || 0) + motion * (m.ears + q.ear + q.right + .32 * q.look + beanTwitch(now - (b.rightAt ?? -9)));
   if (!motion) return;
   o.tuck = (o.tuck || 0) + motion * q.tuck;
   o.stretch = (o.stretch || 0) + motion * q.stretch;
@@ -468,16 +500,21 @@ function beanPose(b, o, weight = 1) {
     const left = q.pawL / 1.55 + q.wash + l, right = q.pawR / 1.55 + r;
     const wash = left ? q.wash / left : 0;
     o.groom = motion * q.wash; o.lick = motion * q.lick;
-    o.contact = {
-      "-1": { amount: motion * left, x: lerp(-25, -9 - 10 * q.wipe, wash),
-        y: lerp(16, 15 - 21 * q.wipe, wash) + (l ? 19 * l / left : 0), planted: true },
-      1: { amount: motion * right, x: 25, y: 16 + (r ? 19 * r / right : 0) },
-    };
+    const hands = b.hands || (b.hands = { "-1": { planted: true }, 1: { x: 25 } });
+    hands[-1].amount = motion * left;
+    hands[-1].x = lerp(-25, -9 - 10 * q.wipe, wash);
+    hands[-1].y = lerp(16, 15 - 21 * q.wipe, wash) + (l ? 19 * l / left : 0);
+    hands[1].amount = motion * right;
+    hands[1].y = 16 + (r ? 19 * r / right : 0);
+    o.contact = hands;
   }
-  const curl = o.tailCurl, wag = o.tailWag;
   o.wrap = Math.max(o.wrap || 0, motion * m.wrap);
-  o.tailWag = lag => (wag ? wag(lag) : 0) + motion * beanTail(b, lag, false);
-  o.tailCurl = lag => (curl ? curl(lag) : 0) + motion * (m.curl + beanTail(b, lag, true));
+  const tail = b.tail || (b.tail = {
+    wag: lag => (tail.baseWag ? tail.baseWag(lag) : 0) + tail.weight * beanTail(b, lag, false),
+    curl: lag => (tail.baseCurl ? tail.baseCurl(lag) : 0) + tail.weight * (b.mix.curl + beanTail(b, lag, true)),
+  });
+  tail.weight = motion; tail.baseWag = o.tailWag; tail.baseCurl = o.tailCurl;
+  o.tailWag = tail.wag; o.tailCurl = tail.curl;
 }
 
 // Save the actual head transform and the eight plume joints before another
@@ -485,13 +522,14 @@ function beanPose(b, o, weight = 1) {
 function beanDraw(b, x, y, size, key, o) {
   const h = b.bounds, ratio = cv.width / W || 1, root = ctx.getTransform();
   if (S.calm) o.sway = 0; // sample the same plume joints, with no oscillation
-  o.expression = pose => {
-    const face = ctx.getTransform(), nose = CATS[key].mark === "bean" ? 6 : 8.5;
+  h.ratio = ratio; h.nose = CATS[key].mark === "bean" ? 6 : 8.5;
+  o.expression = h.expression || (h.expression = pose => {
+    const face = ctx.getTransform(), ratio = h.ratio, nose = h.nose;
     h.nx = (face.e + face.c * nose + face.a * (pose.nose || 0)) / ratio;
     h.ny = (face.f + face.d * nose + face.b * (pose.nose || 0)) / ratio;
     h.hx = face.e / ratio; h.hy = face.f / ratio;
     petExpression(pose);
-  };
+  });
   drawCat(x, y, size, key, o);
   const fit = catFit(CAT_SHAPES[key], o.hat, o.wake);
   const co = Math.cos(o.lean || 0), si = Math.sin(o.lean || 0);
@@ -628,12 +666,20 @@ function homeUpdate(dt, time = stageTime()) {
     }
   }
   if (S.calm) { h.fx.length = 0; h.squishT = -9; return; }
-  for (const f of h.fx) { f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt; }
-  if (h.fx.length) h.fx = h.fx.filter(f => f.life > 0);
+  if (h.fx.length) stepHearts(h.fx, dt);
+}
+function stepHearts(effects, dt) {
+  let keep = 0;
+  for (const f of effects) {
+    f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt;
+    if (f.life > 0) effects[keep++] = f;
+  }
+  effects.length = keep;
 }
 function beanPurr(b) {
   if (time < b.soundAt) return;
   b.soundAt = time + 1.3;
+  if (!S.calm) b.purrAt = b.now;
   sfx.purr();
 }
 function purrHome() {
@@ -647,11 +693,34 @@ function purrHome() {
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: .9, max: .9 });
 }
 const homeSeed = () => 3 + HEROES.indexOf(S.hero) * 1.7;
-function drawHomeCat(cx, cy, s, time = stageTime()) {
+// A damped impulse in seconds, sampled analytically so a missed paint
+// cannot delay the cushion. Resting load is 3.2% of the cushion height.
+function cushionSink(hop, land) {
+  if (S.calm) return .032;
+  const impulse = land > 0 && land < .55 ? .135 * Math.exp(-12 * land) * Math.sin(20 * land) : 0;
+  return .032 * (1 - catEase(hop, 3.8)) + impulse;
+}
+function homeSupport(cx, y, s, hop, land) {
+  const sink = cushionSink(hop, land), drop = s * .256 * sink;
+  ctx.save();
+  ctx.translate(cx, y + drop); ctx.scale(1 + .3 * sink, 1 - sink);
+  cushion(0, 0, s * .8, PINK_BED);
+  ctx.restore();
+  contactShadow(cx, y + drop - .018 * s, .35 * s, .058 * s, hop / 7);
+  return drop;
+}
+function purrShift(age) {
+  return S.calm || !(age > 0 && age < PURR_SHOW) ? 0 :
+    .44 * Math.sin(50 * Math.PI * age) * catPulse(age, PURR_SHOW);
+}
+const homeCurl = lag => .65 * catArc(homeCat.tap - .1 - lag, .42);
+const homeWag = lag => .065 * catArc(homeCat.tap - .1 - lag, .42) - .04 * catPulse(homeCat.tap - .52 - lag, .14);
+function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
   const h = homeCat, seed = homeSeed(), t = time + seed, tap = time - h.squishT;
-  const pose = { wake: 1 - (h.life?.sleep || 0), hat: S.hat, neck: S.neck, noShadow: true,
-    still: true, seed, wag: 0, neckJoint: h.neck, clock: t, look: 0, tilt: 0,
-    breathe: 1 + (S.calm ? .009 : .014) * Math.sin(t * 1.5) };
+  const pose = beanOptions(h);
+  pose.wake = 1 - (h.life?.sleep || 0); pose.hat = S.hat; pose.neck = S.neck;
+  pose.seed = seed; pose.wag = 0; pose.neckJoint = h.neck; pose.clock = t;
+  pose.breathe = 1 + (S.calm ? .009 : .014) * Math.sin(t * 1.5);
   if (!S.calm) {
     // Retain the holiday gift's scripted hop and its baked spring response.
     const jump = catArc(tap - .1, .42);
@@ -662,8 +731,7 @@ function drawHomeCat(cx, cy, s, time = stageTime()) {
     pose.haunch = jump * 1.8 - press * 14;
     pose.earL = flatten; pose.earR = flatten * .87;
     pose.sway = 1; pose.swish = tap;
-    pose.tailCurl = lag => .65 * catArc(tap - .1 - lag, .42);
-    pose.tailWag = lag => .065 * catArc(tap - .1 - lag, .42) - .04 * catPulse(tap - .52 - lag, .14);
+    h.tap = tap; pose.tailCurl = homeCurl; pose.tailWag = homeWag;
     pose.tuck = .56 * jump;
     pose.sx = 1 + press * .65; pose.sy = 1 - press; pose.hop = jump * 7;
     cy += press * s * .4;
@@ -674,6 +742,14 @@ function drawHomeCat(cx, cy, s, time = stageTime()) {
       pose.follow = h.life.follow;
     }
     beanPose(h.life, pose);
+    pose.shift += purrShift(h.life.now - h.life.purrAt);
+  }
+  if (supportY != null) {
+    const r = h.life?.reaction;
+    const land = r?.zone === "surprised" ? h.life.now - r.at - .40 : tap - .52;
+    cy += homeSupport(cx, supportY, s, pose.hop, land);
+  }
+  if (h.life) {
     beanDraw(h.life, cx, cy, s, S.hero, pose);
   } else drawCat(cx, cy, s, S.hero, pose);
 }
@@ -709,10 +785,12 @@ function homeStage() {
   const small = H < 600, playH = small ? 52 : 64;
   const playY = tabTop() - (small ? 14 : 30) - playH;
   const lineY = playY - (small ? 44 : 56), stageTop = topY + (small ? 74 : 86);
+  const prev = homeCat.stage;
+  if (prev && prev.cx === W / 2 && prev.stageTop === stageTop && prev.playY === playY && prev.small === small) return prev;
   const stageH = Math.max(120, lineY - 10 - stageTop);
   const cs = Math.max(80, Math.min(W * 0.66, stageH * 0.66, 260)), cx = W / 2;
   const cushY = stageTop + stageH - cs * 0.22 - (small ? 24 : 34);
-  return { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
+  return homeCat.stage = { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
 }
 const PINK_BED = ["#C9667F", "#F6A9C0", "#FFE1EA"];
 function drawOpening(age) {
@@ -736,24 +814,19 @@ function drawOpening(age) {
     return;
   }
   const land = age - 1.04;
-  const bed = catPulse(land, 0.18) - 0.22 * catPulse(land - 0.18, 0.17);
   const squash = catPulse(land, 0.14) - 0.18 * catPulse(land - 0.14, 0.14);
   ctx.save();
   ctx.globalAlpha *= catPulse(age - 1.35, 0.55);
   glow(cx, cushY - cs * 0.23, cs * 0.92, "#FFCE7A");
   ctx.restore();
-  ctx.save();
-  ctx.translate(cx, cushY + cs * 0.04 * bed);
-  ctx.scale(1 + bed * 0.10, 1 - bed * 0.21);
-  cushion(0, 0, cs * 0.8, PINK_BED);
-  ctx.restore();
+  const fall = clamp01((age - 0.72) / 0.32) ** 2;
+  const drop = homeSupport(cx, cushY, cs, (1 - fall) * 65, land);
   // The last letter settles at 0.72. Start just below its outline,
   // coming forward as she falls, with room for even the tallest hat.
-  if (age >= 1.90) drawHomeCat(cx, catY, cs);
+  if (age >= 1.90) drawHomeCat(cx, catY + drop, cs);
   else if (age >= 0.72) {
-    const fall = clamp01((age - 0.72) / 0.32) ** 2;
     const reach = easeInOutSine((land + 0.15) / 0.14) * (1 - easeInOutSine(land / 0.08));
-    const y = lerp(line + size * 0.8 + cs * 0.34, catY, fall) + cs * (0.063 * squash + 0.04 * bed - 0.04 * reach);
+    const y = lerp(line + size * 0.8 + cs * 0.34, catY, fall) + drop + cs * (0.063 * squash - 0.04 * reach);
     const stir = easeInOutSine((age - 1.60) / 0.30);
     ctx.save();
     ctx.globalAlpha *= easeInOutSine((age - 0.72) / 0.08);
@@ -796,13 +869,12 @@ function drawOpening(age) {
   }
   ctx.restore();
 }
+function beanBusy(b) {
+  return b && (b.action || b.reaction || b.held || b.now < b.blinkEnd ||
+    (b.now >= b.changed && b.now - b.changed < b.blend) || (b.sleep > 0 && b.sleep < 1));
+}
 function homeBusy() {
-  const h = homeCat, now = stageTime();
-  const b = h.life;
-  return !S.calm && (!b || h.fx.length || now - h.squishT < .68 || b.action || b.reaction ||
-    b.held || b.now < b.blinkEnd || b.now - b.changed < b.blend ||
-    (b.print && b.now > b.print.until - .48 && b.now < b.print.until) ||
-    b.now - b.leftAt < .55 || b.now - b.rightAt < .55 || (b.sleep > 0 && b.sleep < 1));
+  return !S.calm || !!beanBusy(homeCat.life);
 }
 
 function drawHome() {
@@ -812,14 +884,16 @@ function drawHome() {
   if (!opening) logo("Drop the Bean", W / 2, topY + (small ? 56 : 64), small ? 17 : 21);
   stageBackdrop(16, stageTop, W - 32, stageH);
   const warmth = S.calm ? 0 : catPulse(time - screenAt, 0.55);
-  if (warmth) animateUntil(screenAt + 0.55);
-  ctx.save(); ctx.globalAlpha *= warmth;
-  glow(cx, catY, cs * 0.75, "rgba(255, 214, 140, 0.62)");
-  ctx.restore();
-  if (!opening) cushion(cx, cushY, cs * 0.8, PINK_BED);
+  if (warmth) {
+    animateUntil(screenAt + .55);
+    ctx.save(); ctx.globalAlpha *= warmth;
+    glow(cx, catY, cs * .75, "rgba(255, 214, 140, 0.62)");
+    ctx.restore();
+  }
   const h = homeCat;
-  if (!opening) drawHomeCat(cx, catY, cs);
-  h.box = { cx, top: catY - cs * 0.5 };
+  if (!opening) drawHomeCat(cx, catY, cs, stageTime(), cushY);
+  if (!h.box) h.box = {};
+  h.box.cx = cx; h.box.top = catY - cs * .5;
   // Her cat keeps the present at her paws until it is opened (day 7: a golden one).
   const gift = giftReady(), gs = Math.max(26, cs * 0.3), gpx = cx + cs * 0.24, gpy = cushY + cs * 0.02;
   if (gift) {
@@ -830,11 +904,19 @@ function drawHome() {
   }
   if (!S.calm) for (const f of h.fx) particle("heart", f.x, f.y, 18, 1 - f.life / f.max, 2);
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
-  buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, bean: gift ? null : h.life, onTap: gift ? openGift : purrHome });
+  homeUI.cat.bean = gift ? null : h.life;
+  homeUI.cat.onTap = gift ? openGift : purrHome;
+  placeButton(homeUI.cat, cx - cs * .36, catY - cs * .55, cs * .72, cs * .95);
   if (gift) buttons.push({ ...tapBox(gpx - gs * 0.8, gpy - gs * 1.25, gs * 1.6, gs * 1.45), onTap: openGift });
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
-  const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
-  if (ready) {
+  const ui = homeUI;
+  const minute = Math.floor(Date.now() / 60000);
+  if (ui.minute !== minute || ui.last !== S.daily.last || ui.streak !== S.daily.streak) {
+    ui.minute = minute; ui.last = S.daily.last; ui.streak = S.daily.streak;
+    ui.ready = !dailyDone(); ui.days = dailyStreak();
+  }
+  const ready = ui.ready, px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
+  if (ready && warmth) {
     ctx.globalAlpha = warmth * 0.55;
     glow(px, py, ps * 0.9, "#FFDC82");
     ctx.globalAlpha = 1;
@@ -844,18 +926,18 @@ function drawHome() {
   ctx.strokeStyle = ready ? "#E0B866" : "#CFC6B8"; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = ready ? "#E0A23A" : "#B9B2A6";                        // a little moon on it
   ctx.beginPath(); ctx.arc(px, py, ps * 0.14, 0.6, Math.PI * 2 - 0.6); ctx.arc(px + ps * 0.07, py, ps * 0.09, -1.05, 1.05, true); ctx.closePath(); ctx.fill();
-  const streak = dailyStreak();
-  fitLabel(ready ? t("daily") : t("daily_done"), px, py + ps * 0.3 + 12, 13, 96, INK, 800);
+  const streak = ui.days;
+  fitLabel(ready ? WORDS.en.daily : WORDS.en.daily_done, px, py + ps * 0.3 + 12, 13, 96, INK, 800);
   if (streak && !small) fitLabel(t("streak", streak), px, py + ps * 0.3 + 28, 13, 96, SOFT, 700);
-  buttons.push({ x: px - 44, y: py - ps * 0.5, w: 88, h: ps + 30, onTap: () => startLevel(dailyIndex(), true) });
+  placeButton(ui.daily, px - 44, py - ps * .5, 88, ps + 30);
   // the gift week: a small present at the bottom right of the stage, the pillow's partner.
   // Tapping it shows the week (one day for each Daily nap won; day 7 is a big one).
   const wx = W - 16 - 46, wr = ps * 0.36;
   ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(wx, py + 3, wr, wr); ctx.fill();
   ctx.fillStyle = "#FFF3D6"; oval(wx, py, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
   drawPresent(wx, py + wr * 0.5, wr * 0.9, false);
-  fitLabel(t("gift_week"), wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
-  buttons.push({ x: wx - 36, y: py - ps * 0.5, w: 72, h: ps + 30, onTap: () => { overlay = { kind: "calendar", t: 0, delay: 0, at: time }; } });
+  fitLabel(WORDS.en.gift_week, wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
+  placeButton(ui.week, wx - 36, py - ps * .5, 72, ps + 30);
 
   readyChest(W - 58, stageTop + 8);
   const fav = homeFavorite;
@@ -871,16 +953,21 @@ function drawHome() {
   // the chapter she is in, with a thin bar: tapping it opens the Levels tab
   ctx.save();
   if (toastMsg && !toastMsg.sticky) ctx.globalAlpha *= 1 - clamp01(toastProgress(toastMsg));
-  const ch = pageOf(next), from = ch * CHAPTER_SIZE, done = LEVELS.slice(from, from + CHAPTER_SIZE).filter((_, i) => S.stars[from + i]).length;
-  fitLabel(t("chapter_line", ch + 1, chapterName(ch), done, Math.min(CHAPTER_SIZE, LEVELS.length - from)), W / 2, lineY + 10, 15, W - 40, INK, 800);
+  const ch = pageOf(next), from = ch * CHAPTER_SIZE, count = Math.min(CHAPTER_SIZE, LEVELS.length - from);
+  let done = 0;
+  for (let i = 0; i < count; i++) if (S.stars[from + i]) done++;
+  if (ui.next !== next || ui.done !== done || ui.resume !== S.spot?.level) {
+    ui.next = next; ui.done = done; ui.resume = S.spot?.level;
+    ui.line = t("chapter_line", ch + 1, chapterName(ch), done, count);
+    ui.caption = S.spot ? t("continue_level", S.spot.level + 1) : t("play", next + 1);
+  }
+  fitLabel(ui.line, W / 2, lineY + 10, 15, W - 40, INK, 800);
   const bw = Math.min(200, W - 80);
   rr(W / 2 - bw / 2, lineY + 24, bw, 6, 3); ctx.fillStyle = "rgba(20, 28, 90, 0.12)"; ctx.fill();
   rr(W / 2 - bw / 2, lineY + 24, Math.max(6, bw * done / CHAPTER_SIZE), 6, 3); ctx.fillStyle = "#5C9E6E"; ctx.fill();
   ctx.restore();
-  buttons.push({ x: W / 2 - bw / 2 - 20, y: lineY - 6, w: bw + 40, h: 44, onTap: () => { showLevel(next); goTab("levels"); } });
-  // the one big button
-  const play = S.spot ? t("continue_level", S.spot.level + 1) : t("play", next + 1);
-  pillButton(W / 2 - 130, playY, 260, playH, play, S.spot ? resumeSpot : () => startLevel(next), true, { text: 0.36 });
+  placeButton(ui.chapter, W / 2 - bw / 2 - 20, lineY - 6, bw + 40, 44);
+  pillButton(W / 2 - 130, playY, 260, playH, ui.caption, S.spot ? resumeSpot : ui.start, true, ui.play);
 }
 
 /* ---------- the Levels tab: the chapter banner and its 25 beds ---------- */
@@ -1128,7 +1215,7 @@ function drawMyCat() {
   }
   const ps = previousLook ? lerp(sizeFor(previousLook.hat), sizeFor(tryHat), blend) : sizeFor(tryHat);
   if (purchase) wearTarget(W / 2, base - ps * 0.52, ps);
-  cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
+  cushion(W / 2, base - ps * 0.32, ps, PINK_BED);
   if (myCatFresh || !portraitLife) {
     portraitLife = beanLife("mycat", () => .5);
     // Start the first touch from the unposed outfit preview.
@@ -1143,9 +1230,12 @@ function drawMyCat() {
   function portrait(key, hat, neck, start, alpha) {
     const age = now - start, wiggle = S.calm ? 0 : catPulse(age, 0.56);
     ctx.globalAlpha = alpha;
-    const pose = { wake: 1, hat, neck, noShadow: true,
-      still: true, breathe: 1 + 0.014 * Math.sin((now + 3) * 1.5), sway: S.calm ? undefined : 0.7, clock: now + 3,
-      lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle };
+    const pose = beanOptions(life);
+    pose.wake = 1; pose.hat = hat; pose.neck = neck;
+    pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
+    pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
+    pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;
+    pose.shift = purrShift(now - life.purrAt);
     if (life.touched > -99) {
       pose.neckJoint = life.neck;
       beanPose(life, pose, 1 - wiggle);
@@ -1155,6 +1245,8 @@ function drawMyCat() {
   }
   ctx.save();
   if (purchase) scaleAt(...purchase.target, purchaseScale());
+  const hop = !S.calm && life.reaction?.zone === "surprised" ? beanOffsets(life).hop : 0;
+  contactShadow(W / 2, base - ps * .14, ps * .34, ps * .055, hop / 7);
   if (previousLook) portrait(previousLook.hero, previousLook.hat, previousLook.neck, previousLook.wiggleT, Math.min(1, 2 - 2 * blend));
   if (blend) portrait(S.hero, tryHat, tryNeck, wiggleT, Math.min(1, 2 * blend));
   ctx.restore();
@@ -1631,9 +1723,8 @@ function shopRoomPreview(q, x, y, w, h) {
   roomTry = style ? { style: q.id } : { spot: q.item.spot, id: inFlight(q.id) ? purchase.before : q.id };
   try {
     R.base({});
-    const order = R.spots.filter(sp => SPOT_AT[sp].layer && roomShow(sp))
-      .sort((a, b) => SPOT_AT[a].layer - SPOT_AT[b].layer || (SPOT_AT[a].depth || 0) - (SPOT_AT[b].depth || 0));
-    for (const sp of order) {
+    for (const sp of roomOrder(R)) {
+      if (!roomShow(sp)) continue;
       const at = SPOT_AT[sp];
       ctx.save(); ctx.translate(at.x, at.y); THINGS[roomShow(sp)](); ctx.restore();
     }
@@ -2468,7 +2559,7 @@ function drawGameChoice(o) {
 // Visual bookkeeping only. finish() has already saved the full reward.
 const coinCount = o => Math.min(o.coins || 0, 4);
 const lastCoin = o => 0.66 + (coinCount(o) - 1) * STAGGER;
-const winDuration = o => Math.max(0.90, lastCoin(o) + 0.20, o.party || o.perfect ? 1.14 : 0);
+const winDuration = o => Math.max(1.00, lastCoin(o) + 0.20, o.party || o.perfect ? 1.14 : 0);
 
 function winRewards(o, y, news) {
   const cx = W / 2, cy = y + 193, age = S.calm ? 2 : o.t;

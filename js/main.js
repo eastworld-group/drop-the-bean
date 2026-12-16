@@ -312,7 +312,7 @@ function placeBox(el, box) {
 }
 function render() {
   nextCatMotion = Infinity;
-  buttons = [];
+  buttons.length = 0;
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
   particlesDrawn = 0;
@@ -362,20 +362,32 @@ function render() {
 // timestamp jitter so a 50 ms interval doesn't cost another refresh.
 const IDLE_MS = 1000 / 20 - 1;
 let last = performance.now(), lastDraw = -Infinity, drawnScreen, frameError = false;
+// The simulation owns all spring and scheduler timestamps. Freeze those
+// together and rebase only the wall clock (also covers bfcache restores).
+function rebaseFrame() {
+  last = null;
+  lastDraw = -Infinity;
+}
+document.addEventListener("visibilitychange", rebaseFrame);
+window.addEventListener("pageshow", rebaseFrame);
 function frame(now) {
   // One bad frame must never freeze the game. Note it once and carry on.
   try {
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now; time += dt;
-    update(dt);
-    if (!opening) musicTick();
+    if (document.hidden) { rebaseFrame(); return; }
+    const dt = last === null ? 0 : Math.min(.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (dt > 0) {
+      time += dt;
+      update(dt);
+      if (!opening) musicTick();
+    }
     // When nothing is moving and nobody is touching, draw less often to save battery.
     // Director's call: in normal mode the home, room and My cat stages keep full frame rate so the cat stays fluid.
     const boardBusy = screen === "game" && (drag || (!S.calm && aim) || assist || thinking || stuckJob ||
       effects.length || popups.length || leaving.length || confetti.length || (!S.calm && introT < 2) ||
       !S.calm && !overlay && (time - lastPushT < 0.6 || time - lastTuckT < 0.52));
     const stageBusy = !overlay && ((screen === "home" && homeBusy()) ||
-      (screen === "mycat" && !S.calm) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel) ||
+      (screen === "mycat" && (!S.calm || beanBusy(portraitLife))) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel) ||
       (screen === "room" && (roomFx.length || roomBusy())));
     const busy = fade > 0 || feedbackBusy() || time - lastInput < 0.6 || (!overlay && time >= nextCatMotion) ||
       boardBusy || stageBusy;
