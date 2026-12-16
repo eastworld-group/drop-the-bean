@@ -774,13 +774,20 @@ const GHOSTS = {
 };
 
 // One path for the view and her gaze. The visitor passes behind the window bars.
-function windowVisitor(t, weight) {
+function windowVisitor(t, weight, v = {}) {
   const view = roomShow("view");
-  const rain = view === "v_rain", stars = view === "v_stars";
-  const f = clamp01((t - 0.18) / 4.9);
-  const x = 328 - 132 * f - 6 * Math.sin(f * Math.PI * 4);
-  const y = rain ? 64 + f * 90 : 78 + 9 * Math.sin(f * 7) + 4 * Math.cos(t * 5);
-  return { x, y, rain, stars, t, alpha: weight * petBeat(f, 0, 0.12, 0.88, 1) };
+  v.rain = view === "v_rain"; v.stars = view === "v_stars"; v.t = t;
+  for (let i = 0; i < 2; i++) {
+    const age = t - i * .08;
+    const f = clamp01((age - .18) / 4.9);
+    // A brief hover by the mullion. The second sample drives the skull.
+    const u = v.rain ? f : f + .035 * Math.sin(4 * Math.PI * f + Math.PI);
+    const x = 328 - 132 * u;
+    const y = v.rain ? 64 + f * 90 : 78 + 9 * Math.sin(u * 7) + 4 * Math.cos(age * 5);
+    if (i) { v.prevX = x; v.prevY = y; }
+    else { v.x = x; v.y = y; v.alpha = weight * petBeat(f, 0, .12, .88, 1); }
+  }
+  return v;
 }
 function drawVisitor(v) {
   if (!v.alpha) return;
@@ -1052,7 +1059,7 @@ function petSpots(spots = []) {
   const room = curRoom();
   spots.length = 0;
   for (const sp of room.spots)
-    if (PET_USES[sp] && (sp === "sill" || sp === "shelf" || roomShow(sp))) spots.push(sp);
+    if ((PET_USES[sp] || PET_VIEWS[sp]) && (sp === "sill" || sp === "shelf" || sp === "kshelf" || roomShow(sp))) spots.push(sp);
   if (room.id === "bedroom" && roomShow("view") !== "v_rain") spots.push("sun");
   if (xmasYear) spots.push("fir");
   return spots;
@@ -1126,7 +1133,7 @@ function newPet() {
   const home = petHome();
   return { room: curRoom(), spot: 0, x: home.x, fy: home.feet, k: home.k, face: home.face, pose: "sit", wake: 1,
     at: null, move: null, aside: false, homeAt: Infinity, since: time, stop: -9, stretch: -9,
-    until: petDelay(true), last: "", life: beanLife("room"), visits: {}, blinkAt: Infinity, swishAt: Infinity,
+    until: petDelay(true), last: "", life: beanLife("room"), visits: {}, frequency: {}, previous: "", outings: 0, blinkAt: Infinity, swishAt: Infinity,
     neck: {}, follow: catFollow(), tailAt: -9, ear: 1, pawSide: 1, paw: 0, rest: 1, sleep: 0, smile: 0, hop: 0, clock: 0, energy: S.calm ? 0 : 1, purred: -9, earAt: Infinity,
     lookAt: Infinity, loafAt: Infinity, yawnAt: Infinity,
     perk: -9, happy: -9, purrAt: -9, meowAt: -9, tapT: -9, rub: 0, feather: null, proud: -9 };
@@ -1392,31 +1399,86 @@ function petPlace(p) {
   p.aside = aside; p.until = petDelay();
   petGo(p, aside ? petAside(curRoom()) : petHome());
 }
+// These are places to *look from*. Keep feet on the floor beside the pond
+// or below the shelf. Only petFoot decides which destinations need a jump.
+const PET_VIEWS = {
+  kview: [116, 326, 1], kcounter: [255, 321, -1], kshelf: [225, 335, 1],
+  gpond: [298, 380, -1], gbird: [251, 323, 1],
+};
+function petDestination(sp) {
+  if (!PET_VIEWS[sp]) return petSeat(sp);
+  const [x, feet, face] = PET_VIEWS[sp];
+  return { sp, x, feet, face, k: 123 / PET_S, id: roomShow(sp), ground: true, pose: "observe" };
+}
+
+// One choice per invitation. Carry it on the destination through redirects
+// and intermediate landings. All durations start at arrival, never departure.
+function petPlan(to, b, rest) {
+  const u = b.random(), sp = to.sp;
+  let duration = 4.2 + u * 1.5;
+  if (to.pose === "nap") {
+    const settle = sp === "cush" ? 1.62 : sp === "bed" ? 1.26 : .64;
+    duration = settle + .85 + 3.4 + 1.45 * u + .7;
+    return { duration, settle };
+  }
+  if (to.pose === "bat") {
+    const loose = to.id === "gy_ball" || to.id === "y_yarn" || to.id === "y_mouse";
+    // A loose toy stays where the paw left it. If it's already far
+    // out, hook it back instead of driving it through the next prop.
+    const origin = loose && rest?.id === to.id ? rest.offset : 0;
+    const distance = loose ? (origin > 17 ? 6 * u : Math.min(36, origin + 12 + u * 24)) : 0;
+    const outcome = !loose ? (to.id === "gy_butterfly" ? "spring" : "inspect") :
+      distance < 17 ? "leave" : distance < 28 ? "chase" : "pounce";
+    return { origin, distance, outcome, duration: (outcome === "leave" ? 3.3 : 4.5) + b.random() };
+  }
+  if (to.pose === "scratch") duration = u < .55 ? 3.42 : 5.8;
+  if (to.pose === "watch" || to.pose === "admire") duration = 5.55 + u;
+  if (to.pose === "eat") duration = 5.15 + .6 * u;
+  if (to.pose === "roll") {
+    const hold = (sp === "sun" ? 2.55 : 1.55) + u * .78;
+    return { hold, duration: hold + 2.42 };
+  }
+  return { duration };
+}
 function petVisit(sp) {
   if (decorating || overlay || !petSpots().includes(sp)) return;
-  pet.last = sp; pet.until = petDelay();
-  petGo(pet, petSeat(sp));
+  const p = pet, b = p.life, to = petDestination(sp);
+  to.plan = petPlan(to, b, p.looseToy);
+  p.nextVisit = null;
+  p.previous = p.last; p.last = sp;
+  p.visits[sp] = b.now + 18;
+  p.frequency[sp] = (p.frequency[sp] || 0) + 1;
+  p.outings++;
+  p.until = time;
+  b.action = b.print = null;
+  petGo(p, to);
 }
-function petIdle(p) {
-  const spots = petSpots();
+function petIdle(p, nearby = false) {
+  const spots = petSpots(), b = p.life;
   if (spots.length && !S.calm) {
-    // Leave explicit invitations unrestricted. For an autonomous visit
-    // prefer a fresh activity, with a quiet break even in a one-toy room.
-    const b = p.life, ready = spots.filter(sp => !(b.now < p.visits[sp]));
-    const fresh = ready.filter(sp => PET_USES[sp] !== PET_USES[p.last]);
-    let chosen, total = 0;
-    for (const sp of fresh.length ? fresh : ready) {
-      const kind = PET_USES[sp];
-      const favourite = b.mood === "sleepy" ? "nap" : b.mood === "curious" ? "watch" :
-        b.mood === "relaxed" || b.mood === "affectionate" ? "roll" : "bat";
-      const weight = (kind === favourite ? 3 : 1) * (sp === p.last ? .12 : 1);
+    const favourite = b.mood === "sleepy" ? "nap" : b.mood === "curious" ? "observe" :
+      b.mood === "relaxed" || b.mood === "affectionate" ? "roll" : "bat";
+    let total = 0, chosen;
+    for (const sp of spots) {
+      if (b.now < p.visits[sp] || (spots.length > 1 && sp === p.last)) continue;
+      if (nearby) {
+        const to = petDestination(sp);
+        if (petFoot(sp) || Math.hypot(to.x - p.x, to.feet - p.fy) > 128) continue;
+      }
+      const kind = PET_USES[sp] || "observe";
+      const familiar = kind === (PET_USES[p.last] || "observe");
+      const weight = (kind === favourite ? 2 : 1) * (sp === p.previous ? .14 : 1) *
+        (familiar ? .6 : 1) / (1 + 3 * (p.frequency[sp] || 0)) ** 2;
       total += weight;
       if (b.random() * total < weight) chosen = sp;
     }
-    if (chosen) {
-      petVisit(chosen);
-      p.visits[chosen] = b.now + 18;
-    } else p.until = time + 2;
+    if (chosen && nearby) {
+      p.nextVisit = petDestination(chosen);
+      p.homeAt = time + .45;
+      p.chain = false;
+    } else if (chosen) petVisit(chosen);
+    else if (nearby) petGo(p, petHome());
+    else p.until = time + 3;
     return;
   }
   // In calm motion she stays put until invited. With no usable things,
@@ -1489,6 +1551,80 @@ function petTurnFollow(p, dt) {
   }
 }
 
+// The Home scheduler has one "free" flag for both expressions and limbs.
+// Reserve the action slots while busy, leaving its eyes and ears running.
+function petLife(p, dt, free) {
+  const b = p.life, next = b.next, attention = b.attention;
+  const awake = !p.aside && p.sleep < .5;
+  if (!free) {
+    b.action = b.print = null;
+    b.next = b.attention = Infinity;
+  }
+  const before = b.action;
+  beanAdvance(b, dt, awake);
+  if (!free) { b.next = next; b.attention = attention; }
+  // Keep the shared lean out of the locked landing prints, including
+  // their gather. Blink and ear deadlines keep advancing across impact.
+  const land = p.move?.jump ? p.move.t - p.move.launch - p.move.air : p.clock - (p.landedAt ?? -9);
+  b.faceWeight = clamp01((b.faceWeight || 0) + (p.aside ? -dt : dt) / .16);
+  b.weight = b.faceWeight * clamp01(Math.max(-.20 - land, land - .22) / .16);
+  const cue = b.action;
+  if (cue && cue !== before && (cue.name === "look" || cue.name === "curiosity")) {
+    // Even the decor she cannot climb can catch her eye. Sample once
+    // per glance and remember the previous target separately from trips.
+    const props = p.room.spots.filter(sp => sp !== p.lastLook && roomShow(sp) &&
+      (SPOT_AT[sp].layer || WINDOW_SPOTS[sp]));
+    const target = props[Math.floor(b.random() * props.length)] ||
+      (p.room.id === "garden" ? "gbird" : p.room.id === "kitchen" ? "kview" : "view");
+    p.lastLook = target;
+    cue.side = Math.sign(p.x - SPOT_AT[target].x) || 1;
+    cue.height = SPOT_AT[target].y < p.fy - PET_S * p.k * .5 ? -1 : 1;
+  }
+}
+function petPause(p, now) {
+  const b = p.life;
+  const stay = p.outings >= 2 || b.random() < .28;
+  p.until = p.since + (stay ? 4.8 + b.random() * 2.2 : 1.6 + b.random() * 1.6);
+  if (!stay) return;
+  p.outings = 0;
+  // Some holds are just eye contact. Leave an invitation due if she's
+  // already waiting for a hand, and leave a breath after a wash.
+  if (b.requests < 2 && now >= b.attention || b.held || b.reaction) return;
+  if (p.pause !== "wash" && !(now < b.cool.wash) && (b.random() < .53 || !b.cool.wash && now > 35)) {
+    p.pause = "wash";
+    beanAction(b, "wash", now + .45);
+  } else {
+    p.pause = p.pause !== "watch" && b.random() < .6 ? "watch" : "listen";
+    if (p.pause === "listen") beanAction(b, "tilt", now + .4);
+  }
+  b.next = Math.max(b.next, now + p.until - p.since);
+}
+const PET_BITES = [.70, 2.39, 4.06];
+const PET_LAPS = [.70, .99, 1.28, 2.39, 2.68, 3.77, 4.06];
+function petVisitClock(p, dt) {
+  const at = p.at, t = time - p.since;
+  if (at && !p.move && at !== p.arrival && p.pose === at.pose) {
+    p.arrival = at; p.nextVisit = null;
+    at.plan ||= petPlan(at, p.life, p.looseToy);
+    p.homeAt = p.since + at.plan.duration;
+    p.chain = !petFoot(at.sp) && p.pose !== "nap" && p.outings === 1 && p.life.random() < .55;
+  }
+  if (p.aside) p.looseToy = null;
+  else if (p.pose === "bat" && at?.plan?.distance && !S.calm) {
+    const rest = p.looseToy || (p.looseToy = { pivot: {} });
+    rest.id = at.id; rest.sp = at.sp;
+    petRollToy(rest, at, t);
+  }
+  if (S.calm) p.sleep = Number(p.pose === "nap");
+  else if (p.pose === "nap" && at) {
+    const settle = at.plan?.settle ?? .3;
+    p.sleep = clamp01((t - settle - .12) / .65) * clamp01((p.homeAt - time) / .55);
+  } else p.sleep = clamp01(p.sleep + (p.pose === "nap" ? dt / .8 : -dt / PET_BLEND));
+  p.wake = 1 - petEase(p.sleep);
+  if (!S.calm && p.pose === "eat" && at.id !== "kb_fountain")
+    for (const hit of PET_BITES) if (t >= hit && t - dt < hit) sfx.slide();
+}
+
 // Freeze the room clock off screen. Re-enter on the very same stride,
 // even when a menu has been up for several minutes.
 let roomPaused = null;
@@ -1503,7 +1639,9 @@ function roomUpdate(dt) {
     if (!p.move && !p.at) p.until = petDelay(true);
   }
   if (p.room !== curRoom()) {
-    p.room = curRoom(); p.last = ""; p.aside = decorating;
+    p.room = curRoom(); p.last = p.previous = ""; p.aside = decorating;
+    p.frequency = {}; p.visits = {}; p.outings = 0;
+    p.arrival = p.looseToy = p.nextVisit = p.lastLook = null;
     strokeAt = p.feather = null; roomFx.length = 0; p.until = petDelay(true);
     petGo(p, decorating ? petAside(p.room) : petHome());
   }
@@ -1520,44 +1658,35 @@ function roomUpdate(dt) {
   stepFeather(p, dt);
   const toy = p.feather;
   const paw = !S.calm && toy && !p.move && toy.ty < p.room.wallY - 26 ?
-    catPulse(toy.still % 1.26, 0.50) * petEase(toy.weight) : 0;
+    .74 * petBeat(toy.still, .08, .32, .67, .98) * petEase(toy.weight) : 0;
   if (!p.paw && paw) p.pawSide = Math.sign(toy.x - p.x) || 1;
   p.paw = paw || (!S.calm && toy && toy.ty >= p.room.wallY - 26 ? Math.max(0, p.paw - dt * 5) : 0);
   petPlace(p);
   petTurnFollow(p, dt);
-  if (p.move) petStep(p, dt);
-  else if (!S.calm && !p.aside && !p.feather && !p.life.held && time >= p.perk && !overlay) {
-    if (time >= p.homeAt) petGo(p, petHome());
-    else if (!p.at && !p.life.action && !p.life.reaction && time >= p.until) petIdle(p);
+  if (p.move) {
+    petStep(p, dt);
+    if (!p.move && !p.at && !p.aside && !p.feather && !p.life.held && !p.life.reaction && !overlay && !S.calm)
+      petPause(p, p.life.now + dt - (time - p.since));
+  }
+  petVisitClock(p, dt);
+  // Decide on the same 30 Hz boundaries as beanDecide, independent of
+  // how many subframes displayed the preceding action.
+  const decision = p.life.tick + 1 <= (p.life.now + dt) * 30 + 1e-7;
+  if (decision && !p.move && !S.calm && !p.aside && !p.feather && !p.life.held && time >= p.perk && !overlay) {
+    if (time >= p.homeAt) {
+      if (p.pose === "nap") p.stretch = time;
+      if (p.nextVisit && p.at && p.pose === p.at.pose && petSpots().includes(p.nextVisit.sp))
+        petVisit(p.nextVisit.sp);
+      else if (p.chain && p.at && p.pose === p.at.pose) petIdle(p, true);
+      else petGo(p, petHome());
+    } else if (!p.at && !p.life.action && !p.life.reaction && time >= p.until) petIdle(p);
   }
   const resting = !p.move && !p.at && !p.aside && !p.feather && p.pose === "sit" && time >= p.perk;
-  const available = !p.aside && !p.move && !p.feather && p.pose === "sit" && time >= p.stretch + 1.35;
-  if (!overlay) {
-    const before = p.life.action;
-    beanAdvance(p.life, dt, resting && available && time >= p.proud + 1.36);
-    const cue = p.life.action;
-    if (cue && cue !== before && (cue.name === "look" || cue.name === "curiosity")) {
-      const toy = p.room.id === "garden" ? "gtoy" : "toy";
-      const target = p.room.spots.includes(toy) && roomShow(toy) && p.life.random() < .6 ? toy :
-        p.room.id === "garden" ? "gbird" : p.room.id === "kitchen" ? "kview" : "view";
-      // Room paints the head in mirrored coordinates.
-      cue.side = Math.sign(p.x - SPOT_AT[target].x) || 1;
-      cue.height = SPOT_AT[target].y < p.fy - PET_S * p.k * .5 ? -1 : 1;
-    }
-    p.life.weight = clamp01((p.life.weight || 0) + (available ? dt : -dt) / .16);
-    if (!p.life.weight) p.life.action = p.life.print = null;
-  }
+  if (!overlay) petLife(p, dt, resting && time >= p.stretch + 1.35 && p.clock >= p.proud + 1.36);
   const approach = (v, on) => clamp01(v + (on ? dt : -dt) / PET_BLEND);
   p.rest = approach(p.rest, resting);
   p.energy = approach(p.energy, !S.calm && !overlay);
-  p.sleep = S.calm ? Number(p.pose === "nap") :
-    p.pose === "nap" ? clamp01(p.sleep + dt / 0.80) : approach(p.sleep, false);
-  p.wake = 1 - petEase(p.sleep);
   p.smile = approach(p.smile, time < p.happy);
-  if (!S.calm && p.pose === "eat" && p.at.id !== "kb_fountain") {
-    const bite = (time - p.since) % 1.6;
-    if (bite >= 0.84 && bite - dt < 0.84 && time - p.since < 5) sfx.slide();
-  }
   if (roomFx.length) stepHearts(roomFx, dt);
 }
 function roomLeave() {
@@ -1620,16 +1749,40 @@ function petTrack(spin) {
   return { x: Math.cos(a) * 24, y: -9 + Math.sin(a) * 9 };
 }
 function petButterfly() { return -22 + wob(1.2) * 2; }
+function petRollToy(toy, at, t) {
+  const u = clamp01((t - PET_BAT) / .67);
+  const offset = toy.offset = lerp(at.plan.origin || 0, at.plan.distance, 1 - (1 - u) ** 2);
+  const dx = at.face * offset, a = SPOT_AT[at.sp];
+  toy.pivot.x = a.x + dx; toy.pivot.y = a.y - 10 - offset * .24;
+  toy.angle = dx * (at.id === "y_mouse" ? .016 : .085);
+}
+function petVisibleToy(p, sp) {
+  if (p.at?.sp === sp && p.motion?.toy) return p.motion.toy;
+  const rest = p.looseToy;
+  return rest?.sp === sp && roomShow(sp) === rest.id ? rest : null;
+}
 function petToy(p, t, amt) {
   const { id, sp } = p.at, a = SPOT_AT[sp];
   const ball = id === "y_yarn" || id === "gy_ball";
-  const dist = ball ? 26 : id === "y_mouse" ? 21 : 4;
-  const roll = amt * petBeat(t, PET_BAT, 1.01, 1.08, 1.72);
-  const dx = p.face * dist * roll, spin = roll * 1.4;
+  const plan = p.at.plan;
+  const distance = plan?.distance ?? (ball ? 26 : id === "y_mouse" ? 21 : 0);
   const toy = p.toyPose || (p.toyPose = { pivot: {}, point: {} });
+  toy.distance = distance;
+  toy.outcome = plan?.outcome || (distance ? "chase" : id === "gy_butterfly" ? "spring" : "inspect");
+  const free = clamp01((t - PET_BAT) / .67);
+  // Coast to a stop, then wait for the second contact. The staked toy
+  // bends about the foot of its wand and springs back in .28 seconds.
+  const spring = toy.outcome === "spring";
+  const roll = amt * (1 - (1 - free) ** 2);
+  const dx = p.face * distance * roll, spin = roll * 1.4;
   const pivot = toy.pivot;
   pivot.x = a.x + dx; pivot.y = a.y - 10 - Math.abs(dx) * .24;
-  const angle = dx * (ball ? 0.085 : 0.016);
+  const angle = spring ? amt * (.26 * catPulse(t - PET_BAT, .28) + .13 * catPulse(t - 1.68, .28)) :
+    dx * (ball ? .085 : .016);
+  if (spring) {
+    pivot.x = a.x + 14 * (Math.cos(angle) - 1) + 10 * Math.sin(angle);
+    pivot.y = a.y + 14 * Math.sin(angle) - 10 * Math.cos(angle);
+  }
   // Local contacts on the near upper edge, before the toy rolls.
   let x, y;
   switch (id) {
@@ -1644,7 +1797,11 @@ function petToy(p, t, amt) {
     default: x = 7; y = -19.5;
   }
   toy.angle = angle; toy.spin = spin;
-  petPoint(pivot, x, y + 10, angle, toy.point);
+  if (plan?.distance) petRollToy(toy, p.at, t);
+  if (ball) {
+    // The ball turns under the paw. Keep the next print on its upper edge.
+    toy.point.x = pivot.x + x; toy.point.y = pivot.y + y + 10;
+  } else petPoint(pivot, x, y + 10, toy.angle, toy.point);
   return toy;
 }
 const shelfOrigin = { x: 0, y: 0 }, stillShelf = { point: {} };
@@ -1677,6 +1834,328 @@ function petInterest(scratch, use, t, shelf, delay) {
   if (use === "eat" && t < 4.8) return petBeat(t % 1.6 - delay, 0, .12, .88, 1.44);
   return shelf ? petBeat(t - delay, 0, .12, .54, .87) : 0;
 }
+// Activity pass. Sample once per pose, before applying travel or support.
+// sx/sy are deltas, angle is local, lean/rise are fractions of nominal
+// size. look/headLook/tilt are already signed for the room. Other channels
+// use the same units as petMotion. The scratch record never owns a print.
+function petActivity(p, t, amt, out) {
+  const at = p.at, use = at?.pose, sp = at?.sp;
+  const energy = S.calm ? 0 : petEase(p.energy), action = energy * amt;
+  const release = petEase(1 - (time - p.stop) / PET_BLEND);
+  const attend = S.calm ? amt : energy * release;
+  const f = p.face, plan = at?.plan;
+  out.sx = out.sy = out.angle = out.lean = out.rise = out.shift = out.tuck = out.haunch = 0;
+  out.head = out.look = out.tilt = out.gazeY = out.ears = out.blink = out.smile = 0;
+  out.headLook = null;
+  out.roll = out.fold = out.knead = out.wrap = out.tip = out.shadowX = out.shadowWidth = 0;
+  out.dip = out.brace = out.bite = out.lap = out.chatter = out.inspect = 0;
+  out.bat = out.trap = out.chase = out.bound = out.tapPaw = 0;
+  out.scratch = out.bout = out.rake = out.postAngle = out.watch = out.nudge = 0;
+  out.toy = out.visitor = out.shelf = out.focus = null;
+  out.guard = 0;
+  out.hitAge = Infinity;
+  const wash = beanOffsets(p.life);
+  out.groom = S.calm ? 0 : wash.wash * petEase(p.life.weight || 0);
+  out.wipe = wash.wipe;
+  out.lick = out.groom ? wash.lick : 0;
+  if (!S.calm && p.life.action?.name === "wash") out.blink = wash.blink;
+  const proud = energy * petBeat(p.clock - p.proud, 0, .24, .87, 1.36);
+  out.sy += .042 * proud; out.head -= 2.8 * proud; out.smile = proud;
+
+  if (use === "roll" && action) {
+    // First tuck, then yield at one hip. Leave the head high until the
+    // ribs are down. Reverse that order when she braces to get back up.
+    const up = .87 + (plan?.hold ?? (sp === "sun" ? 2.9 : 1.9));
+    const hip = action * petBeat(t, .12, .42, up + .36, up + .83);
+    const side = action * petBeat(t, .24, .68, up + .16, up + .74);
+    const cheek = action * petBeat(t, .52, .87, up, up + .38);
+    out.fold = action * petBeat(t, 0, .24, up + .42, up + .91);
+    out.roll = side;
+    out.angle = .29 * hip + .96 * side;
+    out.lean = -.085 * hip + .09 * side;
+    out.haunch = -8 * hip;
+    out.shift = -3.2 * hip;
+    out.sx = -.07 * side; out.sy = .045 * hip;
+    out.rise = -.064 * side;
+    out.tuck = .72 * out.fold;
+    out.tilt = f * (-.91 * side + .15 * cheek);
+    out.head = -5 * side + 7 * cheek;
+    out.headLook = out.look = .58 * f * cheek;
+    out.ears = .54 * cheek;
+    out.wrap = (.58 + .065 * catPulse(t - 1.02, 1.3)) * action * petBeat(t, .28, .92, up + .31, up + .92);
+    out.tip = 2.3 * action * catPulse(t - .92, 1.15);
+    out.blink = cheek * (sp === "sun" ? .93 : .48) + .48 * catPulse(t - .68, .78) * action;
+    out.smile = .86 * action * catPulse(t - .57, .98);
+    out.shadowX = -.06 * side; out.shadowWidth = .14 * side;
+  }
+  if (use === "nap" && action) {
+    const pad = sp === "cush", sling = sp === "ghammock";
+    const start = plan?.settle ?? (pad ? 1.62 : sling ? .64 : 1.26);
+    const waking = t - (plan?.duration ?? 7.5) + .7;
+    const sleep = action * (1 - p.wake);
+    const sniff = action * catPulse(t, sling ? .52 : .56);
+    const circle = !pad && !sling ? action * petBeat(t, .12, .42, .89, 1.24) : 0;
+    const arc = 2 * Math.PI * petEase((t - .22) / .98);
+    out.lean = .084 * circle * Math.sin(arc);
+    out.angle = .13 * circle * Math.cos(arc) + (pad ? -.12 : sling ? .13 : .025) * sleep;
+    out.look = f * (sniff + circle * Math.cos(arc));
+    out.headLook = f * (sniff + circle * Math.cos(arc - .48));
+    out.gazeY = 2.3 * sniff;
+    out.fold = action * petBeat(t, start - .49, start, start + .36, start + .69);
+    out.knead = pad ? action * petBeat(t, .09, .29, 1.27, 1.49) * Math.sin((t - .13) * Math.PI * 2.2) : 0;
+    out.shift = 2.7 * out.knead + 2.4 * circle * Math.sin(arc);
+    out.sy = (sling ? -.085 : pad ? .012 : -.05) * sleep - .046 * out.knead ** 2;
+    out.sx = (sling ? .07 : pad ? -.045 : .012) * sleep;
+    out.head = 4 * sniff + 2 * out.knead ** 2 + (pad ? 1 : sling ? 6 : 3) * sleep;
+    out.tilt = (sling ? .17 : pad ? -.09 : .055) * sleep;
+    out.blink = action * petEase((t - start) / .45) * (1 - petEase((waking - .16) / .46));
+    out.ears = .6 * sleep;
+    out.wrap = action * petEase((t - start - .31) / .52) * (1 - petEase(waking / .56));
+    out.tip = action * catPulse(t - start - .15, .58);
+    out.flick = action * beanTwitch(waking);
+  } else out.flick = 0;
+  if (use === "scratch") {
+    const end = plan?.duration < 5 ? PET_BOUT : 2 * PET_BOUT;
+    const b = out.bout = t % PET_BOUT;
+    const load = t < end ? energy * release : 0;
+    const brace = load * catPulse(b, .20);
+    const high = load * petBeat(b - .08, 0, .12, 2.10, 2.50);
+    out.scratch = load * petStand(b);
+    out.rake = out.scratch * petRake(b);
+    out.postAngle = t < end ? action * petPostAngle(b) : 0;
+    out.ears = .52 * brace - .85 * out.scratch;
+    out.look = f * load * petBeat(b, 0, .12, 2.10, 2.50);
+    out.headLook = f * high;
+    out.gazeY = -1.8 * high;
+    out.tilt = f * (.04 * out.rake - .105 * high);
+    out.head = -.4 * high - 5 * out.scratch + 1.3 * Math.abs(out.rake);
+    out.sy = -.085 * brace; out.sx = .055 * brace;
+    out.smile = action * petBeat(t - end, -.05, .14, .22, .52);
+    out.guard = load * petBeat(b, .29, .40, .75, .88);
+  }
+  if (use === "bat" && action) petBatPose(p, t, action, out);
+  if (use === "eat" && action) petMealPose(p, t, action, out);
+  if (use === "watch" || use === "perch") {
+    out.watch = use === "watch" ? amt : 0;
+    out.sx = -.04 * out.watch * energy;
+    if (at.id && !at.ground && !S.calm) {
+      out.shelf = petShelf(sp, at.id, t, action, p.shelfPose || (p.shelfPose = { point: {} }));
+      out.nudge = action * petBeat(t, .12, PET_NUDGE, .54, .87);
+      out.angle = .07 * out.nudge; out.lean = out.nudge * (sp === "shelf" ? .17 : .15);
+      out.guard = petBeat(t, .14, .25, .60, .72);
+      out.look = f * attend * petBeat(t, 0, .12, .54, .87);
+      out.headLook = f * attend * petBeat(t - .08, 0, .12, .54, .87);
+      out.head = 1.6 * Math.abs(out.headLook); out.tilt = .085 * out.headLook;
+    }
+    if (out.watch && !S.calm && !at.ground) {
+      const v = out.visitor = windowVisitor(t, amt, out.visitorPose || (out.visitorPose = {}));
+      if (!v.rain && !v.stars) out.chatter = v.alpha * (catPulse(t - 1.3, 1.1) +
+        catPulse(t - 3, 1.12)) * (.5 + .5 * Math.cos(t * 32));
+    }
+  }
+  if (use === "observe" || use === "admire" || out.watch && !out.visitor)
+    petViewPose(p, t, amt, out);
+  if (p.nextVisit && use && !p.move && !p.feather && !S.calm && p.pose === use) {
+    const age = time - p.homeAt + .45;
+    const dir = Math.sign(p.nextVisit.x - p.x);
+    out.look = lerp(out.look, dir, petEase(age / .17));
+    out.headLook = lerp(out.headLook || 0, dir, petEase((age - .08) / .21));
+    out.gazeY = lerp(out.gazeY, 1.65, petEase(age / .17));
+  }
+  const focus = out.focus = p.feather || out.visitor;
+  if (focus) {
+    const s = PET_S * p.k, bird = !p.feather;
+    const track = bird ? focus.alpha * (1 - out.nudge) : petEase(focus.weight);
+    const dx = Math.tanh((focus.x - p.x) / (.32 * s));
+    const dy = Math.tanh((focus.y - p.fy + .5 * s) / (.38 * s));
+    const hx = bird ? Math.tanh((focus.prevX - p.x) / (.32 * s)) : dx;
+    const hy = bird ? Math.tanh((focus.prevY - p.fy + .5 * s) / (.38 * s)) : dy;
+    if (!bird) {
+      out.tapPaw = energy * p.paw;
+      out.lean += .045 * f * out.tapPaw * dx;
+      out.sy += .055 * out.tapPaw;
+      out.head -= 1.6 * out.tapPaw;
+      out.ears -= .56 * track * energy;
+    }
+    out.look = lerp(out.look, dx * 1.28, track);
+    out.headLook = lerp(out.headLook || 0, hx * 1.21, track);
+    out.gazeY = lerp(out.gazeY, dy * 3.4, track);
+    out.tilt = lerp(out.tilt, hx * hy * .23, track);
+    out.head += track * (hy * 4.1 + out.chatter * 1.8);
+  }
+  return out;
+}
+
+function petViewPose(p, t, amt, a) {
+  const sp = p.at.sp, fir = sp === "fir", pond = sp === "gpond";
+  const f = p.face, slow = sp === "kview" && roomShow(sp) === "kv_rain";
+  const peak = fir ? 1.1 : pond ? .78 : 1.32, end = fir ? 3.6 : 2.63;
+  const eye = petBeat(t, .04, .23, end + .55, end + 1.18) * amt;
+  const turn = petBeat(t - .08, .04, .26, end + .55, end + 1.18) * amt;
+  const high = petBeat(t, peak, peak + .33, end, end + .4);
+  const chin = petBeat(t - .08, peak, peak + .33, end, end + .4);
+  const y = pond ? 1 : fir || sp === "kcounter" ? .18 : -.55;
+  a.look = f * eye * (1.15 - .59 * high);
+  a.headLook = f * turn * (1.15 - .59 * chin);
+  a.gazeY = eye * (2.7 * y - (pond ? 1.15 : 2.45) * high);
+  a.tilt = f * turn * (y * .14 - .19 * chin);
+  a.head = turn * (4 * y - 4.5 * chin);
+  if (S.calm) return;
+  a.ears = (slow ? -.1 : -.58) * eye;
+  a.lean = (pond ? .087 : .027) * turn * chin;
+  a.blink = fir ? amt * petBeat(t, 2.3, 2.67, 2.87, 3.43) : 0;
+  if (sp === "gbird") a.chatter = turn * catPulse(t - 1.35, .78) * (.5 + .5 * Math.cos(t * 30));
+}
+
+function petBatPose(p, t, action, a) {
+  const toy = a.toy = petToy(p, t, action);
+  const jump = toy.outcome === "pounce", loose = toy.outcome === "chase" || jump;
+  const next = toy.outcome === "spring" ? 1.68 : jump ? 2.36 : 2.05;
+  const wind = action * catPulse(t - .12, .36);
+  const chase = a.chase = loose ? action * petBeat(t, 1.54, next, next + .55, next + 1.35) : 0;
+  const bat = a.bat = action * petBeat(t, .26, PET_BAT, .76, 1.09);
+  const trap = a.trap = loose || toy.outcome === "spring" ?
+    action * petBeat(t - next, -.35, 0, .12, .44) : 0;
+  const aim = jump ? action * catPulse(t - 1.37, .49) : 0;
+  const bound = a.bound = jump ? action * catArc(t - 1.82, .54) : 0;
+  const stop = toy.outcome === "leave" ? 1.27 : next + .63;
+  const see = a.inspect = action * petBeat(t, .06, .23, stop, stop + .58);
+  a.look = p.face * see * (1 + .34 * catPulse(t - .68, .95));
+  a.headLook = p.face * action * petBeat(t - .08, .06, .23, stop, stop + .58);
+  a.head = 2.2 * Math.abs(a.headLook) + 3.1 * chase - 2.4 * bound;
+  a.gazeY = 2.3 * see;
+  a.tilt = p.face * (.085 * see + .095 * chase);
+  a.guard = Math.max(petBeat(t, .39, .5, .85, .97), trap ? petBeat(t - next, -.3, -.2, .15, .29) : 0);
+  a.ears = .53 * wind + .73 * aim - .5 * see;
+  a.angle = .1 * bat + .095 * chase;
+  a.sy = -.08 * bat - .07 * wind - .14 * aim - .08 * chase;
+  a.lean = .1 * bat - .038 * wind + chase * (.15 + toy.distance / (PET_S * p.k)) +
+    (toy.outcome === "spring" ? .24 * trap : 0);
+  a.tuck = .48 * bound; a.rise = .119 * bound;
+  a.tip = 1.2 * aim + .85 * catPulse(t - .75, .54) * action;
+  a.smile = .76 * action * catPulse(t - stop - .13, .71);
+  a.shadowX = a.lean;
+}
+function petMealPose(p, t, action, a) {
+  const water = p.at.id === "kb_fountain";
+  let age = Infinity;
+  for (const hit of water ? PET_LAPS : PET_BITES) {
+    const d = t - hit;
+    if (d >= 0) age = d;
+    if (water) a.lap += action * petBeat(d, -.12, 0, .032, .155);
+    else a.bite += action * petBeat(d, -.1, .015, .08, .25);
+    a.guard = Math.max(a.guard, petBeat(d, -.29, -.2, .15, .24));
+  }
+  a.hitAge = age;
+  const sniff = action * catPulse(t - .07, .31);
+  const swallow = action * (catPulse(t - (water ? 1.43 : .93), .45) + catPulse(t - 2.88, .45));
+  a.brace = action * petBeat(t, .04, .36, 4.27, 4.85);
+  const low = water ? petBeat(t, .27, .66, 1.41, 1.95) + petBeat(t, 1.96, 2.35, 2.84, 3.29) +
+    petBeat(t, 3.31, 3.73, 4.18, 4.61) :
+    petBeat(t, .24, .68, .86, 1.34) + petBeat(t, 2.05, 2.36, 2.48, 2.94) + petBeat(t, 3.62, 4, 4.16, 4.53);
+  a.dip = action * low;
+  a.lick = water ? 0 : action * catPulse(t - 4.47, .5);
+  a.angle = .092 * a.brace + .047 * a.dip;
+  a.sy = -.075 * a.brace - .02 * a.dip;
+  a.lean = .085 * a.brace;
+  a.haunch = 2.9 * a.brace;
+  a.look = p.face * (a.brace - .92 * catPulse(t - 3, .49) * action);
+  a.headLook = p.face * (a.brace - .92 * catPulse(t - 3.08, .49) * action);
+  a.tilt = -.08 * p.face * a.dip;
+  a.gazeY = 2.4 * a.brace - 2.65 * action * catPulse(t - 3, .52);
+  a.head = 3.2 * sniff + 6 * a.brace - 4.4 * swallow + 1.6 * a.lick;
+  a.ears = -.4 * sniff + .42 * swallow;
+  a.blink = (water ? .14 : .27) * a.dip + .67 * swallow;
+  a.smile = a.lick;
+}
+
+// Called only after the final transform, with no travel/landing print.
+// The post and the captured feather retain A's two-hand solver.
+function petActivityHand(p, m, out) {
+  if (m.fold || m.brace) {
+    const pair = out.pair || (out.pair = { "-1": { planted: true }, 1: { planted: true } });
+    for (let d = -1; d <= 1; d += 2) {
+      const pt = pair[d];
+      if (m.brace) {
+        pt.x = p.x + (p.face * .095 - .115 * d) * m.s;
+        pt.y = p.fy - .04 * m.s;
+        petLocal(m, pt, pt); pt.amount = m.brace;
+      } else if (m.roll || m.use === "roll") {
+        const low = d === -p.face;
+        pt.x = d * (low ? 25 : 7); pt.y = low ? 17 : 24;
+        pt.amount = m.fold;
+      } else {
+        pt.amount = m.fold * petEase((m.t - (p.at.plan?.settle ?? 1) + (d < 0 ? .49 : .26)) / .23);
+        pt.x = d * 7; pt.y = 21;
+      }
+    }
+    return pair;
+  }
+  const amount = m.groom || Math.max(m.nudge, m.bat, m.trap, m.tapPaw);
+  if (!amount) return null;
+  const hand = out.hand || (out.hand = {});
+  hand.amount = amount; hand.planted = !m.tapPaw;
+  if (m.groom) {
+    hand.side = -1; hand.x = -7 - 12 * m.wipe; hand.y = 14 - 20 * m.wipe;
+    return hand;
+  }
+  if (m.tapPaw) {
+    hand.side = -p.pawSide; hand.x = hand.side * 21; hand.y = 13;
+    return hand;
+  }
+  hand.side = m.trap && m.toy.outcome !== "spring" ? p.face : -p.face;
+  const pt = (m.nudge ? m.shelf : m.toy).point;
+  hand.x = pt.x; hand.y = pt.y - .11 * m.s * (1 - amount);
+  if (m.bat) hand.y -= .095 * m.s * catPulse(m.t - .26, PET_BAT - .26);
+  return petLocal(m, hand, hand);
+}
+
+// Run the shared facial channels even while the body is occupied. Keep
+// Home's full gestures on the free floor, including its delayed tip curl.
+function petActivityFace(p, m, pose) {
+  const b = p.life, weight = petEase(b.weight || 0);
+  pose.bite = m.bite;
+  pose.peekEyes = 0;
+  if (m.use === "nap" && p.pose === "nap" && !S.calm) {
+    const wake = time - p.homeAt + .7;
+    if (wake > 0) pose.peekEyes = petEase((wake - .16) / .42);
+  }
+  if (m.roll) {
+    const offset = p.cheek || (p.cheek = {});
+    offset.x = -9 * p.face * m.roll; offset.y = -9 * m.roll;
+    pose.muzzle = offset;
+  }
+  if (!weight) return pose;
+  if (!p.move && !m.amt && !m.tapPaw && !p.feather && p.pose === "sit" && !m.stretch) {
+    const contact = pose.contact;
+    beanPose(b, pose, weight);
+    if (contact) pose.contact = contact;
+    return pose;
+  }
+  const face = beanOptions(b);
+  beanPose(b, face, weight);
+  const impact = p.move?.jump ? petBeat(m.landAge, -.31, -.2, .15, .26) : 0;
+  const safe = 1 - Math.max(impact, m.guard);
+  const awake = p.wake;
+  // Soften a long sleepy mood without trimming the peaks of a blink.
+  const age = b.now - (b.closedAt ?? -9);
+  const closing = b.blink === "slow" ? petBeat(age, 0, .39, .62, 1.14) :
+    petBeat(age, 0, .14, .21, .42) + (b.blink === "double" ? petBeat(age, .46, .59, .65, .84) : 0);
+  const lids = b.reaction ? face.blink : Math.max(.58 * face.blink, closing * weight);
+  pose.blink = Math.max(pose.blink, lids * (b.reaction ? 1 : safe));
+  pose.smile = Math.max(pose.smile, face.smile * awake);
+  pose.content = Math.max(pose.content, face.content * awake);
+  pose.pupil = 1 + .82 * (face.pupil - 1) + .13 * m.inspect;
+  pose.nose = face.nose;
+  pose.earL += face.earL * awake; pose.earR += face.earR * awake;
+  if (!m.dip && !m.scratch && !m.gait && !p.move) {
+    pose.nod += .6 * face.nod * awake;
+    pose.look += face.look; pose.headLook = (pose.headLook || 0) + face.headLook;
+    pose.tilt += face.tilt; pose.gazeY += face.gazeY;
+  }
+  return pose;
+}
+
 function petSamples(p) {
   const out = { p, tailWag: lag => petBend(out, lag),
     tailCurl: lag => out.energy * catPulse(out.st - lag - .38, 1.36),
@@ -2048,6 +2527,7 @@ function stepFeather(p, dt) {
     petGo(p, petHome()); return;
   }
   const s = PET_S * p.k, dx = f.x - p.x;
+  if (f.ty < p.room.wallY - 26) { f.still += dt; return; }
   if (Math.hypot(dx, f.y - p.fy + s * 0.24) > Math.max(112, s * 0.86)) return;
   f.still += dt;
   if (f.still < 0.34 || S.calm || f.y < p.room.wallY - 26 || p.fy < p.room.wallY) return;
@@ -2164,16 +2644,23 @@ function petContact(p, m) {
 // Bean's low muzzle, the curled pose and the hat's scale about the feet.
 function petMuzzle(p, m) {
   const pt = petLocal(m, petMeal(p.at)), w = m.wake;
+  // Lap from just above the surface. Only the tip comes down on the
+  // intervening beats, with a small lift between successive laps.
+  const lift = p.at.id === "kb_fountain" ? 5 * (1 - (m.lap ?? 1)) : 0;
   const lip = (CATS[S.hero].mark === "bean" ? 15 : 12.5) * lerp(0.92, 1, w);
   const angle = -0.1 * (1 - w) - m.tilt;
   return {
     x: m.dip * (pt.x + 10 * (1 - w) + lip * Math.sin(angle) + 2.7 * m.headLook - 0.5 * m.shift),
-    y: m.dip * (pt.y - lerp(-4, -CAT_SHAPES[S.hero].lift, w) - lip * Math.cos(angle) - m.head),
+    y: m.dip * (pt.y - lerp(-4, -CAT_SHAPES[S.hero].lift, w) - lip * Math.cos(angle) - m.head - lift),
   };
 }
 
 // Extra gestures drawn over the muzzle in head coordinates.
 function petExpression(o) {
+  if (o.bite > 0) {
+    oval(0, 12 + o.bite, 3.9, 3.3 * o.bite); fs("#88314B", CATS[S.hero].face, 1);
+    oval(0, 14, 2.5, 1.4 * o.bite); fs("#FF96A9");
+  }
   if (o.chatter > 0) {
     oval(0, 12 + 3.2 * o.chatter, 3.6, 4 * o.chatter); fs("#88314B", CATS[S.hero].face, 1.4);
     oval(0, 12 + 5.1 * o.chatter, 2.5, 1.6 * o.chatter); fs("#FF96A9");
@@ -2330,15 +2817,18 @@ function drawPetRakes(id, m) {
   }
 }
 function drawPetPlay(p, m) {
-  const { t, dip, amt } = m;
+  const { dip, amt } = m;
   const { id } = p.at;
   ctx.save();
   if (dip && !S.calm) {
-    const f = clamp01((t % 1.6 - 0.79) / 0.54), water = id === "kb_fountain";
-    const pt = petMeal(p.at);
+    const water = id === "kb_fountain", pt = petMeal(p.at);
+    const f = clamp01((m.hitAge ?? Infinity) / (water ? .28 : .42));
+    if (water && m.lap) {
+      oval(pt.x, pt.y - 3 * (1 - m.lap) + .8, 2.65 * m.lap, 3.45 * m.lap); fs("#FF92AD", "#AC395F", .85);
+    }
     ctx.globalAlpha *= amt * (1 - f) ** 2;
-    if (f && water) {
-      oval(pt.x, pt.y, 10 * f, 3 * f); fs(null, "#E1FAFF", 1.4);
+    if (water) {
+      if (f) { oval(pt.x, pt.y, 10 * f, 3 * f); fs(null, "#E1FAFF", 1.4); }
     } else if (f) for (const d of [-1, 1]) {
       oval(pt.x + d * f * 23, pt.y - catArc(f, 1) * (d > 0 ? 14 : 9), 2.5 * (1 - f), 1.9 * (1 - f), f * 5);
       fs("#FFC169", "#A55F33", 1 - f);
@@ -2355,11 +2845,28 @@ function drawPetFront(sp, p, m) {
   const id = roomShow(sp);
   if (!id) return;
   ctx.save();
-  if (m.toy && p.at.sp === sp) {
-    petToyTransform(m.toy);
+  const toy = p.at?.sp === sp && m.toy || petVisibleToy(p, sp);
+  if (toy) {
+    petToyTransform(toy);
     ctx.translate(-SPOT_AT[sp].x, -SPOT_AT[sp].y);
   }
-  drawThing(sp, id, m);
+  if (id === "kb_fountain") {
+    // Fixed spout on the far bank, shallow back rim under the nose.
+    // The tongue and contact rings are in the final foreground pass.
+    const at = SPOT_AT[sp];
+    ctx.translate(at.x, at.y);
+    poly([[-24,-14],[24,-14],[18,0],[-18,0]]); fs("#BFEBDD", "#3E9C82", 2.6);
+    ctx.beginPath(); ctx.moveTo(-24, -14);
+    ctx.bezierCurveTo(-16, -14, 20, -22, 24, -14);
+    ctx.bezierCurveTo(24, -7, -24, -7, -24, -14); fs("#8CC4FF", "#3E9C82", 2);
+    ctx.translate(15, 0);
+    rr(-4, -30, 8, 16, 3); fs("#FFFFFF", "#3E9C82", 2);
+    const alpha = ctx.globalAlpha;
+    for (let i = 0; i < 3; i++) {
+      const u = S.calm ? .4 : (time * .8 + i / 3) % 1;
+      ctx.globalAlpha = alpha * (1 - u); oval((i - 1) * 3, -32 - u * 8, 2.4, 2.4); fs("#8CC4FF");
+    }
+  } else drawThing(sp, id, m);
   ctx.restore();
 }
 function clipRoom() {
@@ -2428,6 +2935,18 @@ function drawRoomPet(p, order, m) {
 // Reuse stationary hit boxes, but rebuild the stack in live occlusion
 // order. A prop can move behind Bean as soon as she arrives.
 const visitBoxes = {};
+function petFrontInk(sp, x, y) {
+  if (!petFront(sp)) return false;
+  const id = roomShow(sp), at = SPOT_AT[sp], { ox, oy, k } = roomAt;
+  const toy = petVisibleToy(pet, sp);
+  const dx = (x - ox) / k - (toy ? toy.pivot.x : at.x);
+  const dy = (y - oy) / k - (toy ? toy.pivot.y + 10 : at.y);
+  if (id === "gy_ball" || id === "y_yarn") return Math.hypot(dx, dy + 10) < 12;
+  if (id === "kb_fountain") return Math.abs(dx) < 25 && dy >= -19 && dy < 1 ||
+    Math.abs(dx - 15) < 6 && dy >= -34 && dy < -14;
+  if (sp === "bowl" || sp === "kbowl") return Math.abs(dx) < 28 && dy > -27 && dy < 2;
+  return Math.abs(dx) < 30 && dy > -30 && dy < 2;
+}
 function visitButton(sp, p) {
   const { k, ox, oy } = roomAt, site = sp === "fir" ? firSite(p.room) : null;
   let box = visitBoxes[sp];
@@ -2436,6 +2955,12 @@ function visitButton(sp, p) {
       site ? firRect(site) : sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
     box = visitBoxes[sp] = { ...tapBox(ox + x * k, oy + y * k, w * k, h * k),
       k, ox, oy, site, visit: sp, onTap: () => petVisit(sp) };
+  }
+  if (petFront(sp)) {
+    const pivot = petVisibleToy(p, sp)?.pivot;
+    box.baseX ??= box.x; box.baseY ??= box.y;
+    box.x = box.baseX + (pivot ? k * (pivot.x - SPOT_AT[sp].x) : 0);
+    box.y = box.baseY + (pivot ? k * (pivot.y + 10 - SPOT_AT[sp].y) : 0);
   }
   buttons.push(box);
 }
