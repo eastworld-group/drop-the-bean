@@ -1,10 +1,12 @@
+// Publish: bump CACHE, finish all edits, then run node tools/make-manifest.js.
+// Deploy release-manifest.json and the newly pinned sw.js with the game.
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Install stages a complete release. Only activation switches the shell.
 const CACHE = "drop-the-bean-v35";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
-const FILES = ["./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/play.js", "js/screens.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
+const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/play.js", "js/screens.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
   "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/main.js",
   "manifest.webmanifest", "icon-180.png", "icon-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
@@ -22,7 +24,62 @@ function good(res, url) {
   const html = type === "text/html" || type === "application/xhtml+xml";
   return /\/(?:index\.html)?$/.test(path) ? html : !html;
 }
-const shell = url => /\/(?:index\.html|levels-data\.js|js\/[^/]+\.js)?$/.test(new URL(url).pathname);
+// Pin the manifest itself in the worker. A server midway through deployment
+// cannot substitute a different, internally consistent set of files.
+const MANIFEST = "release-manifest.json";
+const MANIFEST_HASH = "827f0b12f5d1c58dcc6ce3762c701a3bb09fc31d38b2ea82c22c0e92ea08c6cc";
+const BACKUP = CACHE + "-good";
+const required = FILES.filter(path => !path.startsWith("sounds/"));
+const paths = new Map(required.map(path => [new Request(path).url, path]));
+async function verified(path, response, entries) {
+  if (!good(response, new Request(path).url)) return false;
+  const bytes = await response.clone().arrayBuffer();
+  const expected = path === MANIFEST ? { sha256: MANIFEST_HASH } : entries[path];
+  if (!bytes.byteLength || (path !== MANIFEST && bytes.byteLength !== expected?.size)) return false;
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("") === expected.sha256;
+}
+async function download(path, entries) {
+  const response = await fetch(new Request(path, { cache: "reload" }));
+  if (!await verified(path, response, entries)) throw Error("Invalid download: " + path);
+  return response;
+}
+async function readManifest(response) {
+  const { release, entries } = await response.clone().json();
+  if (release !== CACHE || !required.every(path => path === MANIFEST || entries[path]?.size > 0))
+    throw Error("Incomplete release manifest");
+  return entries;
+}
+async function stored(cache, path, entries) {
+  try {
+    const response = await cache.match(path, { ignoreSearch: true });
+    if (await verified(path, response, entries)) return response;
+  } catch (e) { /* unavailable or damaged entry */ }
+}
+async function store(cache, path, response, entries) {
+  await cache.put(path, response.clone());
+  if (!await stored(cache, path, entries)) throw Error("Could not verify cached " + path);
+}
+// A miss may only be filled with these exact bytes, even when Cache
+// Storage is unavailable. Never splice tomorrow's script into this page.
+async function shellFile(path, entries) {
+  const cache = await caches.open(CACHE).catch(() => null);
+  const hit = await stored(cache, path, entries);
+  if (hit) return hit;
+  const spare = await caches.open(BACKUP).catch(() => null);
+  const response = await stored(spare, path, entries) || await download(path, entries);
+  if (cache) {
+    try { await store(cache, path, response, entries); } catch (e) { /* still playable */ }
+  }
+  return response;
+}
+async function shellResponse(path) {
+  try {
+    const manifest = await shellFile(MANIFEST);
+    if (path === MANIFEST) return manifest;
+    return await shellFile(path, await readManifest(manifest));
+  } catch (e) { return new Response("", { status: 503 }); }
+}
 const WAIT = 3000;                 // how long the network gets before the saved copy is used
 
 // A phone asks for music in pieces ("ranges"). Keep the whole file and hand out the piece asked for.
@@ -55,7 +112,9 @@ async function music(req) {
 }
 
 async function fresh(event) {
-  const req = event.request, fixed = shell(req.url);
+  const req = event.request;
+  const path = paths.get(req.url.split("?")[0]);
+  if (path) return shellResponse(path);
   let cache;
   try { cache = await caches.open(CACHE); }
   catch (e) { return fetch(req); }
@@ -64,18 +123,10 @@ async function fresh(event) {
       const copy = await cache.match(req, { ignoreSearch: true });
       if (good(copy, req.url)) return copy;
       if (req.mode === "navigate") {
-        const home = await cache.match("index.html");
-        if (good(home, new URL("index.html", req.url))) return home;
+        return shellResponse("index.html");
       }
     } catch (e) { /* cache unavailable: try the network */ }
   }
-  // Never refresh an individual script in the active release.
-  if (fixed) {
-    const copy = await saved();
-    if (copy) return copy;
-    return fetch(req);
-  }
-
   // Assets still race the saved copy. A late, valid answer can refresh it.
   const net = fetch(req).then(res => {
     if (good(res, req.url)) {
@@ -100,33 +151,45 @@ async function fresh(event) {
   } finally { clearTimeout(timer); }
 }
 
-// The release number changes at publish. Fetch past the HTTP cache and
-// reject captive portals before putting any part of the new shell on disk.
-// Let the browser wait for old clients to close before switching workers.
+// Stage every required byte before touching either copy. The previous
+// worker stays active until the new generation and its spare both verify.
 async function install() {
-  const cache = await caches.open(CACHE);
-  const assets = await Promise.all(FILES.map(async path => {
-    try {
-      const req = new Request(path, { cache: "reload" });
-      const res = await fetch(req);
-      if (!good(res, req.url)) throw new Error("Invalid download: " + path);
-      return { req, res };
-    } catch (e) {
-      if (!path.startsWith("sounds/")) throw e;
-    }
-  }));
-  await Promise.all(assets.filter(Boolean).map(async ({ req, res }) => {
-    try { await cache.put(req, res); }
-    catch (e) { if (!new URL(req.url).pathname.includes("/sounds/")) throw e; }
-  }));
+  const manifest = await download(MANIFEST);
+  const entries = await readManifest(manifest);
+  const assets = await Promise.all(required.map(async path =>
+    [path, path === MANIFEST ? manifest : await download(path, entries)]));
+  for (const name of [CACHE, BACKUP]) {
+    const cache = await caches.open(name);
+    await Promise.all(assets.map(([path, response]) => store(cache, path, response, entries)));
+  }
 }
+// Rebuild from a complete, verified set. Even offline, the spare can
+// supply evicted entries. A failed repair never deletes a working copy.
+async function repair() {
+  const cache = await caches.open(CACHE), spare = await caches.open(BACKUP);
+  async function recover(path, entries) {
+    const a = await stored(cache, path, entries), b = await stored(spare, path, entries);
+    return { path, a, b, response: a || b || await download(path, entries) };
+  }
+  const manifest = await recover(MANIFEST);
+  const entries = await readManifest(manifest.response);
+  const assets = await Promise.all(required.map(path => path === MANIFEST ? manifest : recover(path, entries)));
+  for (const { path, a, b, response } of assets) {
+    if (!a) await store(cache, path, response, entries);
+    if (!b) await store(spare, path, response, entries);
+  }
+}
+self.addEventListener("message", e => {
+  if (e.data !== "repair-shell" || !e.ports[0]) return;
+  e.waitUntil(repair().then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
+});
 self.addEventListener("install", e => { e.waitUntil(install()); });
 // A new version clears out the old game files. Music found in an old store is moved into
 // the music store first, so nothing she already downloaded has to be fetched again.
 async function tidy() {
   const music = await caches.open(MUSIC_CACHE);
   for (const key of await caches.keys()) {
-    if (key === CACHE || key === MUSIC_CACHE || !key.startsWith("drop-the-bean-")) continue;   // never touch other apps on this site
+    if (key === CACHE || key === BACKUP || key === MUSIC_CACHE || !key.startsWith("drop-the-bean-")) continue;   // never touch other apps on this site
     try {
       const old = await caches.open(key);
       for (const req of await old.keys()) {
@@ -138,7 +201,22 @@ async function tidy() {
     await caches.delete(key);
   }
 }
-self.addEventListener("activate", e => { e.waitUntil(tidy()); });
+// Optional effects must never decide if a release can activate.
+async function effects() {
+  const cache = await caches.open(CACHE);
+  await Promise.allSettled(FILES.filter(path => path.startsWith("sounds/")).map(async path => {
+    const req = new Request(path, { cache: "reload" });
+    const res = await fetch(req);
+    if (good(res, req.url)) await cache.put(req, res);
+  }));
+}
+self.addEventListener("activate", e => {
+  const optional = Promise.allSettled([tidy(), effects()]);
+  // A stalled audio host must not hold up the first launch.
+  let timer;
+  const timeout = new Promise(resolve => { timer = setTimeout(resolve, WAIT); });
+  e.waitUntil(Promise.race([optional, timeout]).finally(() => clearTimeout(timer)));
+});
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   if (isMusic(e.request.url)) { e.respondWith(music(e.request)); return; }

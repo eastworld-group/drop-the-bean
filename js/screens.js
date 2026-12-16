@@ -4,15 +4,37 @@
    My cat, Shop, and the pop-up cards.
 =================================================================== */
 
+let repairingShell = false, repairFailed = false;
+function retryShell() {
+  if (repairingShell) return;
+  const worker = window.navigator?.serviceWorker?.controller;
+  if (!worker) return window.location.reload();
+  repairingShell = true;
+  drawLoadError();
+  const channel = new MessageChannel();
+  const finish = ok => {
+    clearTimeout(timeout);
+    channel.port1.close();
+    if (ok) return window.location.reload();
+    repairingShell = false;
+    repairFailed = true;
+    drawLoadError();
+  };
+  const timeout = setTimeout(() => finish(false), 15000);
+  channel.port1.onmessage = e => finish(e.data === true);
+  try { worker.postMessage("repair-shell", [channel.port2]); }
+  catch (e) { finish(false); }
+}
 // Only the Retry control is live until the level set is available.
 function drawLoadError() {
   buttons = [];
   const w = Math.min(332, W - 32), x = (W - w) / 2, y = (H - 206) / 2;
   ctx.fillStyle = "#BFE6FF"; ctx.fillRect(0, 0, W, H);
   card(x, y, w, 206);
-  fitLabel("Couldn't load the levels.", W / 2, y + 48, 21, w - 28, INK, 900);
+  fitLabel(repairFailed ? "Connect to the internet and retry." : "Couldn't load the levels.", W / 2, y + 48, 21, w - 28, INK, 900);
   fitLabel("Your progress hasn’t been changed.", W / 2, y + 84, 15, w - 24, SOFT, 700);
-  pillButton(W / 2 - 90, y + 120, 180, 50, "Retry", () => window.location.reload(), true);
+  pillButton(W / 2 - 90, y + 120, 180, 50, repairingShell ? "Checking…" : "Retry", retryShell, true);
+  if (repairingShell) buttons = [];
 }
 
 /* ---------- shared pieces ---------- */
@@ -1507,32 +1529,83 @@ function gotFile(file) {
   reader.onerror = () => { toast(t("bad_file")); sfx.no(); };
   reader.readAsText(file);
 }
+// The record remains on disk until a choice is durable. If the primary
+// changed again, both original branches are still available to reopen.
+function offerConflict() {
+  for (const key of saveKeys(conflictPrefix)) {
+    const pair = localStorage.getItem(key);
+    try {
+      const record = JSON.parse(pair);
+      // Also recover single, writer-specific copies made by earlier releases.
+      const copies = record.local ? [record.local, record.remote] : [record];
+      const choices = [S], seen = new Set([progressOf(JSON.parse(saveBody(S)))]);
+      for (const copy of copies) {
+        const game = unpackSave(parseSave(JSON.stringify(copy)), null);
+        const data = JSON.parse(saveBody(game)), id = progressOf(data);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const merged = withPreferences(data, game, game, S);
+        choices.push(unpackSave(merged, null));
+      }
+      opening = null;
+      buttons = [];
+      overlay = { kind: "loadsave", key, pair, choices, t: 0, delay: 0, at: time };
+      return;
+    } catch (e) { /* leave an unreadable recovery record intact */ }
+  }
+}
 async function useSave(got) {
-  // Keep her current game until the phone has saved the one she chose.
-  got.saved.at = Date.now(); got.saved.levels = Object.keys(got.stars).length;
-  const card = overlay;
+  const card = overlay?.kind === "loadsave" ? overlay : null, epoch = saveEpoch;
   if (card?.saving) return;
-  if (card) card.saving = true;
-  const result = save(got);
+  if (card) { card.saving = true; card.error = ""; card.conflicted = false; }
+  if (!card?.key) {
+    got.saved.at = Date.now();
+    got.saved.levels = Object.keys(got.stars).length;
+  }
+  const result = save(got, card);
   const saved = result?.then ? await result : result;
   if (card) card.saving = false;
   if (!saved) {
+    if (card) {
+      card.error = epoch !== saveEpoch ? "Restore cancelled. Please try again." :
+        card.conflicted || card !== overlay ? "Save changed. Please compare again." :
+        "Couldn’t save. Free up space and retry.";
+    }
     if (savePending) adoptNewSave();
     return;
   }
-  S = got;
-  homeFavorite = null; catFromShop = false; shopTry = {};
-  nameInput.value = S.names[S.hero] || ""; nameInput.placeholder = CATS[S.hero].name;
-  page = -1; albumPage = 0; chapVisited = false; restoreArmed = 0; overlay = null;
-  go("home");
-  toast(refundMessage() || t("restored")); sfx.magic();
+  restoreArmed = 0;
+  ++saveEpoch;
+  switchSavedGame(got);
+  toast(refundMessage() || (card?.key ? "Progress saved." : t("restored")));
+  sfx.magic();
+  if (card?.key) savePending = true; // offer any remaining recovery copies on Home
+}
+function drawConflict(o) {
+  const w = Math.min(336, W - 24), h = Math.min(H - 12, 105 + 82 * o.choices.length);
+  const x = (W - w) / 2, y = (H - h) / 2;
+  card(x, y, w, h);
+  fitLabel("Which game should we keep?", W / 2, y + 27, 19, w - 20, INK, 900);
+  fitLabel("Only the game you choose will stay.", W / 2, y + 51, 14, w - 20, SOFT, 700);
+  const row = (h - 91) / o.choices.length;
+  o.choices.forEach((game, i) => {
+    const p = game.spot || game.dailySpot;
+    const board = p ? (p.daily ? "Daily " : "Level ") + (p.level + 1) + " · " + p.board.slides + " steps" : "No open board";
+    const top = y + 64 + i * row;
+    fitLabel(starSum(game) + " stars · " + game.coins + " coins · " + board, W / 2, top + 9, 14, w - 18, INK, 800);
+    pillButton(x + 24, top + 22, w - 48, Math.min(44, row - 24), i ? "Reopen game " + (i + 1) : "Keep current game",
+      () => useSave(game), i === 0);
+  });
+  if (o.error) fitLabel(o.error, W / 2, y + h - 17, 14, w - 16, INK, 800);
+  if (o.saving || time - o.at < 0.3) buttons = [];
 }
 const cardWake = o => S.calm || o.skipped ? 1 : easeInOutSine(cardAge(o) / 0.26);
 function drawLoadCard() {
   const o = overlay;
   const stars = n => n + (n === 1 ? " star" : " stars");
   buttons = [];
-  const cw = Math.max(220, Math.min(332, W - 32)), ch = 336;
+  if (o.choices) return drawConflict(o);
+  const cw = Math.max(220, Math.min(332, W - 32)), ch = Math.min(H - 8, 350);
   const x = (W - cw) / 2, y = Math.max(4, (H - ch) / 2);
   card(x, y, cw, ch);
   drawCat(W / 2, y + 42, 52, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
@@ -1540,7 +1613,8 @@ function drawLoadCard() {
   fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
   fitLabel(t("load_incoming", stars(starSum(o.got))), W / 2, y + 140, 16, cw - 26, INK, 800);
   backupLimits(y + 169, cw - 20);
-  const by = y + 216;
+  if (o.error) fitLabel(o.error, W / 2, y + 209, 14, cw - 16, INK, 800);
+  const by = y + 226;
   pillButton(x + 28, by, cw - 56, 46, t("load_yes"), () => useSave(o.got), true);
   pillButton(x + 28, by + 56, cw - 56, 40, t("load_no"), () => { overlay = null; }, false);
   if (o.saving || time - o.at < 0.3) buttons = [];           // no accidental double tap

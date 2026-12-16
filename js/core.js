@@ -333,7 +333,13 @@ const SAVE_KEY = "dropthebean.save.v2";
 // Validate once, before even trying to recover a save. A partial release can't
 // tell a damaged Continue board from a board whose level hasn't loaded.
 function usableLevels(levels) {
-  if (!levels.length || levels.length % CHAPTER_SIZE) return false;
+  // Synchronous identity guard before any storage access. make-manifest.js
+  // checks these constants when preparing a release.
+  if (levels.length !== 1500) return false;
+  const json = JSON.stringify(levels);
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
+  if ((hash >>> 0) !== 1825179094) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -401,7 +407,10 @@ function freshSave() {
     // "Play without the clock?" offer was shown once.
     twists: [], relaxSeen: false, feather: false };
 }
-// Only the three meows that are kept. A save or code that chose one of the old ones gets Mrow.
+// Save loading runs before SONGS and TRACK_FILES are initialized.
+const TRACK_IDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+const fixTrack = id => Number.isInteger(id) && TRACK_IDS.includes(id) ? id : 0;
+// Older meows fall back to Mrow.
 const fixMeow = v => (Number.isInteger(v) && v >= 0 && v < MEOW_COUNT ? v : 0);
 // A list of chapter numbers: whole numbers, each once, in order.
 const chapList = list => (Array.isArray(list) ? list : []).map(Number).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < MAX_CHAPTERS && all.indexOf(n) === i).sort((a, b) => a - b);
@@ -493,6 +502,7 @@ function cleanSpot(p) {
   return p;
 }
 let saveBlocked = false, saveWarned = false, saveNotice = "";
+const openWarning = "Could not open your save. Restore in Name and saving.";
 // Give back what each Hammer cost. Keep the message with the save she is looking at,
 // so opening a backup and then tapping Cancel never shows a refund.
 const hammerRefunds = new WeakMap();
@@ -528,11 +538,32 @@ function keepBroken(raw) {
   if (localStorage.getItem(key) !== raw) throw new Error("Could not keep the original");
 }
 const saveWriter = window.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-const conflictKey = SAVE_KEY + ".conflict." + saveWriter;
-// Bind the comparison to the game that was loaded, including legacy games
-// without a revision. Reading a different save must never advance this one.
-const saveOrigins = new WeakMap();
-function saveBody({ revision, writer, ...progress }) { return JSON.stringify(progress); }
+// The saved origin belongs to the loaded object. A second load (including a
+// comparison in a different tab) must never move the base of the live board.
+const saveOrigins = new WeakMap(), opaqueSpots = new WeakMap();
+let boardVersion = null; // supplied by play.js at startup
+function protectSpots(game, original) {
+  const kept = {};
+  for (const key of ["spot", "dailySpot"]) {
+    const p = original[key];
+    if (p && (!game[key] || (boardVersion && (p.version ?? 0) !== boardVersion(p.level)))) {
+      kept[key] = p;
+      delete game[key];
+    }
+  }
+  if (Object.keys(kept).length) opaqueSpots.set(game, kept);
+}
+function saveBody(game) {
+  const { revision, writer, spot, dailySpot, ...data } = game;
+  // Missing and null are the same empty slot. Carry unplayable boards
+  // untouched, even if she later starts a different board in that slot.
+  for (const key of ["spot", "dailySpot"]) {
+    const kept = opaqueSpots.get(game)?.[key];
+    if (game[key] && kept) data.preservedSpots = [...(data.preservedSpots || []), kept];
+    if (game[key] || kept) data[key] = game[key] || kept;
+  }
+  return JSON.stringify(data);
+}
 let savePending = false;
 function loadSave() {
   if (!levelsReady) return freshSave();
@@ -550,8 +581,8 @@ function loadSave() {
       saveBlocked = false;   // a recovered game can be saved even before her first win
       saveNotice = "Opened your last good save.";
     } catch (err) {
-      saveNotice = "Could not open your save. Restore in Name and saving.";
-      return { ...freshSave(), setup: true };
+      saveNotice = openWarning;
+      return unpackSave({ ...freshSave(), setup: true }, raw);
     }
   }
   return unpackSave(got, raw);
@@ -566,14 +597,24 @@ function unpackSave(got, raw) {
   base.peekGift = base.peekGift === true;
   base.favorites = cleanFavorites(base.favorites);
   base.shop = cleanShop(base.shop);
+  base.track = fixTrack(base.track);
   base.meow = fixMeow(base.meow);
   base.xmasGift = cleanXmasYear(base.xmasGift);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   base.mem = cleanMem(base.mem);
-  base.spot = cleanSpot(base.spot);
-  base.dailySpot = cleanSpot(base.dailySpot);
-  if (base.spot && base.spot.daily) { base.dailySpot = base.spot; base.spot = null; }
+  const original = { spot: base.spot, dailySpot: base.dailySpot };
+  for (const key of ["spot", "dailySpot"]) {
+    if (base[key] && boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level)) base[key] = null;
+    else base[key] = base[key] ? cleanSpot(JSON.parse(JSON.stringify(base[key]))) : null;
+  }
+  if (base.spot?.daily && !original.dailySpot) {
+    base.dailySpot = base.spot;
+    base.spot = null;
+    original.dailySpot = original.spot;
+    delete original.spot;
+  } else if (base.spot?.daily) base.spot = null;
   if (base.dailySpot && !base.dailySpot.daily) base.dailySpot = null;
+  protectSpots(base, original);
   for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
   base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
   base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
@@ -600,7 +641,8 @@ function unpackSave(got, raw) {
   keepHero(base);
   // The normalized game can differ from the stored JSON even when she
   // hasn't played. Don't let that evict .good or a previous conflict.
-  saveOrigins.set(base, { raw, clean: hammerRefunds.has(base) ? null : saveBody(base) });
+  saveOrigins.set(base, { raw, revision: base.revision, writer: base.writer, clean: saveBody(base),
+    bootSpots: boardVersion ? null : original });
   return base;
 }
 let S = loadSave();
@@ -608,88 +650,243 @@ function storedSave(raw) {
   if (raw === null) return null;
   try { return parseSave(raw); } catch (e) { return null; } // keepBroken handles this separately
 }
-function currentSave() {
-  const raw = localStorage.getItem(SAVE_KEY), stored = storedSave(raw);
-  // If the primary has been damaged since this tab opened, also protect
-  // a more recent recovery copy. An older .good mustn't replace a live win.
-  const readable = stored || storedSave(localStorage.getItem(SAVE_KEY + ".good"));
-  let other = null;
-  if (readable) {
-    const delta = (readable.revision || 0) - (S.revision || 0);
-    // Another writer can tie our revision. Legacy clients may even carry
-    // both fields through unchanged, so check the original text as well.
-    if (delta > 0 || (delta === 0 && (readable.writer !== S.writer ||
-        (stored && raw !== saveOrigins.get(S)?.raw)))) other = readable;
-  }
-  return { raw, stored, other };
-}
-function keepLocal() {
-  if (saveBody(S) !== saveOrigins.get(S)?.clean) {
-    const local = JSON.stringify(S);
-    if (localStorage.getItem(conflictKey) !== local) localStorage.setItem(conflictKey, local);
-  }
-  savePending = true;
-}
+const pendingPrefix = SAVE_KEY + ".pending.", conflictPrefix = SAVE_KEY + ".conflict.";
+const saveWarning = "Could not save on this phone. Save a backup in Name and saving.";
+let hiding = false, saveEpoch = 0, snapshotNumber = 0;
 function saveFailed() {
-  if (!saveWarned) {
-    saveWarned = true;
-    saveNotice = "Could not save on this phone. Save a backup in Name and saving.";
-  }
+  if (!saveWarned) saveNotice = saveWarning;
+  saveWarned = true;
   return false;
 }
-// Serialize foreground writes where Web Locks are available. Page dismissal
-// can't wait for an async callback. Flush synchronously and invalidate queued
-// work, checking the primary again just before committing on either path.
-let hiding = false, saveEpoch = 0;
-function save(restored = null) {
-  if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
-  // Freeze this particular save point before waiting for another tab.
-  const owner = S, epoch = saveEpoch;
-  let body;
-  try { body = saveBody(restored || S); } catch (e) { return saveFailed(); }
-  const commit = () => owner === S && epoch === saveEpoch && writeSave(restored, body);
+function verifiedWrite(key, text) {
+  localStorage.setItem(key, text);
+  if (localStorage.getItem(key) !== text) throw new Error("Save verification failed");
+}
+function saveKeys(prefix) {
+  const keys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key?.startsWith(prefix)) keys.push(key);
+  }
+  return keys;
+}
+function snapshotKey(prefix) {
+  let key;
+  do { key = prefix + saveWriter + "." + ++snapshotNumber; } while (localStorage.getItem(key) !== null);
+  return key;
+}
+
+// Web Locks cover the entire read/compare/publish operation. On older
+// browsers serialize the same synchronous operation inside an exclusive
+// IndexedDB transaction. A rejected lock must NEVER retry without a lock.
+function saveLock(work) {
+  const run = () => { try { return work(); } catch (e) { return saveFailed(); } };
   try {
     const locks = window.navigator?.locks;
-    if (!hiding && locks?.request) return locks.request(SAVE_KEY, commit).catch(commit);
-  } catch (e) { /* storage may still work without locks */ }
-  return commit();
-}
-function writeSave(restored, body) {
-  try {
-    const game = restored || S;
-    const { raw, stored, other } = currentSave();
-    if (other) { keepLocal(); return false; }
-    // An idle tab or duplicate pagehide should neither claim a revision nor
-    // evict the previous distinct game from .good.
-    const origin = saveOrigins.get(game);
-    if (!restored && origin?.clean === body && (stored?.revision || (hiding && raw === null && !S.revision))) return true;
-    // .good normally trails a damaged primary by one revision. Skip that
-    // number on repair so an instance with the old primary won't tie it.
-    const revision = (S.revision || 0) + (!stored && S.revision ? 2 : 1);
-    const check = parseSave(body), next = JSON.stringify({ ...check, revision, writer: saveWriter });
-    if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu) ||
-        [check.spot, check.dailySpot].some(p => p && !cleanSpot(p))) throw new Error("Incomplete save");
-    if (raw !== null) {
-      if (!stored || saveBlocked) keepBroken(raw);
-      else localStorage.setItem(SAVE_KEY + ".good", raw);
-    }
-    if (localStorage.getItem(SAVE_KEY) !== raw) { keepLocal(); return false; }
-    localStorage.setItem(SAVE_KEY, next);
-    game.revision = revision;
-    game.writer = saveWriter;
-    saveOrigins.set(game, { raw: next, clean: body });
-    // Once the first write succeeded, a full phone must not make a
-    // confirmed restore look as though it failed.
-    if (raw === null) {
-      try {
-        if (localStorage.getItem(SAVE_KEY + ".good") === null) localStorage.setItem(SAVE_KEY + ".good", next);
-      } catch (e) { /* the next save will rotate the current one */ }
-    }
-    saveBlocked = false;
-    return true;
+    if (locks?.request) return locks.request(SAVE_KEY, run).catch(saveFailed);
+    // A private in-memory store (the offline self-test) has just one writer.
+    if (!window.Storage || !(localStorage instanceof window.Storage)) return run();
+    return new Promise((resolve, reject) => {
+      const open = window.indexedDB.open(SAVE_KEY, 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("writers");
+      open.onerror = reject;
+      open.onsuccess = () => {
+        const db = open.result;
+        try {
+          const tx = db.transaction("writers", "readwrite");
+          tx.onabort = reject;
+          tx.objectStore("writers").get(0).onsuccess = () => resolve(run());
+        } catch (e) { reject(e); }
+        db.close();
+      };
+    }).catch(saveFailed);
   } catch (e) { return saveFailed(); }
 }
-if (hammerRefunds.has(S)) save();                      // next time she opens the game the coins are already hers
+const preferences = ["music", "track", "sound", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved"];
+const outfit = ["hero", "hat", "neck", "wear"];
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function progressOf(game) {
+  const data = { ...game, stats: { ...game.stats } };
+  delete data.stats.time;
+  for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
+  return JSON.stringify(data);
+}
+// Pick ONE complete progress tree. Ownership, inventory, streaks, rewards
+// and Continue boards travel together. Only settings use a field-wise merge.
+function withPreferences(progress, base, local, remote) {
+  const out = { ...progress };
+  const choose = (a, b, c) => sameValue(a, b) ? c : b;
+  for (const key of preferences) out[key] = choose(base[key], local[key], remote[key]);
+  out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time) };
+  const hero = choose(base.hero, local.hero, remote.hero);
+  if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
+  const clothes = (g, k) => k === g.hero ? [g.hat, g.neck] : g.wear[k] || ["", ""];
+  out.wear = {};
+  for (const k of HEROES) {
+    const a = clothes(base, k), b = clothes(local, k), c = clothes(remote, k);
+    const items = [out.hats, out.necks].map((owned, i) => {
+      const id = choose(a[i], b[i], c[i]);
+      return !id || owned.includes(id) ? id : clothes(progress, k)[i];
+    });
+    if (k === out.hero) [out.hat, out.neck] = items;
+    else if (items.some(Boolean)) out.wear[k] = items;
+  }
+  return out;
+}
+function currentSave() {
+  const raw = localStorage.getItem(SAVE_KEY), stored = storedSave(raw);
+  const readable = stored || storedSave(localStorage.getItem(SAVE_KEY + ".good"));
+  const game = unpackSave(readable && { ...readable }, raw);
+  return { raw, stored, game, body: saveBody(game) };
+}
+function keepConflict(local, remote) {
+  const pair = JSON.stringify({ local, remote });
+  for (const key of saveKeys(conflictPrefix)) {
+    try {
+      const old = JSON.parse(localStorage.getItem(key));
+      if (old.local && progressOf(old.local) === progressOf(local) && progressOf(old.remote) === progressOf(remote)) return;
+    } catch (e) { /* an unreadable copy is never replaced */ }
+  }
+  verifiedWrite(snapshotKey(conflictPrefix), pair);
+  savePending = true;
+}
+function mergeGame(base, local, remote) {
+  const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
+  const conflict = a !== b && a !== c && b !== c;
+  const incoming = b !== c && (a === b || conflict);
+  const result = withPreferences(incoming ? remote : local, base, local, remote);
+  if (conflict) keepConflict(local, remote);
+  return { result, incoming };
+}
+// Only called under the writer lock. A failed replacement leaves the old
+// primary in place. Keep a verified copy before the atomic setItem as well.
+function publish(head, body) {
+  const check = parseSave(body);
+  const revision = (head.game.revision || 0) + (!head.stored && head.game.revision ? 2 : 1);
+  if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu))
+    throw new Error("Incomplete save");
+  const next = JSON.stringify({ ...check, revision, writer: saveWriter });
+  if (head.stored) verifiedWrite(SAVE_KEY + ".good", head.raw);
+  else keepBroken(head.raw);
+  verifiedWrite(SAVE_KEY, next);
+  if (head.raw === null) {
+    try { if (!localStorage.getItem(SAVE_KEY + ".good")) verifiedWrite(SAVE_KEY + ".good", next); }
+    catch (e) { /* the primary is already durable */ }
+  }
+  saveBlocked = saveWarned = false;
+  if (saveNotice === saveWarning || saveNotice === openWarning) saveNotice = "";
+  clearSaveWarning();
+  return { raw: next, clean: body, revision, writer: saveWriter };
+}
+let clearSaveWarning = () => {}; // installed when the toast queue is available
+function remember(game, origin) {
+  game.revision = origin.revision;
+  game.writer = origin.writer;
+  saveOrigins.set(game, origin);
+}
+function reconcilePending() {
+  for (const key of saveKeys(pendingPrefix)) {
+    let base, local;
+    try {
+      const record = JSON.parse(localStorage.getItem(key));
+      base = parseSave(record.base);
+      local = parseSave(record.body);
+      if (!base.stats || !local.stats || !local.pu) throw Error("Incomplete snapshot");
+    } catch (e) {
+      saveFailed();
+      continue; // keep damaged snapshots without blocking other writers
+    }
+    const head = currentSave();
+    if (!head.stored && head.raw !== null && !head.game.revision) continue;
+    const { result } = mergeGame(base, local, parseSave(head.body));
+    const merged = saveBody(result);
+    if (merged !== head.body) publish(head, merged);
+    localStorage.removeItem(key); // immutable, and either committed or archived
+  }
+}
+function save(restored = null, card = null) {
+  if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
+  const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
+  // Save the requested point, even if resumeBoard removes the live slot
+  // before an asynchronous writer gets its turn.
+  let body;
+  try {
+    const game = restored || S;
+    body = saveBody(game);
+    const data = parseSave(body);
+    for (const key of ["spot", "dailySpot"]) {
+      if (game[key] && !cleanSpot(data[key])) throw Error("Incomplete board");
+    }
+  } catch (e) { return saveFailed(); }
+  if (hiding) {
+    if (restored) return false;
+    try {
+      const base = saveOrigins.get(S)?.clean || saveBody(freshSave());
+      if (body !== base) {
+        const text = JSON.stringify({ base, body });
+        if (localStorage.getItem(lastPending) !== text) {
+          lastPending = snapshotKey(pendingPrefix);
+          verifiedWrite(lastPending, text);
+        }
+      }
+      return true;
+    } catch (e) { return saveFailed(); }
+  }
+  return saveLock(() => {
+    if (owner !== S || epoch !== saveEpoch) return false;
+    reconcilePending();
+    const head = currentSave(), origin = saveOrigins.get(S);
+    if (restored) {
+      if (head.raw !== (submitted?.raw ?? null) || (card?.key && localStorage.getItem(card.key) !== card.pair)) {
+        if (card) card.conflicted = true;
+        savePending = true;
+        return false;
+      }
+      remember(restored, publish(head, body));
+      if (card?.key) {
+        try { localStorage.removeItem(card.key); } catch (e) { /* a duplicate prompt is safer than losing a copy */ }
+      }
+      return true;
+    }
+    // An earlier queued point may already have merged another writer's
+    // settings. Carry them forward unless this request edited them too.
+    if (submitted && origin !== submitted) {
+      const local = parseSave(body);
+      body = saveBody(withPreferences(local, parseSave(submitted.clean), local, parseSave(origin.clean)));
+    }
+    return writeSave(head, body);
+  });
+}
+function writeSave(head, body) {
+  const origin = saveOrigins.get(S);
+  if (origin?.raw === head.raw || (!head.stored && !origin)) {
+    if (body === origin?.clean && head.stored?.revision && !head.stored.pu?.hammer) return true;
+    remember(S, publish(head, body));
+    return true;
+  }
+  const base = parseSave(origin?.clean || saveBody(freshSave()));
+  const local = parseSave(body);
+  const { result, incoming } = mergeGame(base, local, parseSave(head.body));
+  const merged = saveBody(result);
+  const next = merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
+  if (incoming) { savePending = true; return false; }
+  for (const key of [...preferences, ...outfit]) {
+    if (sameValue(S[key], local[key])) S[key] = result[key];
+  }
+  S.stats.time = Math.max(S.stats.time, result.stats.time);
+  remember(S, next);
+  return true;
+}
+let lastPending = "";
+function checkBootSpots(version) {
+  boardVersion = version;
+  const origin = saveOrigins.get(S);
+  if (!origin) return;
+  protectSpots(S, origin.bootSpots);
+  delete origin.bootSpots;
+  origin.clean = saveBody(S);
+  if (hammerRefunds.has(S)) save();
+}
 
 /* ---------- backup code ----------
    Everything a player has earned, packed into one line of text that starts with
@@ -806,7 +1003,7 @@ function readCode(text) {
   out.wear = cleanWear(d.w, out);                     // older codes have no "w": the other cats wear nothing
   if (Array.isArray(d.d)) out.daily = { last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
   const x = Array.isArray(d.x) ? d.x : [1, 1, 0, 0, 1, 0, 0];
-  out.sound = !!x[0]; out.music = !!x[1]; out.track = count(x[2], TRACK_FILES.length - 1);
+  out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
   out.meow = fixMeow(count(x[3], 99));                // a meow that was taken out comes back as Mrow
   out.timer = !!x[4]; out.shapes = !!x[5]; out.calm = !!x[6];
   // Older codes have no room ("rm", "rp"): the room starts empty. Codes from before the Kitchen
@@ -1474,8 +1671,7 @@ function classicStep(song, i, at) {
   }
 }
 
-// Recording IDs are unchanged. Backup codes use this table's length
-// to validate the selected track, including the synthesized ones.
+// Recording IDs are unchanged. TRACK_IDS is available even during boot.
 const TRACK_FILES = [null, null, null, null, null,
   "sounds/music-hot-springs.m4a", "sounds/music-happy-adventure.m4a", "sounds/music-flowerbed-fields.m4a",
   "sounds/music-catmint.m4a", "sounds/music-cozy-puzzle.m4a", "sounds/music-hush-hamlet.m4a"];
@@ -1562,7 +1758,7 @@ function musicTick() {
 // Music on or off (the pause menu), or one track chosen from the list in Settings (-1: off).
 function toggleMusic() { S.music = !S.music; save(); if (S.music) audio(); recordedMusic(true); }
 function chooseTrack(id) {
-  if (id < 0) S.music = false; else { S.music = true; S.track = id; }
+  if (id === -1) S.music = false; else { S.music = true; S.track = fixTrack(id); }
   save(); if (S.music) audio();
   recordedMusic(true);
 }
