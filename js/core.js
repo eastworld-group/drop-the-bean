@@ -67,19 +67,20 @@ const CATS = {
   w: { name: "Butter", mark: "patch",    fur: "#FFFFFF", dark: "#8F9AC4", light: "#FFFFFF", bed: "#D3DBF3", face: "#3A3F66" },
   p: { name: "Jelly",  mark: "points",   fur: "#B981FF", dark: "#6431BD", light: "#EFE2FF", bed: "#9C5BF4", face: "#35176E", ear: "#8E55E6", tail: "#8E55E6" },
   m: { name: "Eda",    mark: "belly",    fur: "#82DD5C", dark: "#35891E", light: "#E1F8D3", bed: "#5FCB36", face: "#1E4D12", sprout: true },
-  // The next three never sleep on a level floor. They can only be the player's own cat,
+  // The following cats never sleep on a level floor. They can only be the player's own cat,
   // so their colors are kept well away from the seven above.
   a: { name: "Azuki",  mark: "belly",    fur: "#FF86B8", dark: "#B4296B", light: "#FFE3EF", bed: "#FF5C9D", face: "#6B123D", earIn: "#FFD6E6" },
   c: { name: "Cocoa",  mark: "points",   fur: "#9A6842", dark: "#55331A", light: "#F4DEC3", bed: "#7D4E2C", face: "#3A200E", ear: "#6E4526", tail: "#6E4526" },
   z: { name: "Magic",  mark: "sparkle",  fur: "#3FCFC4", dark: "#0E7C78", light: "#D5F7F3", bed: "#17AFA6", face: "#0B4F4C", eye: "#FFE35A" },
+  f: { name: "Frieda", mark: "calico",   fur: "#FFFAF1", dark: "#342937", light: "#FFFFFF", bed: "#278875", bedIn: "#D7F1E6", face: "#241C2B", eye: "#9CD985", tail: "#F78B36", tip: "#403C48" },
 };
 const CAST = ["k", "g", "o", "b", "w", "p", "m"];            // the cats that appear in levels
 // A rug uses the uppercase letter of the bed that can cross it.
 const RUGS = CAST.join("").toUpperCase();
 const rugColor = ch => RUGS.includes(ch) ? ch.toLowerCase() : null;
-const HEROES = CAST.concat(["a", "c", "z"]);                 // the cats she can choose as her own
-// Stars open up new cats to choose. Bean and Meowsy are free.
-const CAT_STARS = { k: 0, g: 0, o: 30, b: 75, w: 150, p: 250, m: 400, a: 600, c: 900, z: 1200 };
+const HEROES = CAST.concat(["a", "c", "z", "f"]);                 // the cats she can choose as her own
+// Stars open up new cats to choose. Bean, Meowsy and Frieda are free.
+const CAT_STARS = { k: 0, g: 0, o: 30, b: 75, w: 150, p: 250, m: 400, a: 600, c: 900, z: 1200, f: 0 };
 const HATS = [
   { id: "bow", price: 60 }, { id: "cap", price: 90 }, { id: "flower", price: 120 },
   { id: "party", price: 160 }, { id: "beanie", price: 200 }, { id: "crown", price: 250 },
@@ -1191,7 +1192,7 @@ const WORDS = {
     b_w: "Soft as butter. Steals your pillow.", b_p: "Wobbles when she runs. Runs a lot.",
     b_m: "Grows a little sprout when happy.",
     b_a: "Sweet as a bun. Hides your socks.", b_c: "Warm like hot cocoa. Sits on your book.",
-    b_z: "Vanishes at bath time. Every time.",
+    b_z: "Vanishes at bath time. Every time.", b_f: "Follows the sun from chair to chair.",
     h_drag: ["Drag the bed over the sleeping cats.", "It takes cats of its own color."],
     h_block: ["Another cat blocks the way.", "Tuck that cat in first."],
     h_rail: ["New: beds with arrows are on rails.", "They only slide the way the arrows point."],
@@ -1299,7 +1300,7 @@ function tone(freq, dur, o) {
   osc.start(t0); osc.stop(t0 + dur + 0.03);
 }
 // Each cat has its own voice: higher or lower.
-const VOICE = { k: 1.0, g: 1.18, o: 0.86, b: 0.95, w: 1.3, p: 1.42, m: 1.1, a: 1.24, c: 0.8, z: 1.5 };
+const VOICE = { k: 1.0, g: 1.18, o: 0.86, b: 0.95, w: 1.3, p: 1.42, m: 1.1, a: 1.24, c: 0.8, z: 1.5, f: 0.92 };
 
 // A meow, built from scratch: a buzzy note that rises ("me") then falls ("ow"),
 // pushed through a filter that slides from a bright "e" sound to a round "o" sound.

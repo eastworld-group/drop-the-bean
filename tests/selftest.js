@@ -390,6 +390,28 @@
       opening = discovery = purchase = exitFrame = tapPulse = null; uiUntil = stickerEnd = 0; stickerAt.clear(); indicators.clear(); screen = "home"; layout();
     },
     emptySave() { return JSON.stringify(freshSave()); },
+    friedaCheck() {
+      this.reset(this.emptySave());
+      if (CAST.includes("f") || CAT_STARS.f !== 0 || !catOpen("f") || nextCat() !== "o") return "unlock order";
+      go("mycat"); myCatFresh = true; render();
+      const row = myRows.cats;
+      const tiles = buttons.filter(b => b.y === row.y && b.x >= row.x && b.x < row.x + row.w);
+      tiles[2].onTap();
+      if (S.hero !== "f" || catName("f") !== "Frieda" || skin("k") !== "f" || loadSave().hero !== "f") return "third picker tile";
+      S.names.f = "Freckles";
+      S.hats.push("bow"); pickHat("bow");
+      S.mem[0] = ["f", catName("f"), S.hat, ""];
+      const restored = readCode(makeCode()), base = freshSave();
+      const merged = mergeGame(base, restored, { ...base, calm: true }).result;
+      for (const s of [restored, merged, unpackSave(JSON.parse(JSON.stringify(merged)))]) {
+        if (s.hero !== "f" || s.names.f !== "Freckles" || s.hat !== "bow" ||
+            String(s.mem[0]) !== "f,Freckles,bow," || s.cats.includes("f")) return "name, outfit or picture";
+      }
+      pickCat("g");
+      if (readCode(makeCode()).wear.f?.[0] !== "bow") return "stored outfit";
+      S.cats = HEROES.filter(k => CAT_STARS[k] > 0);
+      if (!STICKERS.find(st => st.id === "allcats").got() || nextCat()) return "Every cat";
+    },
     // A save with everything: 3 stars and a paw stamp on every level, lots of coins, every cat,
     // hat, neck thing and room thing, and most notes and chests.
     fullSave() {
@@ -2157,7 +2179,7 @@
     const playNames = Object.keys(playChecks), saveNames = Object.keys(saveFixChecks);
     const screenCount = combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1)
       + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
-    planned = N + LEVELS.filter(l => l.hint).length + 13 /* data */ + 20 /* codes */ + saveNames.length
+    planned = N + LEVELS.filter(l => l.hint).length + 13 /* data */ + 21 /* codes */ + saveNames.length
       + screenCount + 3 /* shop and notices */ + playNames.length + soundFiles.length + 2 /* playback */ + 6 /* safety */;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
@@ -2198,6 +2220,7 @@
     say("Checking backup codes");
     g = await openGame(390, 844, "codes");
     setSize(g, 390, 844, SIZES[1][3], "Backup codes");
+    record("codes", "Free Frieda, picker, backup, merge and Every cat", attempt(g, () => g.lib.friedaCheck()));
     record("codes", "An old save, Continue, undo, and one daily reward", attempt(g, () => g.lib.spotCheck()));
     record("codes", "A spot keeps spent powerups and 60 undos, and clears on a fresh start", attempt(g, () => g.lib.spotPowerups()));
     record("codes", "Level 1453, safe Paw, interruption, Continue and Undo", attempt(g, () => g.lib.pawCheck(solutions[1452])));

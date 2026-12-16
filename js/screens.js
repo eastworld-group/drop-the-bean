@@ -1347,6 +1347,8 @@ function cellPrice(cx, ly, num, star) {
   label(num, left + 16, ly, 14, INK, 800, "left");
 }
 
+// Show the free cats first without changing anyone's Home animation seed.
+const PICKER_CATS = HEROES.slice().sort((a, b) => CAT_STARS[a] - CAT_STARS[b]);
 function drawMyCat() {
   const s = safeArea(), setup = !S.setup;
   if (catFromShop) {
@@ -1450,14 +1452,14 @@ function drawMyCat() {
   // the cats: her own shows the name she gave it, the others their own names
   label(t("tab_cats"), 20, y + head / 2 - 1, 15, INK, 800, "left");
   y += head;
-  drawRow("cats", HEROES.length, Math.max(0, HEROES.indexOf(S.hero)), y, cw, cellH, (i, cx, yy) => {
-    const k = HEROES[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
+  drawRow("cats", PICKER_CATS.length, Math.max(0, PICKER_CATS.indexOf(S.hero)), y, cw, cellH, (i, cx, yy) => {
+    const k = PICKER_CATS[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
     cellBox(cx, yy, cw, cellH, on, false, locked);
     ctx.globalAlpha = locked ? 0.5 : 1;
     const was = previousLook ? previousLook.hero === k : on;
     const wake = lerp(was ? 1 : 0, on ? 1 : 0, blend);
     drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k,
-      { seed: i * 1.7, wake, still: true, noShadow: true, wag: 0 });
+      { seed: HEROES.indexOf(k) * 1.7, wake, still: true, noShadow: true, wag: 0 });
     ctx.globalAlpha = 1;
     if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 14, cw - 8, INK, 700);
     return () => pickCat(k);

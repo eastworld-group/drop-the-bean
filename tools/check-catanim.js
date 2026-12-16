@@ -207,7 +207,7 @@ function harness() {
     for (const win of [true, false]) {
       row(win ? "Win  /  wake and star hop" : "Time up  /  sleepy head tilt", seq(.66), t => frame(() => {
         time = 3 + t;
-        drawResultCat(0, 0, "k", 0, win, t, win ? 1 : 0);
+        drawResultCat(0, 0, S.hero, 0, win, t, win ? 1 : 0);
       }, 0, -5, 4.9));
     }
   }
@@ -258,7 +258,69 @@ function harness() {
     row("Tail lag   /   Tigger on fish post", [.24, .36, .48, .60, .72, .84, .96, 1.08, 1.20, 1.32],
       t => frame(() => room(t), 134, 277, 2.65));
   }
-  function pixels(hash) {
+  function friedaGuard() {
+    // Canvas can silently discard bad geometry. Check the arguments before
+    // they reach either the affine stub or the raster backend.
+    let pose, frames = 0;
+    for (const name of ["moveTo", "lineTo", "quadraticCurveTo", "bezierCurveTo", "ellipse", "arc", "rect",
+      "fillRect", "translate", "rotate", "scale", "transform", "drawImage"]) {
+      const draw = ctx[name];
+      ctx[name] = function (...args) {
+        for (const v of args) if (typeof v === "number") assert(Number.isFinite(v), pose + " " + name);
+        return draw.apply(this, args);
+      };
+    }
+    poses((label, times, render) => {
+      S.hero = "f";
+      for (const t of times) { pose = label + " " + t; render(t); frames++; }
+    });
+    reset("f", "", "");
+    pose = "room wash";
+    pet.life.weight = 1;
+    beanAction(pet.life, "wash", 0);
+    for (const t of [.4, .8, 1.2, 1.6, 2]) {
+      pet.life.now = t;
+      frame(() => room(t), pet.x, pet.fy - 60, 2);
+      frames++;
+    }
+    for (pose of [...Object.keys(BEAN_MOODS), ...BEAN_KEYS, "head", "nose", "belly", "touch paw", "tail"]) {
+      const life = homeCat.life = beanLife("home");
+      if (BEAN_MOODS[pose]) beanMood(life, pose, 0, 5);
+      else if (BEAN_ACTIONS[pose]) beanAction(life, pose, 0);
+      else beanReact(life, pose === "touch paw" ? "paw" : pose, 1);
+      for (const t of [.18, .54, .94, 1.6]) {
+        life.now = t;
+        frame(() => drawHomeCat(0, 0, 140, t), 0, 0, 2);
+        frames++;
+      }
+    }
+    console.log("Frieda:", frames, "finite room, Home, board and result frames");
+    if (!ctx.getImageData) return;
+
+    // Keep the exact same paths and cached base paints. Removing just the
+    // patch ink must never reveal a transparent pixel under a marking.
+    const C = CATS.f, { tail, tip } = C;
+    const sample = (size, options) => {
+      frame(() => drawCat(0, 0, size, "f", options), 0, 0, 2);
+      return ctx.getImageData(0, 0, 400, 400).data;
+    };
+    for (const wake of [0, .1, .36, .62, .9, 1]) for (const yaw of [-1, 0, 1]) for (const size of [48, 135]) {
+      const o = { wake, yaw, still: true, noShadow: true, earL: yaw, mirrored: yaw < 0, wrap: 1 - wake };
+      const marked = sample(size, o);
+      C.tip = C.tail = "transparent";
+      const base = sample(size, o);
+      C.tail = tail; C.tip = tip;
+      let changed = 0;
+      for (let i = 0; i < base.length; i += 4) {
+        if (!base[i + 3] && marked[i + 3]) assert.fail("calico outside silhouette " + [wake, yaw, size, i / 4]);
+        if (base[i] !== marked[i]) changed++;
+      }
+      assert(changed > 100, "missing calico markings");
+      assert.deepEqual(sample(size, o), marked, "calico changed at a fixed time");
+    }
+    console.log("Frieda: stable clipped patches at 36 sizes, turns and wake samples");
+  }
+  function pixels(hash, keys = HEROES) {
     const result = {};
     let hits = 0;
     const nap = drawNapHead;
@@ -268,7 +330,8 @@ function harness() {
       ctx.save(); ctx.scale(2, 2); draw(); ctx.restore();
       result[id] = hash(ctx.getImageData(0, 0, cv.width, cv.height).data, id);
     }
-    for (const key of HEROES) for (const [hat, neck] of [["", ""], ["party", "scarf"], ["santa", "sweater"]]) {
+    for (const key of keys) assert(HEROES.includes(key), "removed hero " + key);
+    for (const key of keys) for (const [hat, neck] of [["", ""], ["party", "scarf"], ["santa", "sweater"]]) {
       reset(key, hat, neck);
       const id = [key, hat, neck].join("/");
       for (const wake of [0, 1]) {
@@ -289,7 +352,7 @@ function harness() {
     }
     drawNapHead = nap;
     assert(hits > 0);
-    return { result, hits };
+    return { result, hits, keys };
   }
   function guard() {
     // Measure the actual taper at the wrist, ignoring the outline. Include
@@ -1147,7 +1210,7 @@ function harness() {
     assert(spread<1e-7,"joint spread "+spread);
     console.log("Interrupted paw, nose and tip peak",peak.toFixed(3),"units per 60 Hz frame, spread",spread);
   }
-  return { jointGuard, rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
+  return { friedaGuard, jointGuard, rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
 }
 
 // Assemble strips at native pixel size, with one clock per row.
@@ -3000,6 +3063,7 @@ function comboChecks() {
 companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
 
 const checks = game(null, poseCanvas());
+game().friedaGuard();
 companionGame().guard();
 game(null,poseCanvas()).jointGuard();
 if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
@@ -3031,6 +3095,7 @@ let baseline;
 for (const before of [true, false]) {
   const g = game(before ? process.argv[3] || "HEAD" : null);
   const digest = data => require("node:crypto").createHash("sha256").update(data).digest("hex");
+  // Compare every hero in the baseline, including their cached draws.
   const pixels = g.pixels((data,id) => {
     const full = digest(data);
     // Only the lower fit area of these specific dressed poses can change.
@@ -3038,7 +3103,7 @@ for (const before of [true, false]) {
     if (/^.[/]party[/]scarf[/](portrait[/][01]|home|room)$|^.[/]santa[/]sweater[/](home|room)$/.test(id))
       for (let y=215; y<330; y++) data.fill(0,(400*y+95)*4,(400*y+305)*4);
     return { full, protected: digest(data) };
-  });
+  }, baseline?.keys);
   if (before) baseline = pixels;
   else {
     assert.equal(pixels.hits,baseline.hits);

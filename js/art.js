@@ -68,7 +68,7 @@ function drawCoin(x, y, r) {
 // One simple shape per color, so color is never the only clue.
 function drawShape(key, x, y, r) {
   ctx.beginPath();
-  if (key === "k") ctx.arc(x, y, r, 0, Math.PI * 2);
+  if (key === "k" || key === "f") ctx.arc(x, y, r, 0, Math.PI * 2);
   else if (key === "g") { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(x + Math.cos(a) * r * 1.1, y + Math.sin(a) * r * 1.1); } ctx.closePath(); }
   else if (key === "o") { ctx.moveTo(x, y - r * 1.1); ctx.lineTo(x + r * 1.05, y + r * 0.8); ctx.lineTo(x - r * 1.05, y + r * 0.8); ctx.closePath(); }
   else if (key === "b") ctx.rect(x - r * 0.85, y - r * 0.85, r * 1.7, r * 1.7);
@@ -605,7 +605,7 @@ function catSweater(shape, w, detail, o, breathe) {
 }
 
 /* ---------- cats ----------
-   Work in a 100-unit square, so all ten coats can share the same poses.
+   Work in a 100-unit square, so all coats can share the same poses.
    Ear height and spread are measured from the face centre. Cheek and hip
    are half widths. Lift is the height of the face above the centre when sitting. */
 const CAT_SHAPES = {
@@ -619,6 +619,7 @@ const CAT_SHAPES = {
   a: { ear: 34, spread: 23, cheek: 34, hip: 27, lift:  7 },
   c: { ear: 37, spread: 28, cheek: 33, hip: 25, lift:  8 },
   z: { ear: 42, spread: 24, cheek: 32, hip: 23, lift: 11 },
+  f: { ear: 39, spread: 24, cheek: 33, hip: 25, lift: 10 },
 };
 
 function catSocks(C) {
@@ -673,7 +674,7 @@ function catBodyPath(x, y, shoulder) {
   ctx.closePath();
 }
 
-function catBody(C, x, paint, w, breathe, lw, detail, chest = 0) {
+function catBody(C, x, paint, w, breathe, lw, detail, chest = 0, mirrored = false) {
   const y = lerp(27, 21, w);
   const shoulder = x * lerp(1.05, 0.72, w);
   ctx.save();
@@ -681,7 +682,19 @@ function catBody(C, x, paint, w, breathe, lw, detail, chest = 0) {
   ctx.scale(breathe, breathe);
   catBodyPath(x, y, shoulder);
   ctx.fillStyle = paint.body; ctx.fill();
-  if (C.mark === "bean") {
+  if (C.mark === "calico") {
+    // Anchor the patches to the haunches as the back stretches into a curl.
+    ctx.save(); ctx.clip();
+    ctx.scale(mirrored ? -x : x, y);
+    ctx.fillStyle = C.tail;
+    oval(-.91, .18, .34, .49, -.28); ctx.fill();
+    oval(.58, -.68, .38, .56, -.44); ctx.fill();
+    ctx.fillStyle = C.tip;
+    oval(.91, .31, .31, .37, .36); ctx.fill();
+    oval(-.59, -.59, .27, .26); ctx.fill();
+    ctx.restore();
+    catBodyPath(x, y, shoulder);
+  } else if (C.mark === "bean") {
     // Her white chest continues down both legs, leaving the outer hips black.
     ctx.save(); ctx.clip(); ctx.fillStyle = C.light;
     oval(chest - 10 * (1 - w), 5, x * lerp(0.6, 0.78, w), y * 1.06); ctx.fill();
@@ -890,7 +903,7 @@ function clearTailWall(wall, side, lw) {
   }
   if (excess) for (let i = 0; i < 8; i++) tailX[i] -= dir * excess / (a * side);
 }
-function catPlume(C, paint, lw, o, w, detail, front) {
+function catPlume(C, paint, lw, o, w, detail, front, tip = 0) {
   // First draw the sock out from under the chin. From the paws the
   // existing wrap guides run in reverse, carrying it around the flank.
   const shelf = o.perch || 0, curled = shelf ? 0 : 1 - catEase(w, 0.36);
@@ -925,6 +938,11 @@ function catPlume(C, paint, lw, o, w, detail, front) {
       if (curled) {
         tailX[i] = lerp(tailX[i], TAIL_CURL[j], curled);
         tailY[i] = lerp(tailY[i], TAIL_CURL[j + 1], curled);
+        if (C.mark === "calico") {
+          // Keep the root inside the hip while the sleeping tip flicks.
+          tailX[i] -= 1.25 * curled * (1 - u) ** 4;
+          tailY[i] += tip * u * u;
+        }
       } else if (shelf) {
         const swing = (o.energy ?? 1) * Math.sin(t * 2.85) * u * u;
         tailX[i] = lerp(tailX[i], TAIL_SHELF[j] + 11 * swing, shelf) + 76 * shelf * (1 - shelf) * u;
@@ -947,7 +965,14 @@ function catPlume(C, paint, lw, o, w, detail, front) {
   // same outline on both passes so there is no seam or extra round cap.
   if (front) {
     const seam = 27 - 8 * curled;
-    ctx.beginPath(); ctx.rect(-38, seam, 110, 60); ctx.clip();
+    ctx.beginPath();
+    if (curled && C.mark === "calico") {
+      // Let the hip patch curve over the root as the tip comes to rest.
+      ctx.moveTo(-38, seam); ctx.lineTo(16, seam);
+      ctx.bezierCurveTo(29, seam + 5 * curled, 25, seam - 10 * curled, 44, seam - 3 * curled);
+      ctx.lineTo(72, seam); ctx.lineTo(72, 87); ctx.lineTo(-38, 87);
+    } else ctx.rect(-38, seam, 110, 60);
+    ctx.clip();
   }
   ctx.translate(tailX[7], tailY[7]);
   plumePath();
@@ -955,6 +980,13 @@ function catPlume(C, paint, lw, o, w, detail, front) {
   const rings = detail && (C.stripe || C.mark === "tabby");
   if (rings || C.tip) {
     ctx.save(); ctx.clip();
+    if (C.mark === "calico") {
+      // A broad band across the same link in both passes of the plume.
+      const x = tailX[3] - tailX[7], y = tailY[3] - tailY[7];
+      ctx.strokeStyle = C.tip; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.moveTo(x - normalX[3], y - normalY[3]);
+      ctx.quadraticCurveTo(x - .4 * normalY[3], y + .4 * normalX[3], x + normalX[3], y + normalY[3]); ctx.stroke();
+    }
     if (rings) {
       ctx.strokeStyle = C.stripe || C.dark; ctx.lineWidth = 4;
       for (let i = C.tip ? 4 : 5; i <= (C.tip ? 5 : 6); i++) {
@@ -1162,7 +1194,7 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     ctx.save();
     ctx.transform(1, -.032 * twist, -.18 * twist, 1, 4.86 * twist, 0);
   }
-  catBody(C, hip, paint, w, breathe, lw, detail, dir * 6 * walk * (o.side || 0) + 3 * twist);
+  catBody(C, hip, paint, w, breathe, lw, detail, dir * 6 * walk * (o.side || 0) + 3 * twist, o.mirrored);
   if (CAT_ATTACH[o.neck]?.layer === "torso") catSweater(shape, w, detail, o, breathe);
   if (twist) ctx.restore();
   if (walk) ctx.restore();
@@ -1397,6 +1429,19 @@ function catMarkings(ctx, C, r, muzzle) {
       ctx.moveTo(d * (r + 1), 1); ctx.quadraticCurveTo(d * (r - 11), 4, d * (r + 1), 6);
     }
     ctx.fill();
+  } else if (mk === "calico") {
+    // The white blaze bends around a charcoal eye patch and a shorter ginger cap.
+    ctx.fillStyle = C.tip;
+    ctx.beginPath(); ctx.moveTo(-45, -46); ctx.lineTo(-2, -46);
+    ctx.bezierCurveTo(-4, -26, -10, -19, -5, -10);
+    ctx.bezierCurveTo(0, -1, -4, 11, -15, 11);
+    ctx.bezierCurveTo(-23, 12, -22, 4, -30, 4);
+    ctx.quadraticCurveTo(-38, 3, -45, -4); ctx.fill();
+    ctx.fillStyle = C.tail;
+    ctx.beginPath(); ctx.moveTo(45, -46); ctx.lineTo(4, -46);
+    ctx.bezierCurveTo(11, -24, 0, -15, 8, -10);
+    ctx.bezierCurveTo(13, -7, 19, -11, 22, -3);
+    ctx.bezierCurveTo(25, 4, 33, 5, 45, -1); ctx.fill();
   } else if (mk === "patch") {
     ctx.fillStyle = "#FFCB7A";
     ctx.beginPath(); ctx.moveTo(10, -26); ctx.bezierCurveTo(-1, -8, 15, 9, 36, -4);
@@ -1443,8 +1488,8 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
   // Keep the iris clear of the lid on the companion's lingering squints.
   const lidWeight = o.pupil ? 1 - catEase(open - .24, .12) : open ? 1 - catEase(open - 0.11, 0.25) : 1;
   const shine = open ? catEase(open - 0.32, 0.43) : 0;
-  const lid = C.lid || C.face;
   for (let d = -1; d <= 1; d += 2) {
+    const lid = C.mark === "calico" && d === (o.mirrored ? 1 : -1) ? C.light : C.lid || C.face;
     ctx.save();
     ctx.translate(d * (r - 10), 10.5);
     ctx.scale(1, 0.6);
@@ -1740,7 +1785,7 @@ function drawCat(cx, cy, s, key, o) {
   const hip = lerp(35 + (shape.hip - 25) * 0.45, shape.hip, w);
   const trim = CAT_ATTACH[o.neck];
   pawCount = trim?.mask === "paws" ? 0 : -1;
-  if (!w && !detail && o.neck !== "sweater") {
+  if (!w && !detail && o.neck !== "sweater" && C.mark !== "calico") {
     catNap(C, hip, breathe, lw, tip);
   } else {
     catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o);
@@ -1829,8 +1874,10 @@ function catTrim(trim, o, shape, w, lw, hx, hy, tilt, front) {
 // Only the short handoff from the flat nap and to a stationary portrait
 // needs a dissolve. Moving cats keep one full-length tail all the way.
 function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
-  const live = o.sway != null || o.swish != null || o.wrap || o.curl || o.stride;
-  const unfold = w < 0.12 ? catEase(w, 0.12) : 1;
+  // Keep the calico's broad band on one continuous plume, even in tiny naps.
+  const calico = C.mark === "calico";
+  const live = calico || o.sway != null || o.swish != null || o.wrap || o.curl || o.stride;
+  const unfold = !calico && w < 0.12 ? catEase(w, 0.12) : 1;
   const still = !live && w > 0.88 ? catEase(w - 0.88, 0.12) : 0;
   const flat = !detail && o.neck !== "sweater", alpha = ctx.globalAlpha;
   // Bring the next contour to full opacity before retiring the first.
@@ -1850,7 +1897,7 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
   }
   if (unfold && still < 1) {
     ctx.globalAlpha = still ? alpha * Math.min(1, 2 * (1 - still)) : coatAlpha;
-    catPlume(C, paint, lw, o, w, detail, false);
+    catPlume(C, paint, lw, o, w, detail, false, tip);
   }
   ctx.globalAlpha = flat ? coatAlpha : alpha;
   const walk = o.stride && o.paws;
@@ -1925,9 +1972,13 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.fillStyle = paint.fur; ctx.fill();
   ctx.save(); ctx.clip();
-  if (yaw) { ctx.save(); ctx.translate(5 * yaw, 0); }
+  const reverse = C.mark === "calico" && o.mirrored;
+  if (yaw || reverse) {
+    ctx.save(); ctx.translate(5 * yaw, 0);
+    if (reverse) ctx.scale(-1, 1);
+  }
   catMarkings(ctx, C, r, detail ? paint.muzzle : C.light);
-  if (yaw) ctx.restore();
+  if (yaw || reverse) ctx.restore();
   catEars(ctx, C, lx, lh, r, sad, detail, rx, rh);
   ctx.restore();
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
