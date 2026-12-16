@@ -2,7 +2,7 @@
 // Deploy release-manifest.json and the newly pinned sw.js with the game.
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Install stages a complete release. Only activation switches the shell.
-const CACHE = "drop-the-bean-v35";
+const CACHE = "drop-the-bean-v36";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
@@ -27,7 +27,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "827f0b12f5d1c58dcc6ce3762c701a3bb09fc31d38b2ea82c22c0e92ea08c6cc";
+const MANIFEST_HASH = "41598cca1f12ac2842a45790b8eee06901e93667fe154e74c40baeb8a7658344";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));

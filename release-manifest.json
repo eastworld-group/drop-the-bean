@@ -1,5 +1,5 @@
 {
-  "release": "drop-the-bean-v35",
+  "release": "drop-the-bean-v36",
   "entries": {
     "./": {
       "size": 3431,
@@ -14,24 +14,24 @@
       "sha256": "b329f8d2a63ea72357e06137bc46b427b71b0d86290b45029277cd3444a66d81"
     },
     "js/core.js": {
-      "size": 106977,
-      "sha256": "57bf551a68bb53857aa95e226aa883de59c6ab6c184bd679541c40987b19e108"
+      "size": 110028,
+      "sha256": "22728459725bc449d51bea14cd531d9ed764515e7ea78c4943940b2b64558889"
     },
     "js/art.js": {
-      "size": 108308,
-      "sha256": "be8ce392ad66bd5dbaf76cc4fea6a4d374ccf1d8ed6c64b812bd23c75c7e5308"
+      "size": 110716,
+      "sha256": "68cd18db29ef5a3cd9fab8f83262d3e2cffcbca5926b12422a4ec06a18f74260"
     },
     "js/play.js": {
-      "size": 60434,
-      "sha256": "7c645a99324844abadbb7be2a352070cc54240b112a99ecc466170f11c7958b3"
+      "size": 61655,
+      "sha256": "c7dea7850bf524dede495234dd0a21cb106bcda3ff059d17fff13336dce9b702"
     },
     "js/screens.js": {
-      "size": 163093,
-      "sha256": "7a865acd69b424fb1fb98d7788b8a1d5b48b547ccd7b090e011fe1e69f913b87"
+      "size": 167951,
+      "sha256": "c05b51e49c37d60c8648d2771f8afc51e6b7816350fbb41d3e0f710bb3ecbd15"
     },
     "js/room.js": {
-      "size": 156172,
-      "sha256": "2dfb5de4a9006888050057a415af053ba720c259a8d8e6aa8e7174bb1da08944"
+      "size": 158981,
+      "sha256": "47f59e715722775181fbc56c4739cb43b3735e12bd29d4d95e2845eca504a020"
     },
     "js/kitchen.js": {
       "size": 9413,
@@ -54,12 +54,12 @@
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
-      "size": 28352,
-      "sha256": "e717229ae54a8e327efbe6f015ffc624f56001ac53f3a6c7c2e8c078c3514f51"
+      "size": 28987,
+      "sha256": "806a8d356dbafa40216b2f04794d6fa23c1b1512b577c8e3e672e3f409f51789"
     },
     "js/main.js": {
-      "size": 23665,
-      "sha256": "ca3e2ce05cea1dd9614e58251f3dbb8dfd9e531459d98d6ab9ae43f2c4d37b48"
+      "size": 24642,
+      "sha256": "5de1db58f5164bfdf9b7e9f8fbf3e118235cd1111d77936341d1ec5a72eeaeda"
     },
     "manifest.webmanifest": {
       "size": 478,
