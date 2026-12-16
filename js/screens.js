@@ -169,85 +169,513 @@ function topBar() {
 }
 
 /* ---------- the stage ---------- */
-// Each gesture has its own rest interval. The neck and tail keep their own
-// clocks so a second tap can prolong the purr without restarting the hop.
-const homeCat = { blinkAt: 2, tiltAt: 1, side: 1, earAt: 3.5, ear: -1, pawAt: 5, paw: -1,
-  curlAt: 1.7, wrapAt: 10, squishT: -9, purrUntil: -9, purr: 0, neck: {}, fx: [], box: null };
+// All times are local to a visible companion. Only decisions consume random
+// numbers. The painted pose and the delayed tail are functions of elapsed time.
+function beanStyle(nod, lean, lids, pupil, ears, wrap, curl, content, tempo, favourites) {
+  return { nod, lean, lids, pupil, ears, wrap, curl, content, tempo, favourites: favourites.split(" ") };
+}
+const BEAN_CHANNELS = ["nod", "lean", "lids", "pupil", "ears", "wrap", "curl", "content"];
+const BEAN_MOODS = {
+  //                  nod   lean   lids pupil  ears  wrap  curl mouth closed, tempo, favourite cues
+  happy:        beanStyle(-1.2,  .018, .12, 1.05, -.2, .00, .94, .00, 1.05, "paw knead flick"),
+  curious:      beanStyle(-2.6, -.035, .00, 1.14, -.7, .08, .46, .65, 1.08, "look tilt curiosity"),
+  sleepy:       beanStyle( 4.2, -.046, .92,  .90, 1.1, .48, .00, 1.0,  .82, "droop yawn stretch"),
+  excited:      beanStyle(-3.4,  .045, .00, 1.21, -.6, .00, .24, .00, 1.18, "paw curiosity flick"),
+  relaxed:      beanStyle( 1.4, -.012, .23,  .96,  .5, .32, .08, .92,  .90, "wash shift stretch"),
+  surprised:    beanStyle(-3.8,  .000, .00, 1.27,  -1, .00, .00, .78, 1.2, "look"),
+  playful:      beanStyle(-.5,  -.065, .04, 1.17, -.4, .14, .65, .06, 1.14, "paw tilt flick"),
+  affectionate: beanStyle( 1.6,  .058, .32, 1.08,  .8, .17, .83, .40,  .92, "knead shift wash"),
+};
+const BEAN_ACTIONS = {
+  // duration, cooldown after finishing, relative weight
+  look: [2.3, 4, 4], tilt: [1.6, 6, 2], curiosity: [2, 7, 2],
+  shift: [1.65, 6, 2], paw: [1, 7, 2], flick: [1.1, 4, 3],
+  wash: [2.8, 18, 2], stretch: [1.7, 16, 1], knead: [2.5, 10, 2],
+  droop: [2.5, 12, 1], yawn: [2.1, 16, 1], invite: [1.95, 5, 0],
+};
+const BEAN_QUIET = ["look", "tilt", "invite"];
+const BEAN_KEYS = Object.keys(BEAN_ACTIONS);
+const BEAN_FEELINGS = ["happy", "curious", "sleepy", "excited", "relaxed", "playful", "affectionate"];
+function beanLife(scene, random = Math.random) {
+  return { scene, random, now: 0, tick: 0, mood: "happy", from: { ...BEAN_MOODS.happy },
+    neck: {}, follow: catFollow(), mix: {}, changed: -1, blend: .6, dwell: 6, next: scene === "room" ? 1.8 : 1.2, cool: {}, action: null,
+    blinkAt: 2, blinkEnd: -1, left: 3.3, right: 6.4, last: 0, touched: -99, affection: 0,
+    requests: 0, attention: 22 + random() * 12, nap: 68 + random() * 16, sleep: 0,
+    taps: 0, startled: -9, reaction: null, pose: {}, finger: { eyes: 0, head: 0, y: 0, tx: 0, ty: 0, at: 0 },
+    bounds: { plume: new Float64Array(16) } };
+}
+function beanMoodMix(b, now) {
+  const u = catEase(now - b.changed, b.blend), to = BEAN_MOODS[b.mood];
+  for (const i of BEAN_CHANNELS) b.mix[i] = lerp(b.from[i], to[i], u);
+  return b.mix;
+}
+function beanMood(b, mood, now, dwell) {
+  beanMoodMix(b, now);
+  for (const i of BEAN_CHANNELS) b.from[i] = b.mix[i];
+  b.changed = now; b.mood = mood; b.dwell = now + dwell;
+  b.blend = mood === "surprised" || b.from.pupil > 1.22 ? .3 : .58;
+}
+function beanAction(b, name, now) {
+  const [duration, rest] = BEAN_ACTIONS[name];
+  const rate = name === "wash" || name === "knead" ? 1 : BEAN_MOODS[b.mood].tempo;
+  const end = now + duration / rate, side = b.random() < .5 ? -1 : 1;
+  b.action = { name, at: now, end, rate, side };
+  b.cool[name] = end + rest;
+  b.next = end + (1.05 + b.random() * 2.1) * (S.calm ? 3 : 1);
+  // Land a few units wider and keep that print through the quiet hold.
+  b.print = name === "paw" ? { side, at: now, rate, until: b.next } : null;
+}
+function beanDecide(b, now, free) {
+  const idle = now - b.last, recent = now - b.touched < 10, random = b.random;
+  const home = b.scene === "home", tired = home && idle >= b.nap - 14;
+  if (now + 1e-9 >= b.dwell || (tired && b.mood !== "sleepy")) {
+    const mood = b.mood === "surprised" ? "playful" : tired ? "sleepy" :
+      recent && b.affection > 1 ? "affectionate" : BEAN_FEELINGS[Math.floor(random() * BEAN_FEELINGS.length)];
+    beanMood(b, mood, now, 5 + random() * 6);
+  }
+  if (b.action && (now >= b.action.end || (S.calm && !BEAN_QUIET.includes(b.action.name)))) b.action = null;
+  if (b.reaction && now + 1e-9 >= b.reaction.end) b.reaction = null;
+  if (!free || b.held || b.reaction || (home && idle >= b.nap)) return;
+  const slow = S.calm ? 1.9 : 1;
+  if (now >= b.blinkAt && b.action?.name !== "wash") {
+    b.blink = b.mood === "affectionate" || tired ? "slow" : random() < .22 ? "double" : "single";
+    b.closedAt = now;
+    b.blinkEnd = now + (b.blink === "slow" ? 1.14 : b.blink === "double" ? .84 : .42);
+    b.blinkAt = b.blinkEnd + slow * (2.6 + 3.6 * random());
+  }
+  if (!S.calm) {
+    if (now >= b.left) { b.leftAt = now; b.left = now + 5 + random() * 8; }
+    if (now >= b.right) { b.rightAt = now; b.right = now + 5 + random() * 9; }
+  }
+  if (b.action || now + 1e-9 < b.next || (home && idle > b.nap - 3.6)) return;
+  if (b.requests < 2 && now >= b.attention && now >= (b.cool.invite || 0)) {
+    beanAction(b, "invite", now); b.requests++; b.attention = now + 9 + random() * 4;
+    return;
+  }
+  let total = 0, chosen;
+  for (const name of BEAN_KEYS) {
+    if (now < b.cool[name] || (S.calm && !BEAN_QUIET.includes(name))) continue;
+    let weight = BEAN_ACTIONS[name][2];
+    if (BEAN_MOODS[b.mood].favourites.includes(name)) weight *= 3;
+    if (recent && name === "knead") weight *= 3;
+    if (tired && (name === "droop" || name === "yawn")) weight *= 4;
+    total += weight;
+    if (weight && random() * total < weight) chosen = name;
+  }
+  if (chosen) beanAction(b, chosen, now);
+  else b.next = now + .6;
+}
+function beanAdvance(b, dt, free = true) {
+  b.now += dt;
+  // Quantize decisions only. Catch up in order even after a sparse redraw.
+  while (b.tick + 1 <= b.now * 30 + 1e-7) beanDecide(b, ++b.tick / 30, free);
+  if (b.held) { b.attention += dt; b.last = b.now; }
+  const sleep = b.scene === "home" && b.now - b.last >= b.nap;
+  b.sleep = sleep ? catEase(b.now - b.last - b.nap, 1.65) :
+    (b.asleep || 0) * (1 - catEase(b.now - (b.wakeAt || 0), .62));
+}
+function beanInput(b) {
+  b.asleep = b.sleep; b.wakeAt = b.now; b.last = b.now; b.requests = 0;
+  b.attention = b.now + 22 + b.random() * 12;
+}
+function beanTrack(b, x, y) {
+  const f = b.finger, dt = b.now - f.at;
+  f.eyes = lerp(f.eyes, f.tx, 1 - Math.exp(-dt / .08));
+  f.head = lerp(f.head, f.tx, 1 - Math.exp(-dt / .12));
+  f.y = lerp(f.y, f.ty, 1 - Math.exp(-dt / .10));
+  f.tx = x; f.ty = y; f.at = b.now;
+}
+function beanReact(b, zone, side, stroke = false) {
+  const now = b.now, gap = now - b.touched;
+  if (!stroke) {
+    b.taps = now - b.tapAt < .29 ? b.taps + 1 : 1;
+    b.tapAt = now;
+    b.affection = Math.min(5, 1 + Math.max(0, b.affection - gap * .18));
+  }
+  b.touched = now;
+  if (now - b.startled < .8 - 1e-9) return;
+  if (!stroke && b.taps >= 3 && now - b.startled > 3) {
+    b.startled = now; b.taps = 0; zone = "surprised";
+  }
+  // Freeze just the outgoing offsets. Repeated interrupts never build a
+  // chain of animations or force a frame through the neutral pose.
+  const from = { ...beanOffsets(b) };
+  const plume = new Float64Array(16);
+  for (let i = 0; i < 8; i++) {
+    const lag = i / 7 * CAT_TAIL_LAG;
+    plume[i] = beanTail(b, lag, false);
+    plume[8 + i] = beanTail(b, lag, true);
+  }
+  b.action = b.print = null;
+  const duration = S.calm ? .48 : zone === "head" ? 1.85 : zone === "nose" ? .62 :
+    zone === "surprised" ? .72 : zone === "tail" ? 1.15 : 1.05;
+  b.reaction = { zone, side, at: now, from, plume, end: now + duration };
+  b.next = now + duration + 1.35;
+  const mood = zone === "surprised" ? zone : zone === "belly" ? "playful" :
+    zone === "paw" ? "excited" : zone === "nose" || zone === "tail" ? "curious" :
+    b.affection > 1.35 ? "affectionate" : "happy";
+  beanMood(b, mood, now, mood === "surprised" ? .42 : 5);
+}
+// Capture each joint's delayed value on interrupt, including the white tip.
+function beanTail(b, lag, curl) {
+  const r = b.reaction, a = b.action;
+  if (r) {
+    const t = b.now - r.at - lag;
+    const target = r.zone !== "tail" ? 0 : curl ? 1.45 * catPulse(t - .29, .72) :
+      .13 * catPulse(t - .08, .42) - .04 * catPulse(t - .45, .44);
+    const index = (curl ? 8 : 0) + Math.round(7 * lag / CAT_TAIL_LAG);
+    return lerp(r.plume[index], target, catEase(b.now - r.at, .16));
+  }
+  if (a?.name !== "flick") return 0;
+  const t = (b.now - a.at - lag) * a.rate;
+  return curl ? catPulse(t - .18, .84) : .09 * catPulse(t, .56);
+}
+function beanOffsets(b, now = b.now) {
+  const q = b.pose, a = b.action, r = b.reaction;
+  q.nod = q.lean = q.tilt = q.look = q.skull = q.gaze = q.blink = q.smile = q.nose = 0;
+  q.left = q.right = q.ear = q.shift = q.hop = q.pawL = q.pawR = q.knead = 0;
+  q.stretch = q.yawn = q.wash = q.wipe = q.lick = q.tuck = 0;
+  const print = b.print;
+  q.place = print ? print.side * .23 * catEase((now - print.at) * print.rate - .36, .42) *
+    catEase(print.until - now, .48) : 0;
+  q.focus = 0;
+  const side = r?.side || a?.side || 1;
+  const paw = side < 0 ? "pawL" : "pawR";
+  if (r) {
+    const t = now - r.at, hold = petBeat(t, 0, .16, .31, .48);
+    if (S.calm) {
+      if (r.zone !== "surprised") q.smile = hold;
+      q.tilt = side * .055 * hold;
+    } else if (r.zone === "head") {
+      const p = petBeat(t, 0, .18, 1.35, 1.85);
+      q.smile = p; q.ear = 1.15 * p; q.tilt = side * .15 * p;
+      q.lean = side * .06 * p; q.nod = -2.2 * p;
+    } else if (r.zone === "nose") {
+      q.blink = petBeat(t, 0, .14, .22, .46);
+      q.nose = Math.sin((t - .09) * 32) * 1.6 * catPulse(t - .08, .5);
+      q.nod = -4.6 * catPulse(t, .54);
+      q.ear = .68 * catPulse(t - .06, .46);
+    } else if (r.zone === "belly") {
+      q.smile = petBeat(t, 0, .17, .56, .95);
+      q.lean = side * (.105 * catPulse(t, .48) - .085 * catPulse(t - .38, .58));
+      q.tilt = -q.lean * .8; q[paw] = 1.32 * catPulse(t - .12, .57);
+      q.shift = -side * 2 * catPulse(t - .06, .8);
+    } else if (r.zone === "paw") {
+      q.shift = -side * 2.4 * petBeat(t, 0, .18, .57, .96);
+      q[paw] = 1.55 * petBeat(t, .08, .37, .58, .97);
+      q.tilt = side * .14 * catPulse(t, .88);
+    } else if (r.zone === "tail") {
+      q[side < 0 ? "left" : "right"] = catPulse(t, .36);
+      q.look = side * petBeat(t, 0, .17, .42, .92);
+      q.skull = side * petBeat(t, .08, .27, .5, 1);
+    } else if (r.zone === "surprised") {
+      q.hop = 4.2 * catArc(t - .11, .29);
+      q.nod = 1.8 * catPulse(t, .11) + 1.3 * catPulse(t - .40, .18);
+      q.ear = -1.05 * catPulse(t, .42); q.tuck = q.hop * .08;
+    }
+    // A paw at the brow has twice as far to travel as a resting mitten.
+    // Fade its contact once, keeping the outgoing target fixed in rig space.
+    const mix = catEase(t, r.from.wash || r.from.stretch ? .20 : .16);
+    if (mix < 1) {
+      for (const key in q) q[key] = lerp(r.from[key], q[key], mix);
+      q.wipe = r.from.wipe;
+    }
+  } else if (a) {
+    const t = (now - a.at) * a.rate;
+    switch (a.name) {
+      case "curiosity": case "look": case "tilt": {
+        const curious = a.name === "curiosity", end = BEAN_ACTIONS[a.name][0];
+        q.look = side * petBeat(t, 0, .27, end - .74, end - .12);
+        q.skull = side * petBeat(t, .08, .48, end - .62, end);
+        q.gaze = (a.height || 0) * Math.abs(q.look);
+        q.tilt = q.skull * (a.name === "look" ? .075 : .195);
+        if (curious) { q.nod = -2.5 * catPulse(t, end); q.lean = side * .06 * catPulse(t - .15, 1.8); }
+        break;
+      }
+      case "shift": q.shift = side * 3.6 * petBeat(t, 0, .55, 1, 1.65); q.tilt = -.025 * q.shift; break;
+      case "paw": q.shift = -side * 1.6 * catPulse(t, .94); q[paw] = .87 * catPulse(t - .14, .68); break;
+      case "flick": q.ear = .45 * catPulse(t, .42); break;
+      case "knead":
+        q.knead = petBeat(t, 0, .25, 2.04, 2.5) * Math.sin(t * Math.PI * 2.2);
+        q.shift = 1.5 * q.knead; q.nod = 1.3 * q.knead ** 2;
+        q.smile = .94 * catPulse(t, 2.5); break;
+      case "stretch":
+        q.stretch = petBeat(t, .14, .72, 1, 1.7); q.blink = q.stretch;
+        q.nod = 2 * catPulse(t, .32) - 3 * q.stretch; break;
+      case "yawn":
+        q.yawn = petBeat(t, .1, .85, 1.18, 2.1); q.nod = -4 * q.yawn;
+        q.ear = .83 * q.yawn; q.blink = q.yawn; break;
+      case "droop":
+        q.nod = 5 * petBeat(t, 0, .92, 1.62, 2.5); q.blink = q.nod / 5;
+        q.tuck = .11 * q.nod; break;
+      case "wash":
+        q.wash = petBeat(t, 0, .44, 1.85, 2.18);
+        q.lick = q.wash * (catPulse(t - .4, .34) + catPulse(t - .79, .34));
+        q.wipe = petBeat(t, 1.13, 1.67, 1.74, 2.09);
+        q.blink = Math.max(q.wash * q.wipe, petBeat(t, 2.37, 2.52, 2.59, 2.8));
+        q.nod = 3 * q.wash + 1.6 * q.lick; q.tilt = .10 * q.wash; break;
+      case "invite":
+        q.focus = petBeat(t, 0, .24, 1.44, 1.95);
+        q.gaze = -1.8 * q.focus;
+        q.nod = -2.4 * petBeat(t, .09, .46, 1.27, 1.85);
+        q[paw] = (b.requests === 2 ? 1.32 : .8) * petBeat(t, .48, .84, 1.15, 1.72);
+        q.tilt = side * .11 * catPulse(t - .21, 1.64); break;
+    }
+  }
+  return q;
+}
+
+// Apply offsets in the same fitted, local coordinate system as drawCat.
+// A travelling or occupied Room cat retains her authored contacts and gaze.
+function beanPose(b, o, weight = 1) {
+  const now = b.now, q = beanOffsets(b), m = beanMoodMix(b, now);
+  const k = weight * (1 - b.sleep), motion = S.calm ? 0 : k;
+  const f = b.finger, age = now - f.at;
+  const eyes = lerp(f.eyes, f.tx, 1 - Math.exp(-age / .08));
+  const head = lerp(f.head, f.tx, 1 - Math.exp(-age / .12));
+  const down = lerp(f.y, f.ty, 1 - Math.exp(-age / .10));
+  // Once the finger leaves her fur, open her eyes to track it.
+  const track = f.outside == null ? 0 : catEase(now - f.outside, .2) *
+    (1 - catEase(now - (f.returned ?? Infinity), .2));
+  const blinkAge = now - (b.closedAt ?? -9);
+  const blink = b.blink === "slow" ? petBeat(blinkAge, 0, .39, .62, 1.14) :
+    petBeat(blinkAge, 0, .14, .21, .42) + (b.blink === "double" ? petBeat(blinkAge, .46, .59, .65, .84) : 0);
+  const twitch = t => catPulse(t, .24) - .32 * catPulse(t - .24, .29);
+  o.look = (o.look || 0) + k * lerp(q.look + eyes, eyes, track);
+  o.headLook = (o.headLook || 0) + k * lerp(q.skull + head, head, track);
+  o.gazeY = (o.gazeY || 0) + k * (q.gaze + 1.9 * down);
+  o.tilt = (o.tilt || 0) + k * ((1 - track) * q.tilt + .12 * head);
+  o.nod = (o.nod || 0) + k * (m.nod + q.nod + 3.2 * down + blink);
+  o.lean = (o.lean || 0) + motion * (m.lean + q.lean);
+  o.shift = (o.shift || 0) + motion * q.shift;
+  o.hop = (o.hop || 0) + motion * q.hop;
+  o.blink = Math.max(o.blink || 0, k * Math.max(blink, q.blink, m.lids * (1 - track) * (1 - q.focus)));
+  o.smile = Math.max(o.smile || 0, k * (1 - track) * Math.max(q.smile, .36 * m.lids));
+  o.pupil = 1 + k * (m.pupil - 1); o.nose = motion * q.nose;
+  o.content = Math.max(o.content || 0, k * m.content * (1 - q.yawn));
+  o.earL = (o.earL || 0) + motion * (m.ears + q.ear + q.left - .28 * q.look + twitch(now - (b.leftAt ?? -9)));
+  o.earR = (o.earR || 0) + motion * (m.ears + q.ear + q.right + .32 * q.look + twitch(now - (b.rightAt ?? -9)));
+  if (!motion) return;
+  o.tuck = (o.tuck || 0) + motion * q.tuck;
+  o.stretch = (o.stretch || 0) + motion * q.stretch;
+  o.yawn = (o.yawn || 0) + motion * q.yawn;
+  o.kneadL = (o.kneadL || 0) + motion * q.knead;
+  o.kneadR = (o.kneadR || 0) - motion * q.knead;
+  if (q.wash || q.pawL || q.pawR || q.place) {
+    // Mix targets as well as weights, so a wiping paw can flow directly
+    // into a high five on either side without dropping back to the floor.
+    const l = Math.max(0, -q.place), r = Math.max(0, q.place);
+    const left = q.pawL / 1.55 + q.wash + l, right = q.pawR / 1.55 + r;
+    const wash = left ? q.wash / left : 0;
+    o.groom = motion * q.wash; o.lick = motion * q.lick;
+    o.contact = {
+      "-1": { amount: motion * left, x: lerp(-25, -9 - 10 * q.wipe, wash),
+        y: lerp(16, 15 - 21 * q.wipe, wash) + (l ? 19 * l / left : 0), planted: true },
+      1: { amount: motion * right, x: 25, y: 16 + (r ? 19 * r / right : 0) },
+    };
+  }
+  const curl = o.tailCurl, wag = o.tailWag;
+  o.wrap = Math.max(o.wrap || 0, motion * m.wrap);
+  o.tailWag = lag => (wag ? wag(lag) : 0) + motion * beanTail(b, lag, false);
+  o.tailCurl = lag => (curl ? curl(lag) : 0) + motion * (m.curl + beanTail(b, lag, true));
+}
+
+// Save the actual head transform and the eight plume joints before another
+// portrait reuses the rig's scratch arrays. No canvas readback on pointermove.
+function beanDraw(b, x, y, size, key, o) {
+  const h = b.bounds, ratio = cv.width / W || 1, root = ctx.getTransform();
+  if (S.calm) o.sway = 0; // sample the same plume joints, with no oscillation
+  o.expression = pose => {
+    const face = ctx.getTransform(), nose = CATS[key].mark === "bean" ? 6 : 8.5;
+    h.nx = (face.e + face.c * nose + face.a * (pose.nose || 0)) / ratio;
+    h.ny = (face.f + face.d * nose + face.b * (pose.nose || 0)) / ratio;
+    h.hx = face.e / ratio; h.hy = face.f / ratio;
+    petExpression(pose);
+  };
+  drawCat(x, y, size, key, o);
+  const fit = catFit(CAT_SHAPES[key], o.hat, o.wake);
+  const co = Math.cos(o.lean || 0), si = Math.sin(o.lean || 0);
+  const sx = size * (o.sx || 1) / 100, sy = size * (o.sy || 1) / 100;
+  const X = x + sx * si * 37 * fit, Y = y + sy * (37 - (o.hop || 0) - co * 37 * fit);
+  h.x = (root.e + root.a * X + root.c * Y) / ratio;
+  h.y = (root.f + root.b * X + root.d * Y) / ratio;
+  h.a = (root.a * sx * co + root.c * sy * si) * fit / ratio;
+  h.b = (root.b * sx * co + root.d * sy * si) * fit / ratio;
+  h.c = (root.c * sy * co - root.a * sx * si) * fit / ratio;
+  h.d = (root.d * sy * co - root.b * sx * si) * fit / ratio;
+  h.unit = Math.hypot(h.a, h.b);
+  const stretch = o.stretch || 0, dir = o.direction || 1;
+  const shift = (o.shift || 0) - dir * 11 * stretch;
+  const tailSide = o.pivot != null || o.follow?.active ? 1 : o.tailSide ?? 1;
+  for (let i = 0; i < 8; i++) {
+    const tx = (o.wake ? tailX[i] : TAIL_CURL[2*i]) * tailSide;
+    const ty = o.wake ? tailY[i] : TAIL_CURL[2*i+1];
+    h.plume[2*i] = tx + shift - dir * .19 * stretch * ty;
+    h.plume[2*i+1] = ty * (1 + .13 * stretch) - .025 * shift * (1 - (o.stride || 0)) * tx - (o.haunch || 0) - 8 * stretch;
+  }
+  h.wake = o.wake; h.contact = o.contact; h.stretch = stretch * dir;
+  h.paws = o.stride && o.paws; h.knead = o.kneadL || 0; h.tuck = o.tuck || 0;
+}
+function beanHit(b, x, y) {
+  const h = b.bounds;
+  if (!h.unit) return;
+  const dx = x - h.x, dy = y - h.y, det = h.a * h.d - h.b * h.c;
+  const u = (dx * h.d - dy * h.c) / det, v = (dy * h.a - dx * h.b) / det;
+  const side = u < 0 ? -1 : 1;
+  if (Math.hypot(x - h.nx, y - h.ny) < 8 * h.unit) return { zone: "nose", side };
+  for (let d = -1; d <= 1; d += 2) {
+    const c = h.contact?.side === d ? h.contact : h.contact?.[d], a = c?.amount || 0;
+    const foot = h.paws && h.paws[d < 0 ? 0 : 1];
+    const px = foot ? foot.x : lerp(d * (11 - 3*h.tuck) + 20*h.stretch, c?.x || 0, a);
+    const py = foot ? foot.y : lerp(35 - 7*h.tuck + 5.8*Math.min(0, -d*h.knead), c?.y || 0, a);
+    if (h.wake > .6 && Math.hypot(u - px, v - py) < 9) return { zone: "paw", side: d };
+  }
+  const head = Math.hypot((x - h.hx) / 34, (y - h.hy) / 29) < h.unit && (v < 15 || h.wake < .6);
+  if (head) return { zone: "head", side };
+  for (let i = 14; i >= 4; i -= 2) {
+    const tx = h.plume[i], ty = h.plume[i+1];
+    if (Math.hypot(u - tx, v - ty) < 10) return { zone: "tail", side: Math.sign(tx) || 1 };
+  }
+  if (v > 10 && v < 40 && Math.abs(u) < 29) return { zone: "belly", side };
+  if (v < 10 && v > -48 && Math.abs(u) < 33) return { zone: "head", side };
+}
+
+let beanPointer = null, portraitLife = null;
+function beanPoint(b, x, y) {
+  const h = b.bounds;
+  beanTrack(b, Math.tanh((x - h.hx) / (32 * h.unit)) * Math.sign(h.a), Math.tanh((y - h.hy) / (36 * h.unit)));
+}
+// Observe the owning finger before main.js dispatches the normal tap. A
+// stroke stays bound to its starting surface even when the tail moves away.
+function beanDown(e) {
+  if (opening || overlay || (press && press.id !== e.pointerId && !e.isPrimary)) return;
+  if (beanPointer) beanUp({ pointerId: beanPointer.id, type: "pointercancel" });
+  const b = screen === "home" ? homeCat.life : screen === "mycat" ? portraitLife : screen === "room" && pet?.life;
+  if (!b || (screen === "room" && decorating)) return;
+  const x = e.clientX, y = e.clientY;
+  beanInput(b);
+  for (let i = buttons.length - 1; i >= 0; i--) {
+    const box = buttons[i];
+    if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
+    if (box.bean !== b) return;
+    break;
+  }
+  const hit = beanHit(b, x, y);
+  if (!hit) return;
+  beanPointer = { id: e.pointerId, b, zone: hit.zone };
+  b.held = true;
+  b.finger.outside = b.finger.returned = null;
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { /* optional on older browsers */ }
+  if (screen === "room" && pet.pose !== "sit") {
+    petSit(pet);
+    pet.stretch = -9;
+    if (pet.at) pet.homeAt = time + 3.5;
+  }
+  beanPoint(b, x, y); beanReact(b, hit.zone, hit.side);
+}
+function beanMove(e) {
+  if (!beanPointer || beanPointer.id !== e.pointerId || overlay) return;
+  const { b } = beanPointer, x = e.clientX, y = e.clientY;
+  beanPoint(b, x, y);
+  const hit = beanHit(b, x, y);
+  if (!hit && b.finger.outside == null) b.finger.outside = b.now;
+  if (b.scene !== "room" && b.now - b.touched > .15 && beanPointer.zone === "head") beanPurr(b);
+  if (!hit || b.now - b.touched < .15) return;
+  if (hit.zone !== beanPointer.zone || b.now - b.touched > .9) {
+    beanPointer.zone = hit.zone; beanReact(b, hit.zone, hit.side, true);
+  }
+}
+function beanUp(e) {
+  if (!beanPointer || beanPointer.id !== e.pointerId) return;
+  const { b } = beanPointer;
+  beanPointer = null; b.held = false; beanTrack(b, 0, 0);
+  b.finger.returned = b.now;
+  if (b.finger.outside != null && b.reaction?.zone === "head") {
+    // Release into the tracked pose instead of closing her eyes a second time.
+    const from = { ...beanOffsets(b) };
+    from.smile *= 1 - catEase(b.now - b.finger.outside, .2);
+    b.reaction = { ...b.reaction, zone: "release", from, at: b.now, end: b.now + .16 };
+  }
+  if (e.type === "pointercancel" || overlay || b.scene !== screen || !press || press.moved) return;
+  // A moving cat may have uncovered a different button by release.
+  press.moved = true;
+  if (screen === "room") petCat(true);
+  else if (screen === "home") purrHome();
+  else beanPurr(b);
+}
+cv.addEventListener?.("pointerdown", beanDown);
+cv.addEventListener?.("pointermove", beanMove);
+cv.addEventListener?.("pointerup", beanUp);
+cv.addEventListener?.("pointercancel", beanUp);
+
+const homeCat = { tiltAt: -9, side: 1, squishT: -9, purr: 0, neck: {}, fx: [], box: null };
 function homeUpdate(dt, time = stageTime()) {
   if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
   const h = homeCat;
-  if (time - h.blinkAt > 0.62) h.blinkAt = time + 3 + Math.random() * 4;
-  if (time - h.tiltAt > 2.9) {
-    h.tiltAt = time + 2.5 + Math.random() * 5;
-    h.side = Math.random() < 0.5 ? 1 : -1;
+  if (!h.life || h.enter !== screenAt) {
+    h.life = beanLife("home"); h.enter = screenAt; h.fx.length = 0;
   }
-  if (S.calm) {
-    h.fx.length = 0; h.purr = 0; h.squishT = h.purrUntil = -9;
-    return;
+  beanAdvance(h.life, dt, time - h.squishT > .68);
+  const b = h.life, follow = b.follow;
+  if (S.calm || document.hidden || dt > .051) resetFollow(follow);
+  else {
+    follow.remainder += dt;
+    while (follow.remainder >= CAT_DT - 1e-10) {
+      follow.remainder -= CAT_DT;
+      const q = beanOffsets(b, b.now - follow.remainder);
+      catMount(follow, 2.7 * q.skull + .5 * q.shift + 13 * q.stretch + 37 * q.lean,
+        q.nod + 16 * q.stretch - q.hop, q.skull);
+    }
   }
-  h.purr = time > h.purrUntil + 0.56 ? 0 : clamp01(h.purr + (time < h.purrUntil ? dt / 0.18 : -dt / 0.56));
-  if (time - h.earAt > 0.55) {
-    h.earAt = time + 2.5 + Math.random() * 6;
-    h.ear = Math.random() < 0.5 ? 1 : -1;
-  }
-  if (time - h.pawAt > 0.45) {
-    h.pawAt = time + 6 + Math.random() * 8;
-    h.paw *= -1; h.knead = Math.random() < 0.55;
-  }
-  if (time - h.curlAt > 1.5) h.curlAt = time + 2 + Math.random() * 5;
-  if (time - h.wrapAt > 6) h.wrapAt = time + 10 + Math.random() * 12;
+  if (S.calm) { h.fx.length = 0; h.squishT = -9; return; }
   for (const f of h.fx) { f.life -= dt; f.y += f.vy * dt; f.x += f.vx * dt; }
   if (h.fx.length) h.fx = h.fx.filter(f => f.life > 0);
 }
-function purrHome() {
-  const h = homeCat, b = h.box, time = stageTime();
+function beanPurr(b) {
+  if (time < b.soundAt) return;
+  b.soundAt = time + 1.3;
   sfx.purr();
+}
+function purrHome() {
+  const h = homeCat, b = h.box;
+  if (!h.life) h.life = beanLife("home");
+  beanPurr(h.life);
+  if (time < h.soundAt) return;
+  h.soundAt = time + 1.3;
   if (S.calm) return;
-  // A second touch can arrive before the first update has raised purr.
-  if (!h.purr && time >= h.purrUntil) h.squishT = time;
-  h.purrUntil = time + 1.64;
   if (h.fx.length > 9) h.fx.splice(0, h.fx.length - 9);
-  for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: 0.9, max: 0.9 });
+  for (let i = -1; i <= 1; i++) h.fx.push({ x: b.cx + i * 26, y: b.top + 10, vx: i * 12, vy: -48 - i * 8, life: .9, max: .9 });
 }
 const homeSeed = () => 3 + HEROES.indexOf(S.hero) * 1.7;
 function drawHomeCat(cx, cy, s, time = stageTime()) {
-  const h = homeCat, seed = homeSeed();
-  const pose = { wake: 1, hat: S.hat, neck: S.neck, noShadow: true, still: true, seed, wag: 0 };
-  const t = time + seed, glance = time - h.tiltAt, tap = time - h.squishT;
-  const purr = S.calm ? 0 : catEase(h.purr, 1);
-  const tilt = h.side * catPulse(glance - 0.38, 2.3) * (1 - purr);
-  const blink = catEase(time - h.blinkAt, 0.22) - catEase(time - h.blinkAt - 0.31, 0.31);
-  pose.neckJoint = h.neck; pose.clock = t;
-  pose.look = h.side * (catEase(glance, 0.47) - catEase(glance - 1.9, 1)) * (1 - purr);
-  pose.tilt = tilt * 0.128 + pose.look * 0.026;
-  pose.breathe = 1 + (S.calm ? 0.009 : 0.014) * Math.sin(t * 1.5);
-  pose.blink = Math.max(blink, purr);
+  const h = homeCat, seed = homeSeed(), t = time + seed, tap = time - h.squishT;
+  const pose = { wake: 1 - (h.life?.sleep || 0), hat: S.hat, neck: S.neck, noShadow: true,
+    still: true, seed, wag: 0, neckJoint: h.neck, clock: t, look: 0, tilt: 0,
+    breathe: 1 + (S.calm ? .009 : .014) * Math.sin(t * 1.5) };
   if (!S.calm) {
-    const jump = catArc(tap - 0.1, 0.42);
-    const press = catPulse(tap, 0.1) * 0.076 + catPulse(tap - 0.52, 0.14) * 0.056 - jump * 0.044;
-    const twitch = catPulse(time - h.earAt, 0.24) - 0.33 * catPulse(time - h.earAt - 0.24, 0.31);
-    const flatten = 1.65 * catPulse(tap, 0.24) - 0.42 * catPulse(tap - 0.24, 0.3);
-    const wrap = (catEase(time - h.wrapAt, 1.45) - catEase(time - h.wrapAt - 4.4, 1.6))
-      * (1 - catEase(tap, 0.42) * purr);
-    const idle = catPulse(time - h.pawAt, 0.45) * (1 - purr) * (1 - wrap);
-    const knead = Math.max(h.knead ? idle : 0, purr * catEase(tap - 0.42, 0.32)) * Math.sin(t * Math.PI * 2.2);
-    pose.tilt -= 0.039 * knead;
-    pose.nod = 1.9 * blink - 1.7 * jump + 1.6 * catPulse(tap - 0.4, 0.28) + 1.5 * purr - 0.72 * Math.sin(t * 1.5);
-    pose.shift = 1.24 * Math.sin(t * 0.92) + 1.65 * knead - h.paw * idle;
+    // Retain the holiday gift's scripted hop and its baked spring response.
+    const jump = catArc(tap - .1, .42);
+    const press = catPulse(tap, .1) * .076 + catPulse(tap - .52, .14) * .056 - jump * .044;
+    const flatten = 1.65 * catPulse(tap, .24) - .42 * catPulse(tap - .24, .30);
+    pose.nod = -1.7 * jump + 1.6 * catPulse(tap - .4, .28) - .72 * Math.sin(t * 1.5 - .26);
+    pose.shift = 1.24 * Math.sin(t * .92) * pose.wake;
     pose.haunch = jump * 1.8 - press * 14;
-    pose.earL = flatten - 0.25 * pose.look + (h.ear < 0 ? twitch : 0);
-    pose.earR = flatten * 0.87 + 0.3 * pose.look + (h.ear > 0 ? twitch : 0);
-    pose.sway = 1; pose.swish = tap; pose.wrap = wrap;
-    pose.tailCurl = lag => catPulse(time - h.curlAt - lag, 1.5) + 0.65 * catArc(tap - 0.1 - lag, 0.42);
-    pose.tailWag = lag => 0.065 * catArc(tap - 0.1 - lag, 0.42) - 0.04 * catPulse(tap - 0.52 - lag, 0.14);
-    pose.pawLift = h.knead ? 0 : idle * (0.91 + 0.13 * Math.sin(8 * (time - h.pawAt)));
-    pose.pawSide = h.paw;
-    pose.kneadL = knead; pose.kneadR = -knead; pose.tuck = 0.56 * jump;
-    pose.smile = purr;
-    pose.sx = 1 + press * 0.65; pose.sy = 1 - press; pose.hop = jump * 7;
-    cy += press * s * 0.4;
+    pose.earL = flatten; pose.earR = flatten * .87;
+    pose.sway = 1; pose.swish = tap;
+    pose.tailCurl = lag => .65 * catArc(tap - .1 - lag, .42);
+    pose.tailWag = lag => .065 * catArc(tap - .1 - lag, .42) - .04 * catPulse(tap - .52 - lag, .14);
+    pose.tuck = .56 * jump;
+    pose.sx = 1 + press * .65; pose.sy = 1 - press; pose.hop = jump * 7;
+    cy += press * s * .4;
   }
-  drawCat(cx, cy, s, S.hero, pose);
+  if (h.life) {
+    if (tap > .95) {
+      pose.neckJoint = h.life.neck;
+      pose.follow = h.life.follow;
+    }
+    beanPose(h.life, pose);
+    beanDraw(h.life, cx, cy, s, S.hero, pose);
+  } else drawCat(cx, cy, s, S.hero, pose);
 }
 // A soft corner of her bedroom behind the stage: its wallpaper and floor, washed pale.
 function weatherSnow(x, y, w, h, count, scale) {
@@ -370,9 +798,11 @@ function drawOpening(age) {
 }
 function homeBusy() {
   const h = homeCat, now = stageTime();
-  return !S.calm && (h.fx.length || now < h.purrUntil + 0.56 ||
-    [[h.blinkAt, 0.62], [h.tiltAt, 2.9], [h.earAt, 0.55], [h.pawAt, 2.2],
-      [h.curlAt, 1.5], [h.wrapAt, 6]].some(([at, span]) => now >= at && now < at + span));
+  const b = h.life;
+  return !S.calm && (!b || h.fx.length || now - h.squishT < .68 || b.action || b.reaction ||
+    b.held || b.now < b.blinkEnd || b.now - b.changed < b.blend ||
+    (b.print && b.now > b.print.until - .48 && b.now < b.print.until) ||
+    b.now - b.leftAt < .55 || b.now - b.rightAt < .55 || (b.sleep > 0 && b.sleep < 1));
 }
 
 function drawHome() {
@@ -400,7 +830,7 @@ function drawHome() {
   }
   if (!S.calm) for (const f of h.fx) particle("heart", f.x, f.y, 18, 1 - f.life / f.max, 2);
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
-  buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, onTap: gift ? openGift : purrHome });
+  buttons.push({ x: cx - cs * 0.36, y: catY - cs * 0.55, w: cs * 0.72, h: cs * 0.95, bean: gift ? null : h.life, onTap: gift ? openGift : purrHome });
   if (gift) buttons.push({ ...tapBox(gpx - gs * 0.8, gpy - gs * 1.25, gs * 1.6, gs * 1.45), onTap: openGift });
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ready = !dailyDone(), px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
@@ -699,12 +1129,28 @@ function drawMyCat() {
   const ps = previousLook ? lerp(sizeFor(previousLook.hat), sizeFor(tryHat), blend) : sizeFor(tryHat);
   if (purchase) wearTarget(W / 2, base - ps * 0.52, ps);
   cushion(W / 2, base - ps * 0.32, ps, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
+  if (myCatFresh || !portraitLife) {
+    portraitLife = beanLife("mycat", () => .5);
+    // Start the first touch from the unposed outfit preview.
+    for (const key of BEAN_CHANNELS) portraitLife.from[key] = key === "pupil" ? 1 : 0;
+    portraitLife.changed = Infinity;
+  }
+  const life = portraitLife;
+  life.now = now;
+  if (now >= life.dwell && life.touched > -99)
+    beanMood(life, life.mood === "surprised" ? "playful" : "happy", life.dwell, life.mood === "surprised" ? 5 : Infinity);
+  if (life.reaction && now >= life.reaction.end) life.reaction = null;
   function portrait(key, hat, neck, start, alpha) {
     const age = now - start, wiggle = S.calm ? 0 : catPulse(age, 0.56);
     ctx.globalAlpha = alpha;
-    drawCat(W / 2, base - ps * 0.52, ps, key, { wake: 1, hat, neck, noShadow: true,
+    const pose = { wake: 1, hat, neck, noShadow: true,
       still: true, breathe: 1 + 0.014 * Math.sin((now + 3) * 1.5), sway: S.calm ? undefined : 0.7, clock: now + 3,
-      lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle });
+      lean: wiggle * Math.sin(age * 22) * 0.095, blink: wiggle, smile: wiggle };
+    if (life.touched > -99) {
+      pose.neckJoint = life.neck;
+      beanPose(life, pose, 1 - wiggle);
+    }
+    beanDraw(life, W / 2, base - ps * .52, ps, key, pose);
     ctx.globalAlpha = 1;
   }
   ctx.save();
