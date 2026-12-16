@@ -1,6 +1,6 @@
 # Credits
 
-All sounds below, except the first meow, were released by their authors as CC0
+All recordings below, except the first meow, were released by their authors as CC0
 (public domain dedication): free for any use, no credit required. They are credited
 here as a thank-you. The first meow was supplied by the game's owner.
 
@@ -28,8 +28,12 @@ The meows were trimmed, evened out in volume and saved as small WAV files.
 | `music-cozy-puzzle.m4a` | Cozy Puzzle In-Game 2 | MintoDog | https://opengameart.org/content/cozy-puzzle-in-game-2 |
 | `music-hush-hamlet.m4a` | Hush Hamlet (loop version) | Zane Little Music | https://opengameart.org/content/hush-hamlet |
 
-The music was converted to AAC (.m4a) to keep the files small. The five other music
-tracks in the game, and all other sound effects, are made by the game's own code.
+The six recordings were converted to AAC (.m4a) to keep the files small.
+
+The game’s own code makes the five Retro tunes and six original Cozy pieces
+live with Web Audio. Music Box Nap, Rainy Window, Garden Morning, Starry Night,
+Cafe Paws and Snowy Window use synthesized tones and filtered noise, with no
+samples or music downloads.
 
 ## Sound effects
 

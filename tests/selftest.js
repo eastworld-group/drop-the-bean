@@ -690,22 +690,47 @@
       go("home");
       overlay = { kind: "choose", what, t: 1, delay: 0, at: time - 1, prev: { kind: "settings", t: 1, delay: 0 } };
       this.frames(2);
+      /* ----- Music picker and saved IDs (within the existing card check) ----- */
       if (what === "music") {
-        const labels = [], original = pillButton;
+        const labels = [], original = pillButton, store = save, player = recordedMusic;
+        const track = S.track, music = S.music;
         try {
+          save = recordedMusic = () => {}; // exercise the tap without writing or fetching audio
           pillButton = (...args) => { labels.push(args[4]); original(...args); };
-          const list = () => { labels.length = 0; drawChoose(); };
+          const list = () => {
+            labels.length = 0; drawChoose();
+            buttons.forEach((b, i) => {
+              if (b.w < 44 || b.h < 44 || b.x < 0 || b.y < 0 || b.x + b.w > W || b.y + b.h > H ||
+                buttons.slice(0, i).some(a => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h))
+                throw new Error("music target " + labels[i]);
+            });
+          };
+          const tap = name => {
+            const b = buttons[labels.indexOf(name)];
+            if (!b) throw new Error("missing music button " + name);
+            b.onTap(); list();
+          };
           list();
-          if (labels.includes(t("m_2")) || labels.includes(t("m_4"))) throw new Error("extra track before More");
-          buttons[labels.indexOf("More")].onTap(); list();
-          TRACK_FILES.forEach((_, i) => { if (!labels.includes(t("m_" + i))) throw new Error("missing track " + i); });
-          overlay.more = false;
-          for (const id of [2, 4]) {
-            S.track = id; list();
-            if (!labels.includes(t("m_" + id))) throw new Error("hidden selected track " + id);
+          for (const [tab, first, last] of [["Retro", 0, 4], ["Recorded", 5, 10], ["Cozy", 11, 16]]) {
+            tap(tab);
+            for (let id = first; id <= last; id++) {
+              const name = t("m_" + id), song = SONGS[id];
+              if (name === "m_" + id || !!song === !!TRACK_FILES[id]) throw new Error("bad music ID " + id);
+              if (id >= 11 && (!song.play || song.lead.length < 32 || song.lead.length > 64)) throw new Error("bad score " + id);
+              tap(name);
+              if (!S.music || S.track !== id || !musicLabel().includes(name) || readCode(makeCode())?.track !== id)
+                throw new Error("music selection " + id);
+              overlay.group = null; list();
+              if (!labels.includes(name)) throw new Error("hidden selected track " + id);
+            }
           }
-        } finally { pillButton = original; }
+          tap(t("off"));
+          if (S.music || S.track !== 16) throw new Error("Off lost the last track");
+        } finally {
+          pillButton = original; save = store; recordedMusic = player; S.track = track; S.music = music;
+        }
       }
+      /* ----- End music picker ----- */
     },
     buy() {
       go("shop");
