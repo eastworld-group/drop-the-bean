@@ -4,7 +4,7 @@
    Files load in this order: core, art, play, screens, main.
 =================================================================== */
 
-const LEVELS = window.LEVELS || [];
+const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
 const CHAPTER_SIZE = 25;
 const CHAPTER_KEYS = ["c_nap", "c_rails", "c_lock", "c_blanket", "c_gate", "c_house", "c_maze", "c_dream",
   "c_9", "c_10", "c_11", "c_12", "c_13", "c_14", "c_15", "c_16", "c_17", "c_18", "c_19", "c_20",
@@ -330,6 +330,45 @@ let xmasYear = christmasYear();
 
 /* ---------- saved on this device ---------- */
 const SAVE_KEY = "dropthebean.save.v2";
+// Validate once, before even trying to recover a save. A partial release can't
+// tell a damaged Continue board from a board whose level hasn't loaded.
+function usableLevels(levels) {
+  if (!levels.length || levels.length % CHAPTER_SIZE) return false;
+  const tiles = ".#cy^v<>" + RUGS + CAST.join("");
+  const pos = n => Number.isSafeInteger(n) && n > 0;
+  const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
+  for (const l of levels) {
+    if (!l || !pos(l.rows) || !pos(l.cols) || !pos(l.time) || !pos(l.best) ||
+        !Array.isArray(l.map) || l.map.length !== l.rows || !Array.isArray(l.beds) || !l.beds.length) return false;
+    const cats = {};
+    for (const row of l.map) {
+      if (typeof row !== "string" || row.length !== l.cols) return false;
+      for (const ch of row) {
+        if (!tiles.includes(ch)) return false;
+        if (CAST.includes(ch)) cats[ch] = (cats[ch] || 0) + 1;
+      }
+    }
+    const inside = (r, c) => r >= 0 && r < l.rows && c >= 0 && c < l.cols;
+    for (const b of l.beds) {
+      if (!b || !CAST.includes(b.color) || !Number.isInteger(b.r) || !Number.isInteger(b.c) ||
+          !Array.isArray(b.cells) || !pos(b.need) || b.cells.length !== b.need ||
+          (b.lock !== undefined && (!Number.isInteger(b.lock) || !l.beds[b.lock] || l.beds[b.lock] === b)) ||
+          cats[b.color] !== b.need) return false;
+      delete cats[b.color];
+      for (const a of b.cells) if (!pair(a) || !inside(b.r + a[0], b.c + a[1])) return false;
+    }
+    if (Object.keys(cats).length) return false;
+    for (const list of [l.blankets, l.gates]) {
+      if (list === undefined) continue;
+      if (!Array.isArray(list)) return false;
+      for (const a of list) if (!pair(a) || !inside(a[0], a[1])) return false;
+    }
+    if (l.guide !== undefined && (!Array.isArray(l.guide) || !l.guide.every(g =>
+      g && l.beds[g.bed] && Array.isArray(g.path) && g.path.every(pair)))) return false;
+  }
+  return true;
+}
+const levelsReady = usableLevels(LEVELS);
 const SHOP_FILTERS = ["hat", "neck", "sets", "bedroom", "kitchen", "garden", "help", "favorites"];
 // No room scripts are loaded yet. Check the ids against the visible catalog when opening it.
 const shopId = id => typeof id === "string" && /^[a-z0-9_]{1,32}$/.test(id);
@@ -477,6 +516,7 @@ function parseSave(raw) {
   const count = n => Number.isSafeInteger(n) && n >= 0;
   if (!record(v) || !record(v.stars) || !count(v.coins) ||
       !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
+      ("revision" in v && !count(v.revision)) || ("writer" in v && typeof v.writer !== "string") ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
   return v;
@@ -487,8 +527,15 @@ function keepBroken(raw) {
   if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
   if (localStorage.getItem(key) !== raw) throw new Error("Could not keep the original");
 }
+const saveWriter = window.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+const conflictKey = SAVE_KEY + ".conflict." + saveWriter;
+// Bind the comparison to the game that was loaded, including legacy games
+// without a revision. Reading a different save must never advance this one.
+const saveOrigins = new WeakMap();
+function saveBody({ revision, writer, ...progress }) { return JSON.stringify(progress); }
+let savePending = false;
 function loadSave() {
-  const base = freshSave();
+  if (!levelsReady) return freshSave();
   let raw = null, got;
   try {
     raw = localStorage.getItem(SAVE_KEY);
@@ -507,6 +554,10 @@ function loadSave() {
       return { ...freshSave(), setup: true };
     }
   }
+  return unpackSave(got, raw);
+}
+function unpackSave(got, raw) {
+  const base = freshSave();
   if (got) {
     for (const key of ["pu", "daily", "gift", "stats", "saved"]) got[key] = { ...base[key], ...got[key] };
     Object.assign(base, got);
@@ -547,23 +598,86 @@ function loadSave() {
   if (!NECKS.some(q => q.id === base.neck)) base.neck = "";
   base.room = cleanRoom(base.room);                    // saves from before the room get an empty one
   keepHero(base);
+  // The normalized game can differ from the stored JSON even when she
+  // hasn't played. Don't let that evict .good or a previous conflict.
+  saveOrigins.set(base, { raw, clean: hammerRefunds.has(base) ? null : saveBody(base) });
   return base;
 }
 let S = loadSave();
+function storedSave(raw) {
+  if (raw === null) return null;
+  try { return parseSave(raw); } catch (e) { return null; } // keepBroken handles this separately
+}
+function currentSave() {
+  const raw = localStorage.getItem(SAVE_KEY), stored = storedSave(raw);
+  // If the primary has been damaged since this tab opened, also protect
+  // a more recent recovery copy. An older .good mustn't replace a live win.
+  const readable = stored || storedSave(localStorage.getItem(SAVE_KEY + ".good"));
+  let other = null;
+  if (readable) {
+    const delta = (readable.revision || 0) - (S.revision || 0);
+    // Another writer can tie our revision. Legacy clients may even carry
+    // both fields through unchanged, so check the original text as well.
+    if (delta > 0 || (delta === 0 && (readable.writer !== S.writer ||
+        (stored && raw !== saveOrigins.get(S)?.raw)))) other = readable;
+  }
+  return { raw, stored, other };
+}
+function keepLocal() {
+  if (saveBody(S) !== saveOrigins.get(S)?.clean) {
+    const local = JSON.stringify(S);
+    if (localStorage.getItem(conflictKey) !== local) localStorage.setItem(conflictKey, local);
+  }
+  savePending = true;
+}
+function saveFailed() {
+  if (!saveWarned) {
+    saveWarned = true;
+    saveNotice = "Could not save on this phone. Save a backup in Name and saving.";
+  }
+  return false;
+}
+// Serialize foreground writes where Web Locks are available. Page dismissal
+// can't wait for an async callback. Flush synchronously and invalidate queued
+// work, checking the primary again just before committing on either path.
+let hiding = false, saveEpoch = 0;
 function save(restored = null) {
-  if (saveBlocked && !restored && !Object.keys(S.stars).length) return false;
+  if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
+  // Freeze this particular save point before waiting for another tab.
+  const owner = S, epoch = saveEpoch;
+  let body;
+  try { body = saveBody(restored || S); } catch (e) { return saveFailed(); }
+  const commit = () => owner === S && epoch === saveEpoch && writeSave(restored, body);
   try {
-    const next = JSON.stringify(restored || S), check = parseSave(next);
-    if (!check.pu || !POWERUPS.every(p => p.id in check.pu) ||
+    const locks = window.navigator?.locks;
+    if (!hiding && locks?.request) return locks.request(SAVE_KEY, commit).catch(commit);
+  } catch (e) { /* storage may still work without locks */ }
+  return commit();
+}
+function writeSave(restored, body) {
+  try {
+    const game = restored || S;
+    const { raw, stored, other } = currentSave();
+    if (other) { keepLocal(); return false; }
+    // An idle tab or duplicate pagehide should neither claim a revision nor
+    // evict the previous distinct game from .good.
+    const origin = saveOrigins.get(game);
+    if (!restored && origin?.clean === body && (stored?.revision || (hiding && raw === null && !S.revision))) return true;
+    // .good normally trails a damaged primary by one revision. Skip that
+    // number on repair so an instance with the old primary won't tie it.
+    const revision = (S.revision || 0) + (!stored && S.revision ? 2 : 1);
+    const check = parseSave(body), next = JSON.stringify({ ...check, revision, writer: saveWriter });
+    if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu) ||
         [check.spot, check.dailySpot].some(p => p && !cleanSpot(p))) throw new Error("Incomplete save");
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw !== null && raw !== next) {
-      let valid = false;
-      try { parseSave(raw); valid = true; } catch (e) { /* preserve as text */ }
-      if (!valid || saveBlocked) keepBroken(raw);
+    if (raw !== null) {
+      if (!stored || saveBlocked) keepBroken(raw);
       else localStorage.setItem(SAVE_KEY + ".good", raw);
     }
+    if (localStorage.getItem(SAVE_KEY) !== raw) { keepLocal(); return false; }
     localStorage.setItem(SAVE_KEY, next);
+    game.revision = revision;
+    game.writer = saveWriter;
+    saveOrigins.set(game, { raw: next, clean: body });
     // Once the first write succeeded, a full phone must not make a
     // confirmed restore look as though it failed.
     if (raw === null) {
@@ -573,13 +687,7 @@ function save(restored = null) {
     }
     saveBlocked = false;
     return true;
-  } catch (e) {
-    if (!saveWarned) {
-      saveWarned = true;
-      saveNotice = "Could not save on this phone. Save a backup in Name and saving.";
-    }
-    return false;
-  }
+  } catch (e) { return saveFailed(); }
 }
 if (hammerRefunds.has(S)) save();                      // next time she opens the game the coins are already hers
 
@@ -658,7 +766,7 @@ function findCode(text) {
 
 // Returns a full save made from the code, or null if the code is damaged or not one of ours.
 function readCode(text) {
-  if (!LEVELS.length) { toast("Levels could not load. Please reopen the game to restore."); return null; }
+  if (!levelsReady || !LEVELS.length) { toast("Levels could not load. Please reopen the game to restore."); return null; }
   const body = findCode(text);
   if (!body) return null;
   let d;
@@ -885,9 +993,11 @@ const WORDS = {
     note_title: "A note for you", note_from: "Chapter {0}: {1}", note_where: "Read it again any time in the Album.",
     notes_none: "Finish a chapter to unlock your first note.", notes_count: "{0} of {1} notes unlocked",
     save_now: "Save my progress", save_file_note: "Keep the file in Files or Notes.",
+    backup_skip: "Backups leave out unfinished boards", backup_photo: "and your custom room photo.",
     load_file: "Load a saved file", or_code: "Or use a code", last_saved: "Last saved: {0}", never_saved: "Not saved yet",
     saved_ok: "Saved! Keep that file somewhere safe.", saved_copy: "Saved as a code. Paste it somewhere safe.",
-    load_sure: "This file has {0} stars. Replace this phone's progress with it?", load_yes: "Yes, load it", load_no: "Not now",
+    load_sure: "Replace this phone's progress?",
+    load_current: "On this phone · {0}", load_incoming: "In this backup · {0}", load_yes: "Yes, load it", load_no: "Not now",
     bad_file: "That file doesn't have a save in it", save_remind: "It has been a while. Save your progress in Settings.",
     today: "today", yesterday: "yesterday", days_ago: "{0} days ago",
     album: "Album", tab_chapters: "Chapters", tab_stickers: "Stickers",

@@ -4,6 +4,17 @@
    My cat, Shop, and the pop-up cards.
 =================================================================== */
 
+// Only the Retry control is live until the level set is available.
+function drawLoadError() {
+  buttons = [];
+  const w = Math.min(332, W - 32), x = (W - w) / 2, y = (H - 206) / 2;
+  ctx.fillStyle = "#BFE6FF"; ctx.fillRect(0, 0, W, H);
+  card(x, y, w, 206);
+  fitLabel("Couldn't load the levels.", W / 2, y + 48, 21, w - 28, INK, 900);
+  fitLabel("Your progress hasn’t been changed.", W / 2, y + 84, 15, w - 24, SOFT, 700);
+  pillButton(W / 2 - 90, y + 120, 180, 50, "Retry", () => window.location.reload(), true);
+}
+
 /* ---------- shared pieces ---------- */
 function coinPill(x, y, value = S.coins, bump = 0) {
   if (purchase && screen !== "game") {
@@ -1352,7 +1363,8 @@ function markSaved() { S.saved.at = Date.now(); S.saved.levels = Object.keys(S.s
 // offers "Save to Files", Notes, Telegram and so on. Elsewhere the file downloads.
 function saveToFile() {
   const code = makeCode(), day = todayKey();
-  const text = "Drop the Bean save, " + day + (S.player ? ", " + S.player : "") + "\n\n" + code + "\n\nTo load it: Settings, then Name and saving, then Load a saved file.\n";
+  const text = "Drop the Bean save, " + day + (S.player ? ", " + S.player : "") + "\n\n" + code + "\n\n" +
+    t("backup_skip") + " " + t("backup_photo") + "\nTo load it: Settings, then Name and saving, then Load a saved file.\n";
   const name = "drop-the-bean-save-" + day + ".txt";
   const done = () => { markSaved(); toast(t("saved_ok")); sfx.coin(); };
   let file = null;
@@ -1390,10 +1402,19 @@ function gotFile(file) {
   reader.onerror = () => { toast(t("bad_file")); sfx.no(); };
   reader.readAsText(file);
 }
-function useSave(got) {
+async function useSave(got) {
   // Keep her current game until the phone has saved the one she chose.
   got.saved.at = Date.now(); got.saved.levels = Object.keys(got.stars).length;
-  if (!save(got)) return;
+  const card = overlay;
+  if (card?.saving) return;
+  if (card) card.saving = true;
+  const result = save(got);
+  const saved = result?.then ? await result : result;
+  if (card) card.saving = false;
+  if (!saved) {
+    if (savePending) adoptNewSave();
+    return;
+  }
   S = got;
   homeFavorite = null; catFromShop = false; shopTry = {};
   nameInput.value = S.names[S.hero] || ""; nameInput.placeholder = CATS[S.hero].name;
@@ -1404,16 +1425,20 @@ function useSave(got) {
 const cardWake = o => S.calm || o.skipped ? 1 : easeInOutSine(cardAge(o) / 0.26);
 function drawLoadCard() {
   const o = overlay;
+  const stars = n => n + (n === 1 ? " star" : " stars");
   buttons = [];
-  const cw = Math.max(220, Math.min(320, W - 40)), lines = wrapLines(t("load_sure", starSum(o.got)), cw - 48, 17, 700);
-  const ch = 96 + lines.length * 24 + 120, x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
+  const cw = Math.max(220, Math.min(332, W - 32)), ch = 336;
+  const x = (W - cw) / 2, y = Math.max(4, (H - ch) / 2);
   card(x, y, cw, ch);
-  drawCat(W / 2, y + 44, 56, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
-  lines.forEach((ln, i) => label(ln, W / 2, y + 96 + i * 24, 17, INK, 700));
-  const by = y + 96 + lines.length * 24 + 8;
+  drawCat(W / 2, y + 42, 52, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
+  fitLabel(t("load_sure"), W / 2, y + 88, 18, cw - 26, INK, 900);
+  fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
+  fitLabel(t("load_incoming", stars(starSum(o.got))), W / 2, y + 140, 16, cw - 26, INK, 800);
+  backupLimits(y + 169, cw - 20);
+  const by = y + 216;
   pillButton(x + 28, by, cw - 56, 46, t("load_yes"), () => useSave(o.got), true);
   pillButton(x + 28, by + 56, cw - 56, 40, t("load_no"), () => { overlay = null; }, false);
-  if (time - o.at < 0.3) buttons = [];                       // no accidental double tap
+  if (o.saving || time - o.at < 0.3) buttons = [];           // no accidental double tap
 }
 
 async function copyCode() {
@@ -1437,28 +1462,45 @@ function restoreFromCode() {
   overlay = { kind: "loadsave", t: 0, delay: 0, at: time, got };
 }
 
+function backupLimits(y, w) {
+  fitLabel(t("backup_skip"), W / 2, y, 14, w, SOFT, 700);
+  fitLabel(t("backup_photo"), W / 2, y + 18, 14, w, SOFT, 700);
+}
 function drawBackup() {
-  const s = safeArea();
-  roundButton(16, topY + 6, 44, "back", () => go(backupFrom));
+  const s = safeArea(), height = H - s.b - topY;
+  const codesOnly = showCode && height < 610;
+  roundButton(16, topY + 6, 44, "back", () => { if (codesOnly) showCode = false; else go(backupFrom); });
   fitLabel(t("backup"), W / 2, topY + 28, 24, W - 2 * 76, INK, 900);
   const bw = Math.min(320, W - 40), x = (W - bw) / 2;
   let y = topY + 74;
-  label(t("your_name"), W / 2, y, 14, INK, 800);
-  playerBox = { x, y: y + 12, w: bw, h: 44 };
-  y += 80;
-  // the two big buttons: save, load
-  pillButton(x, y, bw, 52, t("save_now"), saveToFile, true);
-  y += 66;
-  fitLabel(S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved"), W / 2, y, 14, bw, S.saved.at ? INK : "#B8234F", 800);
-  fitLabel(t("save_file_note"), W / 2, y + 20, 14, bw, SOFT, 700);
-  y += 44;
-  pillButton(x, y, bw, 46, t("load_file"), loadFromFile, false, { fill: "#FFFFFF" });
-  y += 64;
-  // the old way, for anyone who prefers a code: hidden until asked for
-  if (!showCode) {
-    pillButton(x + bw * 0.2, y, bw * 0.6, 36, t("or_code"), () => { showCode = true; codeBox.value = makeCode(); }, false, { fill: "#E6EEFF", text: 0.42 });
-    codeBoxAt = null; restoreBoxAt = null;
-    return;
+  if (codesOnly) {
+    playerBox = null;
+    backupLimits(y, bw);
+    y += 44;
+  } else {
+    label(t("your_name"), W / 2, y, 14, INK, 800);
+    playerBox = { x, y: y + 12, w: bw, h: 44 };
+    y += 80;
+    const short = height < 420;
+    if (short) {
+      const w = Math.min(240, W / 2 - 22);
+      pillButton(W / 2 - w - 6, y, w, 46, t("save_now"), saveToFile, true);
+      pillButton(W / 2 + 6, y, w, 46, t("load_file"), loadFromFile, false, { fill: "#FFFFFF" });
+    } else pillButton(x, y, bw, 52, t("save_now"), saveToFile, true);
+    y += 66;
+    fitLabel(S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved"), W / 2, y, 14, bw, S.saved.at ? INK : "#B8234F", 800);
+    fitLabel(t("save_file_note"), W / 2, y + 20, 14, bw, SOFT, 700);
+    backupLimits(y + 40, bw);
+    y += 80;
+    if (!short) {
+      pillButton(x, y, bw, 46, t("load_file"), loadFromFile, false, { fill: "#FFFFFF" });
+      y += 64;
+    }
+    if (!showCode) {
+      pillButton(x + bw * 0.2, y, bw * 0.6, 36, t("or_code"), () => { showCode = true; codeBox.value = makeCode(); }, false, { fill: "#E6EEFF", text: 0.42 });
+      codeBoxAt = null; restoreBoxAt = null;
+      return;
+    }
   }
   const room = H - s.b - y;
   const boxH = room > 300 ? 64 : 48;
