@@ -40,7 +40,8 @@ cv.addEventListener("pointerdown", e => {
   // actionable must not turn into a purchase when the finger lifts.
   const top = buttons[buttons.length - 1];
   if (top?.notice && pressedIn(top.x, top.y, top.w, top.h)) { press.notice = top.notice; return; }
-  if (!turnPrompt() && confirmingPurchase() && !buttons.length) { press = null; return; }
+  if (turnPrompt()) return; // only the prompt's Home button can receive this tap
+  if (confirmingAction() && !buttons.length) { press = null; return; }
   if (rewardActive(overlay)) { press.skip = true; return; }
   tapPulse = press;
   if (overlay) {
@@ -121,7 +122,7 @@ function release() {
           (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
     }
     // Aiming a Helping Paw or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
-    if (wasAim && aim === wasAim) cancelAim();
+    if (!turnPrompt() && wasAim && aim === wasAim) cancelAim();
     return;
   }
   press = null;
@@ -172,7 +173,7 @@ function cardDuration(o) {
   }
 }
 function rewardActive(o) {
-  if (turnPrompt()) return false;
+  if (turnPrompt() || confirmingAction()) return false;
   if (purchase || discovery || (!o && stickerPlaying())) return true;
   if (!o || o.skipped) return false;
   const reward = ["win", "chest", "gift", "calendar"].includes(o.kind) || (o.kind === "note" && o.fresh);
@@ -479,7 +480,8 @@ function adoptNewSave() {
       const head = currentSave();
       if (!head.stored) return;
       const body = saveBody(S);
-      const merged = (body !== origin?.clean || screen === "game") && writeSave(head, body);
+      const merged = (body !== origin?.clean || screen === "game" ||
+        S.legacyChapterStickers > head.game.legacyChapterStickers) && writeSave(head, body);
       const incoming = overlay?.kind === "loadsave" && !overlay.key ? overlay : null;
       if (incoming) {
         incoming.error = "Save changed. Please compare again.";
@@ -491,8 +493,15 @@ function adoptNewSave() {
         if (!incoming && !saveKeys(conflictPrefix).length) toast(refundMessage() || "Opened your newer save.");
       }
     }
-    if (overlay?.choices && overlay.key && localStorage.getItem(overlay.key) !== overlay.pair) overlay = null;
-    if (!overlay) offerConflict();
+    if (overlay?.choices && overlay.key && localStorage.getItem(overlay.key) !== overlay.pair) {
+      overlay = null;
+      buttons = [];
+    }
+    // A resume or delayed lock can arrive during an attempt, rotation or
+    // another confirmation. Keep the choice pending until Home is free.
+    if (screen === "game" || overlay || press) {
+      if (saveKeys(conflictPrefix).length) savePending = true;
+    } else offerConflict();
   });
 }
 window.addEventListener("storage", e => {

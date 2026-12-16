@@ -237,18 +237,7 @@ function drawNote() {
 /* ---------- stickers: 21 things to collect. Each is worked out from what she has done ---------- */
 const levelsDone = () => Object.keys(S.stars).length;
 const chaptersDone = () => { let n = 0; for (let c = 0; c * CHAPTER_SIZE < LEVELS.length; c++) if (chapterDone(c)) n++; return n; };
-// Before v35 a starred finale counted as a chapter for stickers. Snapshot
-// only the two earned badges, before any new wins can change the answer.
-// Zero is a completed migration too. Stats and chests still check all beds.
-function migrateChapterStickers() {
-  if (S.legacyChapterStickers === undefined && levelsReady) {
-    let finales = 0;
-    for (let i = CHAPTER_SIZE - 1; i < LEVELS.length; i += CHAPTER_SIZE) if (S.stars[i]) finales++;
-    S.legacyChapterStickers = finales >= 10 ? 10 : finales ? 1 : 0;
-  }
-  return S.legacyChapterStickers;
-}
-const chapterSticker = n => migrateChapterStickers() >= n || chaptersDone() >= n;
+const chapterSticker = n => S.legacyChapterStickers >= n || chaptersDone() >= n;
 const perfectCount = () => Object.keys(S.perfect).length;
 const STICKERS = [
   { id: "first", icon: "paw", col: "#FF8A1F", name: "First nap", how: "Win your first level", got: () => levelsDone() >= 1 },

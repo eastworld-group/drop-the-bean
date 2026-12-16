@@ -1777,16 +1777,24 @@
           play() { return { catch(fn) { reject = fn; } }; }
         };
         actx = null;
-        chooseTrack(5); reject();
+        S.quietMusic = true;
+        chooseTrack(5);
+        if (players[5].volume !== trackVol(5) * .35) return "recording ignored Quiet";
+        reject();
         if (synthTrack() !== 0 || !musicLabel().includes(t("m_0")) || trackBroken(5) || S.track !== 5) return "silent rejection";
+        actx = { state: "running", currentTime: 0,
+          createGain: () => ({ connect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }),
+          createOscillator: () => ({ frequency: {}, start() {}, stop() {}, connect() {} }) };
+        musicTick();
+        if (songId !== 0 || songBus.gain.value !== .35 || loadSave().track !== 5) return "fallback lost Quiet or the selected track";
         recordedMusic(true); players[5].paused = false; play();
-        if (synthTrack() !== -1 || !musicLabel().includes(t("m_5"))) return "no touch retry";
+        if (songBus || synthTrack() !== -1 || !musicLabel().includes(t("m_5"))) return "no touch retry";
         fail();
         if (!trackBroken(5) || synthTrack() !== 0 || !musicLabel().includes(t("m_0"))) return "file error";
         chooseTrack(6); chooseTrack(11); reject();
         if (usingFallback(6) || synthTrack() !== 11) return "stale rejection";
       } finally {
-        S.music = false; recordedMusic(false); actx = oldContext; Audio = Original;
+        S.music = S.quietMusic = false; recordedMusic(false); actx = oldContext; Audio = Original;
         for (const id of [5, 6]) { delete players[id]; delete brokenAt[id]; retryOnTouch.delete(id); }
       }
     },
@@ -1815,6 +1823,63 @@
 
   /* ----- SAVEFIX2: isolated memory storage, including queued Web Locks ----- */
   const saveFixChecks = {
+    stickerBackup() {
+      for (let i = 1; i <= 10; i++) S.stars[i * CHAPTER_SIZE - 1] = 1;
+      for (const tier of [0, 1, 10]) {
+        S.legacyChapterStickers = tier;
+        S.quietMusic = tier !== 1;
+        const copy = readCode(makeCode());
+        if (copy.legacyChapterStickers !== tier || copy.quietMusic !== S.quietMusic) return "backup changed tier " + tier;
+      }
+      const old = JSON.parse(saveBody(S));
+      delete old.legacyChapterStickers; delete old.quietMusic;
+      const migrated = unpackSave(old, null);
+      if (migrated.legacyChapterStickers !== 10 || migrated.quietMusic !== false) return "legacy defaults";
+      const bad = unpackSave({ ...old, legacyChapterStickers: 99, quietMusic: "false" }, null);
+      if (bad.legacyChapterStickers !== 0 || bad.quietMusic !== false) return "invalid fields";
+    },
+    stickerMerge() {
+      S.setup = true; save();
+      const idle = loadSave();
+      S.legacyChapterStickers = 10; S.quietMusic = true; save();
+      S = idle; S.coins = 85; S.legacyChapterStickers = 1;
+      if (!save() || S.legacyChapterStickers !== 10 || !S.quietMusic) return "lost remote badges or volume";
+      S.shapes = true; save();
+      const game = loadSave();
+      if (game.coins !== 85 || game.legacyChapterStickers !== 10 || !game.quietMusic ||
+          saveKeys(conflictPrefix).length) return "lost merged game on next save";
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...game, coins: 95, legacyChapterStickers: 0, writer: "other" }));
+      adoptNewSave();
+      if (S.coins !== 95 || loadSave().legacyChapterStickers !== 10 || overlay) return "idle adoption dropped local badges";
+    },
+    conflictInput() {
+      S.setup = true; save();
+      const size = [W, H], key = conflictPrefix + "test";
+      const point = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 8, isPrimary: true, clientX: x, clientY: y }));
+      try {
+        startLevel(0);
+        askBuy({ name: "Hint", price: 30, pic: ["pu", "hint"] }, () => {});
+        const buy = overlay;
+        W = 667; H = 375; layout();
+        localStorage.setItem(key, JSON.stringify({ ...S, coins: 50, legacyChapterStickers: 10 }));
+        adoptNewSave(); this.frames(1, .5);
+        if (overlay !== buy || buttons.length !== 1 || buttons[0].onTap !== goHome) return "conflict displaced rotation";
+        point("pointerdown", 375, 274); [W, H] = size; layout(); this.frames(1, .5); point("pointerup", 375, 274);
+        if (overlay !== buy || buttons.length !== 2 || S.coins !== 60) return "rotation confirmed purchase";
+        buyNo(); goHome(); this.frames(1);
+        if (overlay?.choices?.length !== 2 || buttons.length) return "missing or prematurely armed choice";
+        this.frames(1, .5);
+        if (buttons.length !== 2) return "missing deferred choice";
+        const { x, y, w, h } = buttons[0];
+        layout(); saveNotice = saveWarning; this.frames(1, .1);
+        if (buttons.length) return "warning covered an unarmed choice";
+        const tap = type => point(type, x + w / 2, y + h / 2);
+        tap("pointerdown"); this.frames(1, .4); tap("pointerup");
+        if (!localStorage.getItem(key) || buttons.length !== 2) return "early press chose a game";
+        tap("pointerdown"); tap("pointerup");
+        if (localStorage.getItem(key) || S.coins !== 60 || loadSave().legacyChapterStickers !== 10) return "lost choice or badge";
+      } finally { [W, H] = size; layout(); }
+    },
     preferenceWin(steps) {
       S.setup = true; S.xmasGift = xmasYear; S.hats = ["bow"]; save();
       const first = localStorage.getItem(SAVE_KEY);
@@ -1834,8 +1899,8 @@
     chooseBranch() {
       S.setup = true; save();
       const first = loadSave();
-      S.stars[0] = 3; S.coins = 85; save();
-      S = first; S.stars[1] = 2; S.coins = 73; save();
+      S.stars[0] = 3; S.coins = 85; S.legacyChapterStickers = 10; save();
+      S = first; S.stars[1] = 2; S.coins = 73; S.quietMusic = true; save();
       const key = saveKeys(conflictPrefix)[0], pair = localStorage.getItem(key);
       S.names.k = "Mochi"; save();
       if (!pair || localStorage.getItem(key) !== pair) return "later change overwrote a branch";
@@ -1843,6 +1908,7 @@
       if (overlay?.choices?.length !== 2 || buttons.length !== 2) return "no choice on reopen";
       buttons[1].onTap();
       if (S.coins !== 73 || starSum(S) !== 2 || loadSave().coins !== 73 || localStorage.getItem(key)) return "lost or summed rewards";
+      if (!S.quietMusic || loadSave().legacyChapterStickers !== 10) return "branch choice lost volume or badges";
     },
     async queuedSettings() {
       S.setup = true; save();
@@ -1850,7 +1916,7 @@
       Object.defineProperty(navigator, "locks", { configurable: true, value: {
         request: (key, run) => new Promise(resolve => queue.push(() => resolve(run())))
       } });
-      const incoming = { ...loadSave(), track: 12, revision: S.revision + 1, writer: "other" };
+      const incoming = { ...loadSave(), track: 12, quietMusic: true, legacyChapterStickers: 10, revision: S.revision + 1, writer: "other" };
       S.coins = 85; S.stars[0] = 3;
       const win = save();
       S.shapes = true;
@@ -1859,7 +1925,8 @@
       queue.shift()(); await win;
       queue.shift()(); await setting;
       const game = loadSave();
-      if (game.track !== 12 || !game.shapes || game.coins !== 85 || starSum(game) !== 3) return "queued save undid a merge";
+      if (game.track !== 12 || !game.quietMusic || game.legacyChapterStickers !== 10 ||
+          !game.shapes || game.coins !== 85 || starSum(game) !== 3) return "queued save undid a merge";
       const before = localStorage.getItem(SAVE_KEY);
       navigator.locks.request = () => Promise.reject(Error("denied"));
       S.coins = 55;
@@ -1870,7 +1937,8 @@
       const before = localStorage.getItem(SAVE_KEY), queue = [];
       const locks = { request: (key, run) => new Promise(resolve => queue.push(() => resolve(run()))) };
       Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
-      S.shapes = true;
+      S.shapes = S.quietMusic = true;
+      S.legacyChapterStickers = 1;
       const queued = save();
       saveOnHide(); saveOnHide();
       if (localStorage.getItem(SAVE_KEY) !== before || saveKeys(pendingPrefix).length !== 1) return "pagehide published or duplicated a save";
@@ -1881,7 +1949,8 @@
       S = loadSave();
       const reopen = adoptNewSave();
       queue.shift()(); await reopen;
-      if (S.coins !== 85 || !S.shapes || !S.stars[0] || localStorage.getItem(SAVE_KEY + ".good") !== win ||
+      if (S.coins !== 85 || !S.shapes || !S.quietMusic || S.legacyChapterStickers !== 1 ||
+          !S.stars[0] || localStorage.getItem(SAVE_KEY + ".good") !== win ||
           saveKeys(pendingPrefix).length) return "pending change was not reconciled against the win";
     },
     async restoreFailure() {
@@ -1966,11 +2035,12 @@
       else if (!blockedWrites.length) record("safety", "Your real save was not touched by the test (it was saved by another open copy of the game during the run, and left as that game saved it)", null);
       else record("safety", "Your real save on this phone is exactly as it was", "it changed during the run (" + changed.join(", ") + ")");
       await tidyOfflineCopy();
+      if (planned && done !== planned) record("safety", "All planned checks ran", `planned ${planned}, ran ${done}`);
       finishedIn = (performance.now() - startedAt) / 1000;
       running = false;
       $("run").disabled = false; $("run").textContent = "Run all tests again";
       $("stageWrap").style.display = "none";
-      planned = done; tickUI(true);
+      tickUI(true);
       say("Finished in " + finishedIn.toFixed(1) + " seconds");
       showResults();
     }
@@ -2025,8 +2095,11 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    planned = N + Object.keys(playChecks).length + 22 + LEVELS.filter(l => l.hint).length + combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1) + 15 + soundFiles.length + 2 + 5 + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
-    planned += Object.keys(saveFixChecks).length; // SAVEFIX2
+    const playNames = Object.keys(playChecks), saveNames = Object.keys(saveFixChecks);
+    const screenCount = combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1)
+      + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
+    planned = N + LEVELS.filter(l => l.hint).length + 13 /* data */ + 20 /* codes */ + saveNames.length
+      + screenCount + 3 /* shop and notices */ + playNames.length + soundFiles.length + 2 /* playback */ + 6 /* safety */;
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
     tickUI(true);
@@ -2080,7 +2153,7 @@
     record("codes", "The first chapter picture survives a replay and a backup, the spot stays local", attempt(g, () => g.lib.memoryCheck(solutions[CH - 1])));
     await codeChecks(g);
     // SAVEFIX2
-    for (const name of Object.keys(saveFixChecks)) {
+    for (const name of saveNames) {
       let why;
       try {
         g.store.clear();
@@ -2099,9 +2172,11 @@
     record("screens", "Navigation memory and ready chests", attempt(g, () => g.lib.shopNavigation()));
     record("screens", "Toast queue and persistent save errors", attempt(g, () => g.lib.toastQueue()));
 
-    // PLAYFIX runs at compact width, including both directions of rotation.
+    // Start PLAYFIX in a fresh frame. The track-ID checks cache Audio players
+    // whose handlers would otherwise bypass the fallback test's mock player.
+    g = await openGame(375, 667, "play");
     setSize(g, 375, 667, { t: 0, b: 0 }, "Play and UI");
-    for (const name of Object.keys(playChecks)) {
+    for (const name of playNames) {
       g.lib.reset(g.lib.emptySave(), false);
       record("screens", name, attempt(g, () => g.lib[name](solutions)));
     }
@@ -2382,7 +2457,8 @@
       if (s.spot || Object.keys(s.mem).length) wrong.push("unexpected spot or chapter memory");
       if (s.player !== "Liza") wrong.push("player name");
       if (s.daily.last !== "2026-01-02" || s.daily.streak !== 5) wrong.push("daily streak");
-      if (s.track !== 3 || s.meow !== 1 || !s.timer || s.shapes || !s.calm) wrong.push("settings");
+      if (s.track !== 3 || s.meow !== 1 || !s.timer || s.shapes || !s.calm || s.quietMusic !== false) wrong.push("settings");
+      if (s.legacyChapterStickers !== 1) wrong.push("chapter sticker");
       if (after.screen !== "home") wrong.push("did not go back to the home screen");
       if (wrong.length) why = "restored, but these came back wrong: " + wrong.join(", ");
     }

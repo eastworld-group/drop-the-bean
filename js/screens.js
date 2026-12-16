@@ -1536,8 +1536,10 @@ function gotFile(file) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
+    if (screen !== "backup" || overlay) return; // the user has moved on or a conflict owns the screen
     const got = readCode(String(reader.result || ""));
     if (!got) { if (LEVELS.length) toast(t("bad_file")); sfx.no(); return; }
+    buttons = [];
     overlay = { kind: "loadsave", t: 0, delay: 0, at: time, got };
   };
   reader.onerror = () => { toast(t("bad_file")); sfx.no(); };
@@ -1553,8 +1555,10 @@ function offerConflict() {
       // Also recover single, writer-specific copies made by earlier releases.
       const copies = record.local ? [record.local, record.remote] : [record];
       const choices = [S], seen = new Set([progressOf(JSON.parse(saveBody(S)))]);
+      let badges = S.legacyChapterStickers;
       for (const copy of copies) {
         const game = unpackSave(parseSave(JSON.stringify(copy)), null);
+        badges = Math.max(badges, game.legacyChapterStickers);
         const data = JSON.parse(saveBody(game)), id = progressOf(data);
         if (seen.has(id)) continue;
         seen.add(id);
@@ -1563,7 +1567,7 @@ function offerConflict() {
       }
       opening = null;
       buttons = [];
-      overlay = { kind: "loadsave", key, pair, choices, t: 0, delay: 0, at: time };
+      overlay = { kind: "loadsave", key, pair, choices, badges, t: 0, delay: 0, at: time };
       return;
     } catch (e) { /* leave an unreadable recovery record intact */ }
   }
@@ -1571,7 +1575,9 @@ function offerConflict() {
 async function useSave(got) {
   const card = overlay?.kind === "loadsave" ? overlay : null, epoch = saveEpoch;
   if (card?.saving) return;
-  if (card) { card.saving = true; card.error = ""; card.conflicted = false; }
+  if (card) { buttons = []; card.saving = true; card.error = ""; card.conflicted = false; }
+  // Even a discarded branch or a pre-migration backup can own a badge.
+  got.legacyChapterStickers = Math.max(got.legacyChapterStickers, S.legacyChapterStickers, card?.badges ?? 0);
   if (!card?.key) {
     got.saved.at = Date.now();
     got.saved.levels = Object.keys(got.stars).length;
@@ -1652,6 +1658,7 @@ async function copyCode() {
 function restoreFromCode() {
   const got = readCode(restoreBox.value);
   if (!got) { if (LEVELS.length) toast(t("bad_code")); sfx.no(); restoreArmed = 0; return; }
+  buttons = [];
   overlay = { kind: "loadsave", t: 0, delay: 0, at: time, got };
 }
 
