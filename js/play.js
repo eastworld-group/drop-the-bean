@@ -22,6 +22,7 @@ let creaky = [];                    // per cell: 0 plain floor, 1 a creaky board
 let holeT = {};                     // when each hole opened (r * cols + c), so it can open with a little give
 let rugs = [];                     // static, by cell index, even when the matching bed has gone
 let oneway = [];                    // per cell: -1, or the only way a bed on it may slide (0 up, 1 down, 2 left, 3 right)
+let arrowLesson = -1;              // highlighted tile, -1 waiting for an approach, -2 crossed
 let arrowT = {};                    // when each arrow last refused a bed, so it can flash
 let stuck = false;                  // a broken board or an arrow left no bed a way to any of its cats
 let stuckJob = null;                // the search that checks for that, a little each frame
@@ -42,6 +43,7 @@ function go(where) {
   opening = discovery = tapPulse = null;
   uiUntil = 0;
   finishStickers();
+  beforeTurn = null;
   screen = where;
   if (!hasTabs()) indicators.clear();
   purchase = null;
@@ -53,10 +55,24 @@ function go(where) {
   layout();
 }
 
+// A rotation is a temporary pause layered over the current card or attempt.
+let beforeTurn = null;
 function layout() {
   const s = safeArea();
   topY = s.t + 8;
-  if (screen !== "game" || !L) return;
+  // Hit boxes and pointer offsets belong to the old canvas.
+  if (press && cv.hasPointerCapture?.(press.id)) cv.releasePointerCapture(press.id);
+  buttons = [];
+  drag = press = tapPulse = rowDrag = shopDrag = chapDrag = exitFrame = null;
+  if (screen !== "game" || !L) { beforeTurn = null; return; }
+  if (W > H) {
+    if (!beforeTurn) beforeTurn = { paused, at: performance.now() };
+    paused = true;
+  } else if (beforeTurn) {
+    paused = beforeTurn.paused;
+    if (peekUntil > beforeTurn.at) peekUntil += performance.now() - beforeTurn.at;
+    beforeTurn = null;
+  }
   // Leave room for the bottom lip of the board and the little counts on the powerups.
   const top = topY + 124, bottom = 120 + (hintWordsShown() ? 56 : rugLesson() ? 32 : 0) + s.b;
   const availW = W - 44, availH = H - top - bottom;
@@ -114,9 +130,8 @@ function makeBed(id, r, c, need) {
     r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0 };
 }
 
-// Remember even an unfinished lesson on this phone, separately from the saved game.
-const learnedGuides = new Set();
-const guideKey = i => "dropthebean.guide." + i;
+// A star is the durable lesson record. Old phone-local flags could mean only a detour.
+const learning = () => !!L?.guide && !S.stars[levelIndex];
 const spotKey = daily => daily ? "dailySpot" : "spot";
 function startLevel(i, asDaily, resume = false, replace = false) {
   const key = spotKey(asDaily), old = S[key];
@@ -133,6 +148,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
+  arrowLesson = L.hint === "h_oneway" && learning() ? -1 : -2;
   rugs = Array.from(L.map.join(""), rugColor);
   walls = []; floorCats = []; creaky = []; oneway = []; holeT = {}; arrowT = {}; catsLeft = 0; balls = []; lastPushT = -9;
   for (let r = 0; r < rows; r++) {
@@ -157,10 +173,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   stuck = false; stuckJob = null; memo = null; combo = 0; lastTuckT = -9;
   chorusDone = false; popups = [];
   go("game");
-  if (L.guide && !learnedGuides.has(i)) {
-    try { if (localStorage.getItem(guideKey(i))) learnedGuides.add(i); } catch (e) { /* session only */ }
-  }
-  setGuide(L.guide && !S.stars[i] && !learnedGuides.has(i) ? L.guide : []);
+  setGuide(learning() ? L.guide : []);
   peekAround(true);
   lastSafe = snapshot();
   // the first time she meets a twist: a small card that shows it, before she plays
@@ -204,16 +217,19 @@ function advanceGuide(bed) {
   if (!hinting && drag) guideSolo = time - guideAt < 0.7 ? guideSolo + 1 : 0;
   guideAt = time;
   if (follows && ++guideIdx < guideRuns.length && guideSolo < 4) return;
-  if (L.guide && !hinting && !learnedGuides.has(levelIndex)) {
-    learnedGuides.add(levelIndex);
-    try { localStorage.setItem(guideKey(levelIndex), "1"); } catch (e) { /* session only */ }
-  }
   hinting = false; setGuide([]);
 }
+function resumePlay() {
+  overlay = null;
+  paused = !!beforeTurn;
+  if (beforeTurn) beforeTurn.paused = false;
+}
 function showGuideAgain() {
-  overlay = null; paused = false; aim = null; hinting = false;
-  if (!slides) setGuide(L.guide);
-  else startHint(null, "guide");  // from her current position, without spending a Hint
+  if (!L.guide || finished || assist || stuck) return;
+  resumePlay();
+  aim = null; hinting = false; thinking = null;
+  setGuide(slides ? [] : L.guide);
+  if (slides) startHint(null, "guide");  // from her current position, without spending a Hint
 }
 
 /* ---------- undo ---------- */
@@ -233,6 +249,10 @@ function restoreBoard(s) {
   floorCats = s.cats; catsLeft = s.catsLeft; slides = s.slides;
   creaky = s.boards;
   balls = s.balls.map(([r, c]) => newBall(r, c));
+  if (L.hint === "h_oneway" && learning()) {
+    arrowLesson = -1;
+    updateArrowLesson();
+  }
 }
 function undo() {
   if (!undoStack.length || overlay || finished || assist || stuck) return;
@@ -281,7 +301,7 @@ function resumeBoard(p) {
   undoStack = p.undo;
   timeLeft = p.timeLeft; snoozed = p.snoozed; usedPowerup = p.usedPowerup;
   if (p.hint) { guideRuns = p.hint; hinting = !p.teaching; }
-  else if (slides) setGuide([]);
+  else setGuide([]);
   guideIdx = p.guideIdx;
   touched = slides > 0; introT = 9; meterStars = starsNow();
   if (tricky()) checkStuck();
@@ -314,6 +334,22 @@ function arrowsRefuse(bed, dr, dc) {
   return out;
 }
 const onArrow = cells => cells.some(([r, c]) => oneway[r] && oneway[r][c] >= 0);
+// Follow the floor, independently of the finger demo. Only outline an arrow
+// a bed can actually enter. A bed may leave the board on the entry step.
+function updateArrowLesson() {
+  if (arrowLesson === -2) return;
+  if (arrowLesson >= 0 && bedAtCell(Math.floor(arrowLesson / cols), arrowLesson % cols)) return;
+  arrowLesson = -1;
+  for (const b of beds) for (const [r, c] of bedCells(b)) {
+    if (oneway[r][c] >= 0) { arrowLesson = r * cols + c; return; }
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      if (oneway[r + dr]?.[c + dc] === wayOf(dr, dc) && canStep(b, dr, dc)) {
+        arrowLesson = (r + dr) * cols + c + dc;
+        return;
+      }
+    }
+  }
+}
 // A level where one careless slide can ruin it: creaky boards or one-way floor.
 // Yarn balls too: a ball pushed into a corner stays stuck.
 const tricky = () => !!L && L.map.some(row => /[c^v<>y]/.test(row));
@@ -403,6 +439,7 @@ function doStep(bed, dr, dc) {
   const got = canStep(bed, dr, dc);
   if (!got) return false;
   const before = bedCells(bed), pending = !!stuckJob;
+  if (arrowLesson !== -2 && onArrow(before)) arrowLesson = -2;
   const prior = !assist && tricky() ? snapshot() : null;
   if (thinking) toast(t("route_changed"));
   thinking = null; stuckJob = null;
@@ -429,6 +466,10 @@ function doStep(bed, dr, dc) {
   }
   for (const [r, c] of got) tuck(bed, r, c);
   if (bed.need === 0) completeBed(bed);
+  if (arrowLesson !== -2) {
+    if (!bed.need && onArrow(bedCells(bed))) arrowLesson = -2;
+    else updateArrowLesson();
+  }
   // the boards it slid off break; a bed that just filled up leaves its boards too
   const broke = breakUncovered(before.concat(bedCells(bed)));
   peekAround(false);
@@ -487,7 +528,7 @@ function comboStep(bed) {
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
 function playExtras(dt, ease) {
-  if (assist && !overlay && !document.hidden) {
+  if (assist && !overlay && !beforeTurn && !document.hidden) {
     assist.wait -= dt;
     if (assist.wait <= 0) assistStep();
   }
@@ -553,10 +594,7 @@ function finish(kind, delay) {
   if (kind !== "win") { save(); return; }
   const previous = S.stars[levelIndex] || 0, first = !previous, before = totalStars();
   const chapterEnd = (levelIndex + 1) % CHAPTER_SIZE === 0;
-  // Confetti only when a chapter is finished for the first time (season finales are chapter ends too).
-  // Every other win gets a few soft sparkles.
-  overlay.party = first && chapterEnd;
-  // the first time she finishes a chapter, a love note waits for her (shown as she leaves the card)
+  // The last bed unlocks a keepsake, even if she skipped earlier beds.
   if (first && chapterEnd && pageOf(levelIndex) < MAX_CHAPTERS) {
     const n = pageOf(levelIndex);
     if (!S.notes.includes(n)) overlay.note = n;
@@ -566,6 +604,7 @@ function finish(kind, delay) {
   S.stats.cats += L.beds.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
   if ((S.stars[levelIndex] || 0) < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
+  overlay.party = first && chapterDone(pageOf(levelIndex));
   if (stars === 3 && !usedPowerup) { S.perfect[levelIndex] = 1; overlay.perfect = true; }   // 3 stars with no powerups: a paw stamp on the home page
   // perfect levels in a row: any win that is not perfect starts the count again (a lost level does not count)
   S.roll = overlay.perfect ? S.roll + 1 : 0;
@@ -1058,7 +1097,7 @@ function goBackSafe() {
   saveProgress(); sfx.undo();
 }
 function searchTick() {
-  if (screen !== "game") return;
+  if (screen !== "game" || beforeTurn) return;
   if (recovery) { recoveryTick(); return; }
   if (overlay || assist || drag) return;
   if (thinking) { hintTick(); return; }
@@ -1113,7 +1152,7 @@ function aimRoute(id) {
   if (S.coins < cost) { toast(t("need_coins", cost - S.coins)); return; }
   aim = id;
 }
-function useHint() { aimRoute("hint"); }
+function useHint() { if (learning()) showGuideAgain(); else aimRoute("hint"); }
 function useTreat() { aimRoute("treat"); }
 function hintBed(bed) {
   const id = aim || "hint";
@@ -1134,7 +1173,7 @@ function usePeek() {
 }
 function requestRestart() {
   if (finished || assist || (overlay && overlay.kind !== "pause")) return;
-  if (slides < 5) return startLevel(levelIndex, isDaily);
+  if (slides < 5 && !usedPowerup) return startLevel(levelIndex, isDaily);
   overlay = { kind: "restart", t: 0, delay: 0, prev: overlay };
 }
 // Snooze: only on the Time's up card (and for sale in the Shop), so there is always a clock to add to.
@@ -1152,9 +1191,16 @@ function useSnooze() {
 }
 /* ---------- dragging a bed ---------- */
 function bedAtPoint(x, y) {
+  if (beforeTurn) return null;
   const c = Math.floor((x - gx) / cell), r = Math.floor((y - gy) / cell);
   if (r < 0 || c < 0 || r >= rows || c >= cols) return null;
-  return bedAtCell(r, c, null);
+  const bed = bedAtCell(r, c, null);
+  for (const b of beds) b.keyUntil = 0;
+  if (bed && isLocked(bed)) {
+    beds.find(b => b.id === bed.lock).keyUntil = time + 1.6;
+    return null;
+  }
+  return bed;
 }
 // Follow the finger: slide the held bed cell by cell toward it.
 function dragTo(px, py) {
