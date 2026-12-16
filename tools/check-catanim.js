@@ -1231,6 +1231,9 @@ class FixtureDate extends Date {
   static now() { return fixtureTime; }
 }
 
+function seededRandom(seed) {
+  return () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
+}
 // Include the real pointer handlers, layout, and screen stacking. Simulate
 // only the DOM, storage and frame delivery. No installed game data is read.
 function companionGame(ref, seed = 34, suite = companionChecks) {
@@ -1248,9 +1251,9 @@ function companionGame(ref, seed = 34, suite = companionChecks) {
   const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   Function("window", read("levels-data.js"))(win);
   const math = Object.create(Math);
-  math.random = () => (seed = (Math.imul(1664525,seed)+1013904223) >>> 0) / 4294967296;
-  return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch","Date",
-    (suite === roomBFixture && !ref ? roomBWire(source) : source) + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + suite + ")();")(doc,win,storage,()=>({}),math,assert,dispatch,FixtureDate);
+  math.random = seededRandom(seed);
+  return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch","Date","seededRandom",
+    source + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + suite + ")();")(doc,win,storage,()=>({}),math,assert,dispatch,FixtureDate,seededRandom);
 }
 
 function companionChecks() {
@@ -2092,6 +2095,9 @@ function companionChecks() {
     }
     const samples=[];
     for (const hz of [30,60,120]) {
+      // The shared face scheduler now chooses blinks during travel.
+      // Replay identical choices for every refresh rate.
+      Math.random=seededRandom(12345);
       const trace=[];
       for (const sp of ["krug","kbowl","gtoy","bed","ghammock","shelf"]) {
         stage(["krug","kbowl"].includes(sp)?1:sp[0]==="g"?2:0);
@@ -2698,48 +2704,6 @@ if (polish) {
   return;
 }
 // ----- ROOM-B · activity integration and phone regressions -----
-// Test-only adapter until package A connects the three calls. Only the
-// isolated fixture is rewritten. An integrated renderer runs unmodified.
-function roomBWire(source) {
-  const start = source.indexOf("function petMotion(");
-  if (source.slice(start, source.indexOf("function petBox(",start)).includes("petActivity(")) return source;
-  function splice(from, to, replacement) {
-    const i = source.indexOf(from,start), j = source.indexOf(to,i);
-    assert(i >= start && j > i, "Update ROOM-B adapter for " + from);
-    source = source.slice(0,i) + replacement + source.slice(j);
-  }
-  splice("  const action = energy * amt;", "  const breath =", `
-  const a = petActivity(p,t,amt,p.activity ||= {});
-  const {roll,dip,bat,toy,scratch,postAngle,watch,visitor,shelf,nudge,chatter,groom,wipe,
-    lick,chase,rake,bout,focus,bound} = a;
-  sx += a.sx + .03*stretch; sy += a.sy + .055*yawn - .066*stretch;
-  lean += a.lean; rise += a.rise; haunch += a.haunch; tuck += a.tuck;
-  angle += a.angle + .11*stretch - .065*yawn; ears += a.ears + .68*yawn;
-  head += a.head - 2.1*yawn; tilt += a.tilt; look += a.look;
-  blink = Math.max(blink,a.blink);
-  `);
-  splice("  const tapPaw =", "  const content =", `
-  const tapPaw = a.tapPaw, smile = Math.max(petEase(p.smile),a.smile);
-  `);
-  splice("  let headLook = null;", "  const landAge =", `
-  const headLook = travelLook || travelHead ? travelHead*(.42+side*.5) : a.headLook;
-  `);
-  source = source.replace("out.s = s; out.x = x;", "Object.assign(out,a); out.s = s; out.x = x;")
-    .replace("out.flick = flick;", "out.flick = flick+a.flick;")
-    .replace("Math.abs(eyes) * 0.6 - 2.4 * high", "a.gazeY")
-    .replace("out.knead = knead;", "out.knead = knead+a.knead;")
-    .replace("out.shift = shift;", "out.shift = shift+a.shift;")
-    .replace("out.wrap = wrap;", "out.wrap = Math.max(wrap,a.wrap);")
-    .replace("1.65 * (stretch + dip)", "1.65 * stretch")
-    .replace("lag => out.energy * catPulse(out.st", "lag => out.tip + out.energy * catPulse(out.st")
-    .replace("age % 1.8, 0.26", "age, 0.26")
-    .replace("m.chase * p.face * s * .19", "m.shadowX * p.face * s")
-    .replace(".34 + .10 * m.roll", ".34 + m.shadowWidth");
-  splice("  const amount = m.groom", "\n}", "  return petActivityHand(p,m,m);");
-  splice("  if (p.life.weight && !m.gait", "  if (m.pivot != null", "  petActivityFace(p,m,pose);\n");
-  return source;
-}
-
 function roomBFixture() {
   function setup(view, seed, sp, variant) {
     S = freshSave();
@@ -2757,7 +2721,7 @@ function roomBFixture() {
     Object.assign(window,{innerWidth:375,innerHeight:812,devicePixelRatio:1});
     resize(); roomHint = roomFit = time = screenAt = 0;
     screen="room"; opening=overlay=press=beanPointer=roomPaused=null; roomFx.length=0;
-    Math.random=()=> (seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
+    Math.random=seededRandom(seed);
     pet=newPet();
     if (sp) {
       const to = petDestination(sp);
@@ -2781,6 +2745,12 @@ function roomBFixture() {
     let on=0, busy=0, off=0, prev, first, wash=0;
     for(let i=1;i<=180*hz;i++) {
       time=i/hz; roomUpdate(1/hz);
+      // Cover the observation routes too, including the seasonal starting
+      // mark. Measure the world prints throughout each swing and stance.
+      if (pet.move?.gait===1) for (const {wx:x,wy:y} of pet.move.paws) {
+        if (view===1) assert(x<110 || x>233 || y<335 || y>404,"table "+[x,y]);
+        if (view===2) assert(Math.hypot((x-214)/70,(y-362)/24)>1,"pond "+[x,y]);
+      }
       if (!b.weight) off++;
       if (b.closedAt!=null && b.closedAt!==prev) {
         prev=b.closedAt; blinks.push([time,b.blink]);
@@ -2800,9 +2770,44 @@ function roomBFixture() {
     }
     return {visits,spans,blinks,wash,face:on/busy,off:off/hz};
   }
+  function homeBlinks(seed) {
+    setup(0,seed);
+    screen="home"; homeCat.enter=-1; xmasYear=0;
+    let count=0, last;
+    // A full awake minute before Home's first scheduled nap.
+    for(let i=1;i<=60*96;i++) {
+      time=i/96; homeUpdate(1/96,time);
+      const at=homeCat.life.closedAt;
+      if(at!=null && at!==last) { count++; last=at; }
+    }
+    return count;
+  }
+  function calmVisits(view) {
+    setup(view,12345);
+    S.calm=true;
+    advance(180,30);
+    assert(!pet.move && !pet.at && !roomFx.length);
+    for(const sp of petSpots()) {
+      petVisit(sp);
+      const start=time;
+      for (const t of [.08,.7,1.28,2.36]) {
+        const m=advance(start+t,30); paint();
+        assert(!pet.move && !roomFx.length && !pet.options.contact && !pet.options.hop);
+        assert(!m.roll && !m.bat && !m.chase && !m.dip && !m.scratch && !m.nudge && !m.knead &&
+          !m.groom && !m.lift && !m.sway && !m.chatter && !m.tailWag(.12), "Calm "+sp);
+      }
+    }
+  }
+  // Follow the painted tip as the floor layout changes. Exercise the
+  // overlap with a background visit and the bare gap just beyond the fur.
+  function plumePoint(du,dv) {
+    const h=pet.life.bounds, u=h.plume[14]+du, v=h.plume[15]+dv;
+    return [h.x+h.a*u+h.c*v,h.y+h.b*u+h.d*v];
+  }
   function tail(view,stroke=false) {
     setup(view,12345); advance(1); paint();
-    const [x,y]=[[215.54,481.12],[132.14,523.78],[312.98,484.26]][view];
+    const [x,y]=plumePoint(0,view===2 ? 0 : -7);
+    assert(buttons.some(b=>b.visit && x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h));
     assert.equal(beanHit(pet.life,x,y)?.zone,"tail","tail "+view+" "+JSON.stringify(roomAt));
     dispatch("pointerdown",x,y);
     assert.equal(beanPointer?.zone,"tail");
@@ -2812,14 +2817,15 @@ function roomBFixture() {
     assert(!pet.last && !pet.move && !pet.feather);
   }
   function guard() {
+    const home = (homeBlinks(12345)+homeBlinks(71))/2;
+    console.log("Home awake blinks/min",home);
     for (const view of [0,1,2]) {
-      // Twelve rig units above the last joint the underlying prop wins.
+      calmVisits(view);
       setup(view,12345); advance(1); paint();
-      const h=pet.life.bounds, u=h.plume[14], v=h.plume[15]-12;
-      const x=h.x+h.a*u+h.c*v, y=h.y+h.b*u+h.d*v;
+      const [x,y]=view===2 ? plumePoint(14,-3) : plumePoint(0,-12);
       assert(!beanHit(pet.life,x,y));
       dispatch("pointerdown",x,y);
-      assert.equal(beanPointer?.visit,["bed","krug","gbird"][view]);
+      assert.equal(beanPointer?.visit,["bed","krug","gpond"][view]);
       dispatch("pointerup",x,y);
       assert(pet.move && !pet.pets);
       tail(view); advance(2.25); assert(!pet.move);
@@ -2828,6 +2834,7 @@ function roomBFixture() {
         const {visits,face,blinks,wash,off}=run(view,seed);
         console.log("ROOM-B",view,seed,visits.join(" "),face.toFixed(3),"face",off.toFixed(1),"off",blinks.length,"blinks",wash,"washes");
         assert(face>=.70 && blinks.length>=23 && blinks.length<=42);
+        assert(Math.abs(blinks.length/3-home)<=.25*home);
         const order=run(view,seed,30).visits;
         for(const hz of [60,120]) assert.deepEqual(run(view,seed,hz).visits,order);
         for(const required of [["post"],["kview","kshelf","kcounter"],["gbird","gpond"]][view])
@@ -2854,8 +2861,10 @@ function roomBFixture() {
       }
       for (const seed of [71,12345]) {
         setup(1,seed,"kbowl");
-        const m=advance(.70,hz);
+        const m=advance(.70,hz); paint();
         assert.equal(m.dip,1);
+        assert.equal(pet.options.bite,m.bite);
+        for(const d of [-1,1]) assert.equal(pet.options.contact[d].amount,1);
         assert(seed===71 ? m.lap>.99 && !m.bite : m.bite>.9 && !m.lap);
         assert.equal(advance(1.28,hz).lap>.99,seed===71);
       }
@@ -2866,12 +2875,20 @@ function roomBFixture() {
       }
       for(const [v,name] of [[.1,"leave"],[.5,"chase"],[.9,"pounce"]]) {
         setup(2,12345,"gtoy",v);
-        assert.equal(advance(.7,hz).bat,1);
+        assert.equal(advance(.7,hz).bat,1); paint();
+        assert.equal(pet.options.contact.side,-pet.face);
         const x=advance(1.38,hz).toy.pivot.x;
         const m=advance(1.8,hz);
         assert.equal(m.toy.outcome,name); assert.equal(m.toy.pivot.x,x);
-        assert.equal(advance(2.09,hz).bound>0,name==="pounce");
+        const flight=advance(2.09,hz);
+        assert.equal(flight.bound>0,name==="pounce");
+        if(name==="chase") paint();
         assert.equal(advance(2.36,hz).chase>0,name!=="leave");
+        if(name==="pounce") paint();
+        if(name!=="leave") {
+          assert.equal(pet.options.contact.side,pet.face);
+          assert.equal(pet.options.contact.amount,1);
+        }
         assert.equal(advance(3.3,hz).bat,0);
         advance(5.9,hz);
         assert.equal(petVisibleToy(pet,"gtoy").pivot.x,x,"toy rewound");
