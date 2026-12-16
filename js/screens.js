@@ -652,11 +652,15 @@ function beanDown(e) {
   for (let i = buttons.length - 1; i >= 0; i--) {
     const box = buttons[i];
     if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) continue;
-    if (box.bean === b) break;
+    if (box.bean === b) {
+      if (screen === "room" && !hit) continue;
+      break;
+    }
     if (!box.visit) return;
-    // The reaching mitten can extend beyond the body button. Foreground
-    // toys and bowls still own their ink when drawn over the cat.
-    if (hit?.zone === "paw" && !petFront(box.visit)) break;
+    // The actual plume and reaching wrist extend beyond the body box.
+    // Preserve the foreground bowl/toy and the gaps between the two.
+    if (screen === "room" && (hit?.zone === "paw" || hit?.zone === "tail") &&
+        !petFrontInk(box.visit, x, y)) break;
     beanPointer = { id: e.pointerId, visit: box.visit, room: pet.room, item: roomShow(box.visit), b };
     return;
   }
