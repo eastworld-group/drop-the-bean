@@ -1226,7 +1226,7 @@ const sfx = {
   place:  () => { tone(392, 0.08, { vol: 0.07, type: "triangle" }); tone(587, 0.12, { vol: 0.06, type: "triangle", delay: 0.07 }); },
 };
 
-// Five music tracks to choose from in Settings. Each step can carry a melody note;
+// The five original chiptunes. Each step can carry a melody note;
 // every fourth step adds a low note with a gentle fifth above it.
 const SONGS = [
   { beat: 0.42, wave: "triangle",          // Lullaby: slow and sleepy
@@ -1245,12 +1245,241 @@ const SONGS = [
     lead: [392, 494, 587, 494, 392, 494, 587, 784, 440, 523, 659, 523, 440, 523, 659, 880, 349, 440, 523, 440, 349, 440, 523, 698, 392, 494, 587, 784, 587, 494, 392, 0],
     bass: [98, 98, 110, 110, 87.3, 87.3, 98, 98] },
 ];
-let songAt = 0, songStep = 0, songId = -1;
-// Tracks 6 to 11 are recordings (see CREDITS.md). They play through a normal
-// audio player, which is the most reliable way on an iPhone.
+
+// Eight bars apiece. Each line of the melody is four bars (A, then B).
+// Mix trims target the chiptunes' ~-42 dBFS RMS over a full loop.
+// MIDI pitches, 0 = rest. The step clock counts eighths, including in 3/4.
+// IDs 5–10 belong to recordings, so index by save ID, never by menu position.
+SONGS[11] = {
+  name: "Music Box Nap", beat: 30 / 72, mix: .82,  // D major, 3/4
+  lead: [
+    78,0,81,76,74,0,  73,0,76,0,69,0,  71,74,78,0,76,74,  73,0,0,69,0,0,
+    71,0,79,78,76,0,  74,0,81,0,78,74,  76,79,83,0,81,79,  76,0,73,0,74,0,
+  ],
+  bass: [50,49,47,45,43,42,40,45],
+  chords: [[57,62,66],[57,61,64],[54,59,62],[55,61,64],[55,59,62],[57,62,66],[55,59,64],[55,61,64]],
+  play(bar, step, n, at) {
+    if (!step) musicNote(this.bass[bar], at, 2.1, .022, .055);
+    // The left hand rocks up on two and answers more quietly on three.
+    if (step === 2 || step === 4) musicChord(this.chords[bar], at, 1.18, step === 2 ? .008 : .005, .048);
+    if (n) {
+      musicNote(n, at, 1.6, .021, .012);
+      musicNote(n, at, .38, .005, .009, 4.14); // short, inharmonic celesta strike
+    }
+  },
+};
+SONGS[12] = {
+  name: "Rainy Window", beat: 30 / 68, swing: .19, mix: .87,  // F major
+  lead: [
+    0,0,0,69,72,0,67,0,  0,65,0,64,0,60,0,0,  0,0,65,69,0,72,0,69,  67,0,0,64,0,0,0,0,
+    74,0,0,72,69,0,65,0,  0,0,67,69,0,65,0,0,  62,0,65,0,0,69,67,0,  0,64,0,62,60,0,0,0,
+  ],
+  bass: [41,45,46,48,38,41,43,48],
+  chords: [[57,64,67],[55,60,64],[57,62,65],[58,62,64],[53,60,64],[57,60,64],[53,58,62],[52,58,62]],
+  play(bar, step, n, at) {
+    if (!step) {
+      musicNoise(at, 8 * this.beat + .65, .003, .5, .85);
+      musicNote(this.bass[bar], at, 3.6, .021, .08, 1, .1);
+    }
+    if (!step || step === (bar % 2 ? 5 : 3)) {
+      const vol = step ? .005 : .009;
+      musicChord(this.chords[bar], at, 2.4, vol, .035);
+      musicChord(this.chords[bar], at, .48, vol * .23, .014, 2.01);
+    }
+    if (n) {
+      musicNote(n, at + .025, 1.68, .017, .028);
+      musicNote(n, at + .025, .32, .004, .012, 3);
+    }
+  },
+};
+SONGS[13] = {
+  name: "Garden Morning", beat: 30 / 96, mix: 1.08,  // G major
+  lead: [
+    71,74,0,69,0,67,0,0,  64,0,67,71,74,0,0,0,  72,0,76,74,0,67,69,0,  66,0,0,69,62,0,0,0,
+    76,74,0,79,0,76,72,0,  71,0,74,0,67,0,0,0,  69,72,0,76,74,0,66,0,  67,0,0,62,0,0,0,0,
+  ],
+  bass: [43,40,48,38,48,43,45,43],
+  chords: [[55,59,62],[55,59,64],[55,60,64],[54,57,62],[55,60,64],[55,59,62],[57,60,64],[55,59,62]],
+  play(bar, step, n, at) {
+    if (!step || step === 4) musicNote(this.bass[bar] + (step ? 7 : 0), at, 1.2, step ? .016 : .022, .032);
+    if (!step || step === 3) musicChord(this.chords[bar], at, 1.25, step ? .005 : .008, .024);
+    if (step % 2) musicNoise(at, .11, step === 3 ? .007 : .004, .014);
+    if (n) musicNote(n, at, .79, .023, .01, 1, .015, "triangle");
+    if (bar % 2 && step === 6) {
+      const chirp = bar === 1 ? 83 : bar === 3 ? 81 : 86;
+      musicNote(chirp, at, .23, .009, .018);
+      musicNote(chirp + (bar === 1 ? 1 : 2), at + .1, .21, .008, .015);
+      musicNote(chirp, at + .2, .35, .006, .02);
+    }
+  },
+};
+SONGS[14] = {
+  name: "Starry Night", beat: 30 / 54, mix: .87,  // A major
+  lead: [
+    0,0,76,0,0,83,0,0,  85,0,0,0,0,0,0,0,  0,0,0,80,0,76,0,0,  0,78,0,0,0,0,0,0,
+    0,81,0,0,88,0,85,0,  0,0,83,0,0,0,0,0,  0,0,0,78,0,81,0,0,  80,0,0,0,76,0,0,0,
+  ],
+  bass: [45,38,49,42,38,45,47,40],
+  chords: [[57,61,64],[57,62,66],[56,59,64],[57,61,66],[57,61,66],[57,61,64],[57,62,66],[56,59,66]],
+  play(bar, step, n, at) {
+    if (!step) {
+      musicNote(this.bass[bar], at, 5.1, .012, .76, 1, .6);
+      musicChord(this.chords[bar], at, 5.45, .007, 1.12, 1, .62);
+    }
+    if (n) {
+      musicNote(n, at, 2.65, .012, .085);
+      musicNote(n + 12, at + .06, 1.24, .002, .06);
+    }
+  },
+};
+SONGS[15] = {
+  name: "Cafe Paws", beat: 30 / 88, swing: .25, mix: 1,  // B flat major
+  lead: [
+    0,65,69,0,0,67,65,0,  62,0,0,58,0,62,0,0,  0,63,67,0,70,0,0,67,  65,0,0,60,63,0,0,0,
+    74,0,0,72,69,0,65,0,  0,67,70,0,0,69,0,67,  63,0,0,62,60,0,0,57,  58,0,62,0,0,65,0,0,
+  ],
+  bass: [46,45,41,42, 43,46,50,49, 48,46,43,42, 41,45,48,49,
+         50,48,45,44, 43,46,50,49, 48,43,41,45, 46,41,38,45],
+  chords: [[57,62,65],[58,62,65],[58,63,67],[57,60,63],[60,65,69],[58,62,65],[58,63,67],[57,62,65]],
+  play(bar, step, n, at) {
+    if (!(step % 2)) musicNote(this.bass[bar * 4 + step / 2], at, .71, .019, .035, 1, .07, "triangle");
+    if (step === 2 || step === 6) musicNoise(at, .36, .009, .046);
+    if (step === (bar % 2 ? 1 : 0) || step === 5)
+      musicChord(bar === 6 && step === 5 ? this.chords[3] : this.chords[bar], at, 1.24, .008, .027);
+    if (n) musicNote(n, at, 1, .019, .035);
+  },
+};
+SONGS[16] = {
+  name: "Snowy Window", beat: 30 / 78, mix: .81,  // E flat major
+  lead: [
+    75,0,0,70,79,0,77,75,  74,0,70,0,0,0,67,0,  68,0,0,72,75,0,79,0,  77,0,0,74,70,0,0,0,
+    79,0,82,0,0,80,79,0,  75,0,0,72,68,0,0,0,  70,74,0,77,80,0,74,0,  75,0,0,67,70,0,0,0,
+  ],
+  bass: [51,50,44,46,48,44,46,39],
+  chords: [[55,58,63],[55,58,62],[56,60,63],[53,58,62],[55,60,63],[56,60,63],[56,62,65],[55,58,63]],
+  play(bar, step, n, at) {
+    if (!step) {
+      musicNote(this.bass[bar], at, 3.1, .019, .08, 1, .12);
+      musicChord(this.chords[bar], at, 3.7, .006, .38, 1, .38);
+    }
+    // Lower chimes answer the high bells, in reverse order in B.
+    if (step % 2) {
+      const index = (step >> 1) % 3;
+      musicNote(this.chords[bar][bar < 4 ? index : 2 - index], at, 1.35, .009, .022);
+    }
+    if (n) {
+      musicNote(n, at, 1.86, .016, .024);
+      musicNote(n, at, .92, .004, .018, 2.005);
+      musicNote(n, at, .54, .002, .016, 3.01);
+    }
+  },
+};
+SONGS.forEach((song, id) => { if (song.name) WORDS.en["m_" + id] = song.name; });
+
+// A private gain for the current arrangement, upstream of the usual music
+// ducking. Fade the entire batch (including queued starts) on a switch.
+let songBus = null, songAt = 0, songStep = 0, songId = -1, lastStepAt = 0;
+const musicSources = [];
+function releaseMusicSource() {
+  this.disconnect();
+  this.envelope.disconnect();
+  const i = musicSources.indexOf(this);
+  if (i >= 0) {
+    musicSources[i] = musicSources[musicSources.length - 1];
+    musicSources.pop();
+  }
+}
+function stopSong(pause) {
+  if (songBus) {
+    const now = actx.currentTime, end = now + .025;
+    songBus.gain.setValueAtTime(songBus.gain.value, now);
+    songBus.gain.linearRampToValueAtTime(0, end);
+    for (let i = 0; i < musicSources.length; i++) musicSources[i].stop(end);
+    musicSources.length = 0;
+    songBus = null;
+    // The lookahead can contain at most one future step. Replay it on wake.
+    if (lastStepAt > now) songStep--;
+  }
+  if (!pause) { songId = -1; songStep = 0; }
+}
+
+// One mono source and one envelope per partial. Share the end callback,
+// and never retain a voice for the length of the song.
+function musicVoice(source, at, dur, vol, attack, tail, classic) {
+  const env = actx.createGain(), gain = env.gain;
+  source.envelope = env;
+  source.onended = releaseMusicSource;
+  musicSources.push(source);
+  if (classic) {
+    gain.setValueAtTime(.0001, at);
+    gain.exponentialRampToValueAtTime(vol, at + attack);
+    gain.exponentialRampToValueAtTime(.0001, at + dur);
+    gain.linearRampToValueAtTime(0, at + dur + .02);
+  } else {
+    at += Math.random() * .012;
+    vol *= .93 + .14 * Math.random();
+    gain.setValueAtTime(0, at);
+    gain.linearRampToValueAtTime(vol, at + attack);
+    gain.exponentialRampToValueAtTime(vol * tail, at + dur * (tail > .3 ? .79 : .92));
+    gain.linearRampToValueAtTime(0, at + dur);
+  }
+  source.connect(env);
+  env.connect(songBus);
+  source.start(at);
+  source.stop(at + dur + .025);
+}
+function musicNote(pitch, at, dur, vol, attack, ratio = 1, tail = .025, wave = "sine") {
+  const osc = actx.createOscillator();
+  osc.type = wave;
+  osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12) * ratio;
+  musicVoice(osc, at, dur, vol, attack, tail, false);
+}
+function musicChord(notes, at, dur, vol, attack, ratio = 1, tail = .035) {
+  for (let i = 0; i < notes.length; i++) musicNote(notes[i], at + i * .013, dur, vol, attack, ratio, tail);
+}
+
+// Filter once into reusable mono noise. A short bright brush for the
+// shaker, a darker wash for rain and snare. No per-hit filter or samples.
+const noiseBuffers = [];
+function musicNoise(at, dur, vol, attack, tail = .025) {
+  const bright = dur < .2 ? 1 : 0;
+  if (!noiseBuffers[bright]) {
+    const buffer = actx.createBuffer(1, bright ? Math.ceil(actx.sampleRate / 8) : actx.sampleRate, actx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let low = 0, high = 0;
+    for (let i = 0; i < data.length; i++) {
+      const x = Math.random() * 2 - 1;
+      low += (x - low) * (bright ? .31 : .045);
+      high += (x - high) * (bright ? .85 : .35);
+      data[i] = (high - low) * Math.min(1, i / 64, (data.length - 1 - i) / 64);
+    }
+    noiseBuffers[bright] = buffer;
+  }
+  const src = actx.createBufferSource();
+  src.buffer = noiseBuffers[bright]; src.loop = true;
+  musicVoice(src, at, dur, vol, attack, tail, false);
+}
+
+function classicNote(freq, at, dur, vol, attack, wave = "sine") {
+  const osc = actx.createOscillator();
+  osc.type = wave; osc.frequency.value = freq;
+  musicVoice(osc, at, dur, vol, attack, 0, true);
+}
+function classicStep(song, i, at) {
+  if (song.lead[i]) classicNote(song.lead[i], at, song.beat * 1.3, song.wave === "square" ? .014 : .028, .012, song.wave);
+  if (i % 4 === 0) {
+    const b = song.bass[i / 4];
+    classicNote(b, at, song.beat * 3.6, .034, .05);
+    classicNote(b * 3, at, song.beat * 3.2, .012, .2);
+  }
+}
+
+// Recording IDs are unchanged. Backup codes use this table's length
+// to validate the selected track, including the synthesized ones.
 const TRACK_FILES = [null, null, null, null, null,
   "sounds/music-hot-springs.m4a", "sounds/music-happy-adventure.m4a", "sounds/music-flowerbed-fields.m4a",
   "sounds/music-catmint.m4a", "sounds/music-cozy-puzzle.m4a", "sounds/music-hush-hamlet.m4a"];
+while (TRACK_FILES.length < SONGS.length) TRACK_FILES.push(null);
 // Match the recordings at -25 LUFS before applying the usual playback volume.
 const trackGain = lufs => 0.67 * 10 ** ((-25 - lufs) / 20);
 const TRACK_VOL = {
@@ -1260,12 +1489,19 @@ const TRACK_VOL = {
 const trackVol = id => TRACK_VOL[id] ?? 0.67;
 const players = {};
 const brokenAt = {};                // recorded tracks that would not load (no internet yet), and when that happened
-let playingTrack = -1;
+let playingTrack = -1, resumeTrack = -1;
 const trackBroken = id => brokenAt[id] !== undefined;
+// A failed recording falls back to Lullaby until the player recovers.
+function synthTrack() {
+  if (!S.music || document.hidden || (TRACK_FILES[S.track] && !trackBroken(S.track))) return -1;
+  return SONGS[S.track] ? S.track : 0;
+}
 // Start, switch or stop the recorded track so it matches the setting.
 // A phone only lets sound start from a touch, so starting waits for one.
 function recordedMusic(fromTouch) {
   const want = S.music && TRACK_FILES[S.track] && !document.hidden ? S.track : -1;
+  if (songBus && songId !== synthTrack()) stopSong(document.hidden && S.music);
+  if (document.hidden && playingTrack !== -1) resumeTrack = playingTrack;
   if (playingTrack !== -1 && playingTrack !== want) { players[playingTrack].pause(); playingTrack = -1; }
   if (want === -1) return;
   let el = players[want];
@@ -1290,26 +1526,37 @@ function recordedMusic(fromTouch) {
     });
     el.addEventListener("playing", () => { delete brokenAt[want]; });
   }
-  if (el.paused && fromTouch) { const pr = el.play(); if (pr && pr.catch) pr.catch(() => {}); }
+  if (el.paused && (fromTouch || resumeTrack === want)) {
+    const pr = el.play();
+    if (pr && pr.catch) pr.catch(() => {});
+  }
+  resumeTrack = -1;
   if (!el.paused || fromTouch) playingTrack = want;
 }
 
 function musicTick() {
   recordedMusic(false);
-  if (!S.music || (TRACK_FILES[S.track] && !trackBroken(S.track)) || !actx || actx.state !== "running") return;
-  const id = SONGS[S.track] ? S.track : 0;
-  if (id !== songId) { songId = id; songStep = 0; }
-  const song = SONGS[id];
-  if (songAt < actx.currentTime) songAt = actx.currentTime + 0.08;
-  while (songAt < actx.currentTime + 0.25) {
+  const id = synthTrack();
+  if (id < 0 || !actx || actx.state !== "running") return;
+  const song = SONGS[id], now = actx.currentTime;
+  if (!songBus) {
+    if (songId !== id) songStep = 0;
+    songId = id;
+    songBus = actx.createGain();
+    songBus.gain.value = song.mix || 1;
+    songBus.connect(musicOut());
+    songAt = now + .04;
+  }
+  if (songAt < now) songAt = now + .025; // never burst through missed notes after a stall
+  while (songAt < now + .18) {
     const i = songStep % song.lead.length;
-    if (song.lead[i]) tone(song.lead[i], song.beat * 1.3, { at: songAt, vol: song.wave === "square" ? 0.014 : 0.028, type: song.wave, music: true });
-    if (i % 4 === 0) {
-      const b = song.bass[i / 4];
-      tone(b, song.beat * 3.6, { at: songAt, vol: 0.034, music: true, attack: 0.05 });
-      tone(b * 3, song.beat * 3.2, { at: songAt, vol: 0.012, music: true, attack: 0.2 });
-    }
-    songAt += song.beat; songStep++;
+    if (song.play) {
+      const steps = song.lead.length / 8;
+      song.play(Math.floor(i / steps), i % steps, song.lead[i], songAt);
+    } else classicStep(song, i, songAt);
+    lastStepAt = songAt;
+    songAt += song.beat * (1 + (i % 2 ? -1 : 1) * (song.swing || 0));
+    songStep++;
   }
 }
 // Music on or off (the pause menu), or one track chosen from the list in Settings (-1: off).

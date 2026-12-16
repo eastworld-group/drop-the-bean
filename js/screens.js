@@ -2953,38 +2953,62 @@ function drawBuy() {
   if (time - o.at < 0.3) buttons = [];                                  // a stray double tap can never buy by accident
 }
 
-// A list card to choose one music track (or Off), or one meow sound. Choosing plays it,
-// so she can hear each one; Done goes back to Settings.
+// Keep each collection small enough for three rows upright or two sideways.
+const MUSIC_GROUPS = [
+  { title: "Cozy", ids: [11, 12, 13, 14, 15, 16] },
+  { title: "Retro", ids: [0, 1, 2, 3, 4] },
+  { title: "Recorded", ids: [5, 6, 7, 8, 9, 10] },
+];
+function drawMusicPicker(o) {
+  if (!o.group) o.group = MUSIC_GROUPS.find(g => g.ids.includes(S.track)) || MUSIC_GROUPS[0];
+  const wide = W > H, cols = wide ? 3 : 2, rows = 6 / cols;
+  const cw = Math.min(wide ? 576 : 364, W - 24), x = (W - cw) / 2;
+  const bottom = H - safeArea().b, rowH = Math.min(58, Math.max(46, (bottom - topY - 196) / rows));
+  const ch = 180 + rows * rowH, y = topY + (bottom - topY - ch) / 2;
+  const left = x + 14, width = cw - 28, tabW = width / MUSIC_GROUPS.length;
+  card(x, y, cw, ch);
+  fitLabel(musicLabel(), W / 2, y + 30, 21, width, INK, 900);
+  rr(left, y + 54, width, 44, 22); fs("#FFF3DF");
+  MUSIC_GROUPS.forEach((group, i) => {
+    const tx = left + i * tabW, active = group === o.group;
+    if (active) { rr(tx + 3, y + 57, tabW - 6, 38, 19); fs("#FFE7AA", "#EEAF51", 1.5); }
+    pillButton(tx + 1, y + 54, tabW - 2, 39, group.title, () => { o.group = group; }, false, { quiet: true, text: .4 });
+  });
+  const bw = (width + 8) / cols - 8;
+  o.group.ids.forEach((id, i) => {
+    const bx = left + (i % cols) * (bw + 8), by = y + 112 + Math.floor(i / cols) * rowH;
+    pillButton(bx, by, bw, rowH - 10, t("m_" + id), () => chooseTrack(id),
+      S.music && S.track === id, { fill: "#FFFFFF", text: .36 });
+  });
+  const half = (width - 8) / 2;
+  pillButton(left, y + ch - 63, half, 44, t("off"), () => chooseTrack(-1), !S.music);
+  pillButton(left + half + 8, y + ch - 63, half, 44, t("done"), () => { overlay = o.prev || null; }, true);
+}
+
+// Choosing previews a sound immediately. Done goes back to Settings.
 function drawChoose() {
-  const o = overlay, music = o.what === "music";
+  const o = overlay;
   buttons = [];
-  // Only the display order changes. Keep a selected extra visible on the next visit.
-  const opts = music ? [-1, 0, 3, 8, 10, 7, 5, 9, 1, 6] : MEOW_FILES.map((_, i) => i);
-  if (music) {
-    for (const id of [2, 4]) if (o.more || S.track === id) opts.push(id);
-    if (!o.more) opts.push("more");
+  if (o.what === "music") {
+    drawMusicPicker(o);
+    if (time - o.at < 0.25) buttons = [];
+    return;
   }
+  const opts = MEOW_FILES.map((_, i) => i);
   const wide = W > H;
-  const colsN = wide ? (music && H < 350 ? 4 : 3) : music ? 2 : 1, rowsN = Math.ceil(opts.length / colsN);
+  const colsN = wide ? 3 : 1, rowsN = Math.ceil(opts.length / colsN);
   const cw = Math.max(220, Math.min(wide ? 600 : 340, W - 32));
   const rowH = Math.max(45, Math.min(48, (H - safeArea().b - topY - 148) / rowsN));
   const ch = 60 + rowsN * rowH + 76;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
-  label(music ? t("pick_music") : t("pick_meow"), W / 2, y + 34, 22, INK, 900);
+  label(t("pick_meow"), W / 2, y + 34, 22, INK, 900);
   const bw = (cw - 40 - (colsN - 1) * 8) / colsN;
   opts.forEach((id, i) => {
     const bx = x + 20 + (i % colsN) * (bw + 8), by = y + 58 + Math.floor(i / colsN) * rowH;
-    if (id === "more") {
-      const cx = i % colsN || wide ? bx + bw / 2 : W / 2;
-      pillButton(cx - 48, by, 96, rowH - 8, "More", () => { o.more = true; }, false, { text: 0.38 });
-      return;
-    }
-    const on = music ? (id < 0 ? !S.music : S.music && S.track === id) : (S.meow || 0) === id;
-    const text = music ? (id < 0 ? t("off") : t("m_" + id)) : t("w_" + id);
-    pillButton(bx, by, bw, rowH - 8, text, () => {
-      if (music) chooseTrack(id); else { S.meow = id; save(); meow(0, 1); }
-    }, on, { fill: "#FFFFFF", text: 0.42 });
+    pillButton(bx, by, bw, rowH - 8, t("w_" + id), () => {
+      S.meow = id; save(); meow(0, 1);
+    }, (S.meow || 0) === id, { fill: "#FFFFFF", text: 0.42 });
   });
   pillButton(x + 24, y + ch - 64, cw - 48, 48, t("done"), () => { overlay = o.prev || null; }, true);
   if (time - o.at < 0.25) buttons = [];                                 // the tap that opened it can't also choose
