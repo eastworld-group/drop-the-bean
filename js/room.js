@@ -1196,6 +1196,9 @@ function petGo(p, to) {
     // The latest request wins. Finish a pivot or a flight, but coast to
     // a stop on the current path if we have a paw on the ground.
     m.redirect = to;
+    // Before the first step the root hasn't moved. Run the same stance
+    // tracks backwards, so each loaded foot lifts only when it folds.
+    if (m.paws && m.t < 0 && m.gait > 0) m.gather ??= m.t;
     if (!m.jump && m.t >= 0 && m.t < m.travel && m.brake == null) m.brake = 0;
     return;
   }
@@ -1312,6 +1315,13 @@ function petStep(p, dt) {
     const travel = t => { const u = clamp01(t / 0.25); return 0.25 * (u - u ** 3 + u ** 4 / 2); };
     m.t += travel(m.brake + dt) - travel(m.brake);
     m.brake += dt;
+  } else if (m.gather) {
+    m.t -= dt;
+    if (m.t <= -PET_RISE + .16) {
+      p.move = null; petGo(p, m.redirect);
+      if (p.move) petStep(p, -PET_RISE + .16 - m.t);
+      return;
+    }
   } else m.t += dt;
   // A redirect brakes the clock first. Fold only once the root has stopped.
   const coast = braking ? 1 - petEase((m.brake - 0.25) / 0.32) : 1;
@@ -1324,7 +1334,7 @@ function petStep(p, dt) {
     }
     return;
   }
-  if (m.redirect !== undefined && !braking && m.t <= dt) {
+  if (m.redirect !== undefined && !braking && !m.gather && m.t <= dt) {
     p.face = m.face; p.move = null; petGo(p, m.redirect);
     return;
   }
@@ -1443,7 +1453,7 @@ function petTurnFollow(p, dt) {
     let turn = -glance, x = p.x, y = p.fy;
     let nod = p.hop * (2.25 * (catPulse(tap, .13) + .6 * catPulse(tap - .45, .14)) - 6.9 * catArc(tap - .13, .32));
     if (m) {
-      const age = m.t + dt - q.remainder;
+      const age = m.t + (m.gather ? -1 : 1) * (dt - q.remainder);
       const start = age + (m.paws ? PET_RISE : 0) + m.turn;
       const aim = lerp(m.face * petEase((start - .08) / .16), m.to.face, petEase((age - m.end - .08) / .18));
       turn = -aim * (1 - petEase((age - m.dur + .20) / .20));
@@ -1483,6 +1493,7 @@ function petTurnFollow(p, dt) {
 // even when a menu has been up for several minutes.
 let roomPaused = null;
 function roomUpdate(dt) {
+  if (overlay || decorating) beanCancelVisit();
   if (!pet) pet = newPet();
   const p = pet;
   if (roomPaused !== null) {
@@ -1550,11 +1561,13 @@ function roomUpdate(dt) {
   if (roomFx.length) stepHearts(roomFx, dt);
 }
 function roomLeave() {
+  beanCancelVisit();
   decorating = false; roomTry = null; roomFocus = null; strokeAt = null;
   if (pet && roomPaused === null) { roomPaused = time; resetFollow(pet.follow); pet.rub = 0; pet.feather = null; }
 }
 // A held gesture, with separate times to reach and relax.
 const petBeat = (t, start, peak, hold, end) => petEase((t - start) / (peak - start)) * petEase((end - t) / (end - hold));
+const petLedge = sp => sp === "sill" || sp === "shelf";
 const PET_LEDGE_REACH = .63, PET_UNLOAD = .14;
 // A shared high hold, four weighted pulls and a final long reach.
 const PET_RAKE = 0.32, PET_PULL = 0.20, PET_RAKE_START = 0.78, PET_BOUT = 2.6;
@@ -1655,6 +1668,7 @@ function petLead(m, start, energy, delay) {
   const out = m.face * petEase((start - delay) / 0.16);
   const end = m.t - m.end;
   const aim = m.face === m.to.face ? out : lerp(out, m.to.face, petEase((end - delay) / 0.18));
+  if (m.gather) return aim * petEase((m.t + PET_RISE - .16) / (m.gather + PET_RISE - .16)) * energy;
   return aim * (1 - petEase((m.t - m.dur + 0.20) / 0.20)) * energy;
 }
 function petInterest(scratch, use, t, shelf, delay) {
@@ -1761,7 +1775,7 @@ function petMotion(p) {
     const launch = petBeat(m.t - m.launch, -0.08, 0.06, 0.11, 0.28);
     const air = clamp01((m.t - m.launch) / m.air);
     tuck += petBeat(air, 0, 0.34, 0.57, 0.92) + 0.25 * push;
-    const brace = m.to.sp === "sill" ? petBeat(land, -.17, -.015, PET_UNLOAD, .22) : landing;
+    const brace = petLedge(m.to.sp) ? petBeat(land, -.17, -.015, PET_UNLOAD, .22) : landing;
     reach = PET_LEDGE_REACH * brace + .24 * launch;
     ears += 0.82 * push + 0.55 * absorb - 0.18 * launch;
     haunch += 3.5 * launch - 2.5 * absorb + 1.6 * push + 4.5 * landing;
@@ -1990,7 +2004,7 @@ function roomGesture() {
   if (press.roomGesture !== undefined) return press.roomGesture;
   const { x, y } = press, { ox, oy, k } = roomAt;
   const inside = x >= ox && x <= ox + RW * k && y >= oy && y <= oy + RH * k;
-  const cat = beanPointer?.b === pet.life && beanPointer.id === press.id;
+  const cat = !beanPointer?.visit && beanPointer?.b === pet.life && beanPointer.id === press.id;
   press.roomGesture = cat ? "pet" : inside ? "play" : "";
   return press.roomGesture;
 }
@@ -2088,7 +2102,7 @@ function petLocal(m, point, out = {}) {
 }
 function petContact(p, m) {
   const trip = p.move;
-  if (trip?.jump && trip.to.sp === "sill" && m.landAge >= -.06 && m.landAge < .22) {
+  if (trip?.jump && petLedge(trip.to.sp) && m.landAge >= -.06 && m.landAge < .22) {
     // Sample the impact pose analytically so frames straddling touchdown
     // get the same ledge prints. Hold through compression, then lift to sit.
     if (!trip.prints) {
@@ -2223,10 +2237,6 @@ function drawPetBody(p, m) {
   pose.earR = m.ears - m.look * 0.26 + (p.ear > 0 ? m.flick : 0); pose.breathe = 1 + m.breath;
   pose.shift = m.shift; pose.haunch = m.haunch; pose.stretch = m.stretch; pose.tailWag = m.tailWag;
   pose.sway = m.sway; pose.tailCurl = m.tailCurl; pose.swish = m.swish; pose.wrap = m.wrap;
-  if (m.pivot != null) {
-    const room = ctx.getTransform();
-    pose.floorY = room.f + room.d * (RH - 3);
-  }
   pose.tailSide = m.tailSide; pose.pivot = m.pivot; pose.pivotFrom = m.pivotFrom; pose.twist = m.twist;
   pose.perch = m.perch; pose.energy = p.energy; pose.direction = -p.face; pose.stride = m.gait;
   pose.paws = trip && trip.paws; pose.phase = m.phase; pose.side = m.side; pose.bob = m.bob;
@@ -2239,6 +2249,19 @@ function drawPetBody(p, m) {
   pose.kneadL = m.knead; pose.kneadR = -m.knead; pose.contact = petContact(p, m);
   if (p.life.weight && !m.gait && !m.scratch && !m.tapPaw)
     beanPose(p.life, pose, petEase(p.life.weight) * (1 - m.amt));
+  // The face can answer during a gather or flight without steering the
+  // skull or replacing a planted wrist with a touch gesture.
+  const zone = p.life.reaction?.zone;
+  if ((trip || p.life.weight < 1) && (zone === "nose" || zone === "head")) {
+    const cue = beanOffsets(p.life);
+    pose.blink = Math.max(pose.blink, cue.blink);
+    pose.smile = Math.max(pose.smile, cue.smile);
+    pose.nose = cue.nose;
+  }
+  if (m.pivot != null || pose.stretch) {
+    const room = ctx.getTransform();
+    pose.floorY = room.f + room.d * (RH - 3);
+  } else pose.floorY = undefined;
   // These authored contacts already have an explicit head track. Keep it
   // through the last zero of the turn so no render-rate filter takes over.
   if (pose.headLook == null && (trip?.jump || m.use === "nap" || m.use === "perch" || m.use === "watch"))
@@ -2349,7 +2372,11 @@ function drawRoomPet(p, order, m) {
   const clipCat = Math.min(x, RW - x) < 0.7 * s + 20 / roomAt.k || p.fy + s * 0.1 > RH || m.roll > 0 || m.dip > 0;
   ctx.save();
   if (clipCat) clipRoom();
-  if (S.calm && p.fadeFrom) {
+  // Keep just the destination when two stationary Calm heads would
+  // intersect. Include ears and headwear in the vertical clearance.
+  const old = p.fadeFrom;
+  if (S.calm && old && (Math.abs(old.x - p.x) > .35 * PET_S * (old.k + p.k) ||
+      Math.abs(old.fy - .5 * PET_S * old.k - (p.fy - .5 * s)) > .55 * PET_S * (old.k + p.k))) {
     const a = clamp01((time - p.since) / 0.2);
     ctx.save(); ctx.globalAlpha *= 1 - a;
     drawPetBody(p.fadeFrom, petMotion(p.fadeFrom)); ctx.restore();
@@ -2408,7 +2435,7 @@ function visitButton(sp, p) {
     const [x, y, w, h] = sp === "sun" ? [BEAM_X - 60, BEAM_Y - 26, 120, 52] :
       site ? firRect(site) : sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
     box = visitBoxes[sp] = { ...tapBox(ox + x * k, oy + y * k, w * k, h * k),
-      k, ox, oy, site, onTap: () => petVisit(sp) };
+      k, ox, oy, site, visit: sp, onTap: () => petVisit(sp) };
   }
   buttons.push(box);
 }
@@ -2535,8 +2562,23 @@ function sheetSize() {
 // three quarters of the space it has otherwise).
 let roomHint = S.feather ? 0 : 1;
 let roomFit = 0;                                  // 0: the room as it opens, 1: room made for the picker sheet
-function roomLayout() {
+// Use the full height beside the picker on a sideways phone.
+function roomPreviewWidth() {
+  return W > H && W >= 480 ? Math.min(W - 272, (H - topY - safeArea().b - 20) * RW/RH + 32) : 0;
+}
+function roomLayout(side = 0) {
+  if (side) {
+    const k = (side - 32) / RW;
+    return { k, ox: 16, oy: (H + topY - safeArea().b - RH*k) / 2 };
+  }
   const top = topY + 104, full = tabTop() - 66 - 22 * roomHint;
+  if (roomPreviewWidth() && H < 560) {
+    // Keep the navigation tabs in place, with the controls alongside the
+    // room instead of taking another row out of its height.
+    const k = Math.min((W - 300) / RW, Math.max(88, tabTop() - top - 14) / RH);
+    const panel = RW * k + 32;
+    return { k, ox: 16, oy: top + 3, panel };
+  }
   const bottom = lerp(full, Math.min(full, Math.max(H - sheetSize().h - 8, top + (full - top) * 0.75)), petEase(roomFit));
   const availH = Math.max(60, bottom - top);
   const k = Math.max(0.2, Math.min((W - 20) / RW, availH / RH));
@@ -2557,11 +2599,12 @@ function pickerFade({ spot, id }, m) {
   const dx = Math.min(right - (at.x + bx), at.x + bx + w - left);
   const dy = Math.min(bottom - (at.y + by), at.y + by + h - top);
   // Ease back to full opacity over the last nine units of overlap.
-  return .65 * petEase(Math.min(dx, dy) / 9);
+  return (S.calm ? .65 : 1) * petEase(Math.min(dx, dy) / 9);
 }
 // Fade her as one silhouette. Lowering alpha on each coat stroke would
 // still leave the overlapping layers almost opaque. Copy at device scale.
 let pickerSheet = null;
+const PICKER_FADE = .14, PICKER_READY = .18;
 function drawPickerPet(p, order, m, fade) {
   const sheet = pickerSheet || (pickerSheet = document.createElement("canvas"));
   const { a, d, e, f } = ctx.getTransform();
@@ -2574,8 +2617,9 @@ function drawPickerPet(p, order, m, fade) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const age = time - (roomTry.at ?? -Infinity);
-  if (age < .14) animateUntil(roomTry.at + .14);
-  ctx.globalAlpha = fade * petEase(age / .14);
+  // Start clearing on the selection paint. The first coat is already
+  // translucent while the item grows, even if no update tick has run.
+  ctx.globalAlpha = fade * (.25 + .75 * petEase(age / PICKER_FADE));
   ctx.drawImage(sheet, x, y);
   ctx.restore();
   return bounds;
@@ -2597,12 +2641,23 @@ function roomOrder(R) {
 }
 function drawRoomScreen() {
   const R = curRoom();
+  if (overlay?.kind === "roompick" && roomPreviewWidth() && cardAge(overlay) >= CARD_IN) return;
   coinPill(16, topY + 11);
   buttons.push({ x: 16, y: topY + 6, w: 86, h: 44, onTap: () => openShop("room") });
   fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
   drawRoomTabs(topY + 52);
   const tb = tabTop();
-  roomAt = roomLayout();
+  drawRoomView(R);
+  const panel = roomAt.panel || 0, cx = (W + panel) / 2;
+  const by = panel ? (topY + 104 + tb) / 2 - 15 : tb - 56;
+  if (!decorating) {
+    if (!S.feather) label(t("feather_tip"), cx, by - 12, 14, INK, 700);
+    const bw = Math.min(200, W - panel - 64);
+    pillButton(cx - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
+  } else drawDecorChips(R, by, panel);
+}
+function drawRoomView(R, side = 0) {
+  roomAt = roomLayout(side);
   const { k, ox, oy } = roomAt;
   if (!pet) pet = newPet();
   const p = pet, show = decorating;
@@ -2692,22 +2747,12 @@ function drawRoomScreen() {
     }
   }
   petButtons(p, petBounds);
-
-  // One calm button under the room: Decorate. While decorating: a row of the room's spots, and Done.
-  const by = tb - 56;
-  if (!decorating) {
-    if (!S.feather) label(t("feather_tip"), W / 2, by - 12, 14, INK, 700);
-    const bw = Math.min(200, W - 64);
-    pillButton(W / 2 - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
-    return;
-  }
-  drawDecorChips(R, by);
 }
 // The row of names under the room while decorating: the Style first, then every spot. Too many to
 // fit: it slides, with a soft arrow at the end that has more. Tapping a name lights up its spot and
 // opens its picker. Done is always at the right.
-function drawDecorChips(R, y) {
-  const doneW = 88, x0 = 12, w = Math.max(60, W - 24 - doneW - 8), ch = 44, gap = 8;
+function drawDecorChips(R, y, panel = 0) {
+  const doneW = 88, x0 = panel + 12, w = Math.max(60, W - panel - 24 - doneW - 8), ch = 44, gap = 8;
   ctx.font = `800 13px ${FONT}`;
   const list = decorList(R), sizes = list.map(d => Math.max(64, ctx.measureText(chipName(d)).width + 30));
   const total = sizes.reduce((sum, cw) => sum + cw + gap, -gap), max = Math.max(0, total - w);
@@ -2766,7 +2811,8 @@ function pickThing(spot, id) {
   if (!id || roomOwns(id)) { placeThing(spot, id); return; }
   if (!roomTry || roomTry.spot !== spot || roomTry.id !== id) {
     // Swapping tiles pops the new item without restarting Bean's fade.
-    roomTry = { spot, id, at: roomTry?.spot === spot ? roomTry.at : time };
+    roomTry = { spot, id, at: roomTry?.spot === spot ? roomTry.at : time, ready: time + PICKER_READY };
+    animateUntil(roomTry.ready);
     roomPop = { spot, t: time }; sfx.peek(); return;
   }
   const it = roomItem(id), name = t("ri_" + id);
@@ -2804,26 +2850,34 @@ function twoLines(text, maxW) {
 }
 function drawRoomPick() {
   const o = overlay, d = decorOf(o.spot), R = ROOMS[roomOfSpot(o.spot)], spot = d.style ? "" : d.spots[0];
-  const { tw, th, h } = sheetSize(), y = H - h;
-  // The room above stays live: tapping another spot there opens that one. Nothing else behind can be tapped.
-  buttons = buttons.filter(b => b.spotTap && b.y < y - 8);
-  for (const b of buttons) {
+  const side = roomPreviewWidth(), width = W - side;
+  const { tw, th, h } = sheetSize(), y = side ? (H - h) / 2 : H - h;
+  if (side) {
+    buttons = [];
+    drawBackground();
+    drawRoomView(curRoom(), side);
+  }
+  // Leave only the visible room spots active behind the picker.
+  buttons = buttons.filter(b => b.spotTap && (side || b.y < y - 8));
+  if (!side) for (const b of buttons) {
     b.y = Math.min(b.y, y - 52);
     b.h = Math.min(b.h, y - 8 - b.y);
   }
-  rr(0, y - 5, W, h + 40, 26); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
-  rr(0, y, W, h + 40, 26); ctx.fillStyle = "#FFFFFF"; ctx.fill();
+  rr(side, y - 5, width, h + (side ? 10 : 40), 26); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
+  rr(side, y, width, h + (side ? 0 : 40), 26); ctx.fillStyle = "#FFFFFF"; ctx.fill();
   const now = d.style ? styleNow(R) : null, doneW = 88;
-  const trying = !!roomTry && (d.style ? !!roomTry.style : roomTry.spot === spot);
-  const textW = W - 20 - doneW - 26;
-  leftLabel(d.style ? t("style") : t("rs_" + spot), 20, y + 25, 20, textW, INK);
-  const tip = trying ? t("try_buy") : spot === "pic" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
-  label(tip, 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
+  const trying = !!roomTry && (d.style ? !!roomTry.style : roomTry.spot === spot && time >= roomTry.ready);
+  const textW = width - 20 - doneW - 26;
+  leftLabel(d.style ? t("style") : t("rs_" + spot), side + 20, y + 25, 20, textW, INK);
+  if (trying || roomTry?.spot !== spot) {
+    const tip = trying ? t("try_buy") : spot === "pic" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
+    label(tip, side + 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
+  }
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
   // the tiles, in a row that slides when there are more than fit
   const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot && (!it.secret || S.room.own.includes(it.id)))
     .sort((a, b) => (b.price === 0) - (a.price === 0)).map(it => it.id));
-  const gap = 8, x0 = 12, w = Math.max(60, W - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
+  const gap = 8, x0 = side + 12, w = Math.max(60, width - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
   const cur = d.style ? (now ? now.id : null) : S.room.put[spot] || "";
   if (rowScroll.pick < 0) rowScroll.pick = Math.max(0, ids.indexOf(cur)) * (tw + gap) + tw / 2 - w / 2;   // the one in use shows
   rowScroll.pick = Math.max(0, Math.min(max, rowScroll.pick || 0));
