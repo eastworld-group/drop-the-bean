@@ -62,7 +62,7 @@ function safeArea() {
 const CATS = {
   k: { name: "Bean",   mark: "tux",      fur: "#2C2C3A", dark: "#0B0B12", light: "#FFFFFF", bed: "#4A4A63", bedIn: "#D4D4E6", face: "#1B1B28", lid: "#F2F2FA", eye: "#FFE35A", tip: "#FFFFFF" },
   g: { name: "Meowsy", mark: "tabbytux", fur: "#A6ABBB", dark: "#474D61", light: "#FFFFFF", bed: "#7E869F", bedIn: "#ECEEF4", face: "#2E3345", eye: "#8FDD5F", tip: "#FFFFFF", stripe: "#6A7086" },
-  o: { name: "Pinto",  mark: "tabby",    fur: "#FFA63D", dark: "#B9590A", light: "#FFE3B8", bed: "#FF8A1F", face: "#4A2A12" },
+  o: { name: "Tigger", mark: "tabby",    fur: "#FFA63D", dark: "#B9590A", light: "#FFE3B8", bed: "#FF8A1F", face: "#4A2A12" },
   b: { name: "Navy",   mark: "belly",    fur: "#5AA9FF", dark: "#1F57B0", light: "#DCEBFF", bed: "#3B8BEF", face: "#16335F" },
   w: { name: "Butter", mark: "patch",    fur: "#FFFFFF", dark: "#8F9AC4", light: "#FFFFFF", bed: "#D3DBF3", face: "#3A3F66" },
   p: { name: "Jelly",  mark: "points",   fur: "#B981FF", dark: "#6431BD", light: "#EFE2FF", bed: "#9C5BF4", face: "#35176E", ear: "#8E55E6", tail: "#8E55E6" },

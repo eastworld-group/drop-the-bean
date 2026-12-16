@@ -255,7 +255,7 @@ function harness() {
     row("Tail follow-through   /   home landing at 0.52s", [.31, .37, .43, .49, .52, .58, .64, .70, .76, .82],
       t => frame(() => drawHomeCat(0, 0, 140, t), 0, -14, 2.25));
     reset("o", "", ""); visit("post", "o_fish");
-    row("Tail lag   /   Pinto on fish post", [.24, .36, .48, .60, .72, .84, .96, 1.08, 1.20, 1.32],
+    row("Tail lag   /   Tigger on fish post", [.24, .36, .48, .60, .72, .84, .96, 1.08, 1.20, 1.32],
       t => frame(() => room(t), 134, 277, 2.65));
   }
   function pixels(hash) {

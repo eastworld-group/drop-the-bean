@@ -77,7 +77,7 @@ const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
 // one-way tiles, in the same order as DIRS: up, down, left, right
 const ARROWS = "^v<>", FLOOR = ".c" + ARROWS;
 // k = Bean (black and white), g = Meowsy (grey and white tabby): the two stars come first,
-// so they are in almost every level. Then Pinto, Navy, Butter, Jelly, Eda.
+// so they are in almost every level. Then Tigger, Navy, Butter, Jelly, Eda.
 const COLOR_ORDER = ["k", "g", "o", "b", "w", "p", "m"];
 
 const RUGS = COLOR_ORDER.join("").toUpperCase();
