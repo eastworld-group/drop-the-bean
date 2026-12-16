@@ -2545,6 +2545,41 @@ function roomLayout() {
 // The part of a thing to outline or light up: most fill their spot's box; a few are much smaller.
 const ITEM_BOX = { r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], gh_box: [-24, -136, 48, 140], gh_bath: [-30, -66, 60, 70] };
 const boxFor = (spot, id) => (id && ITEM_BOX[id]) || (!id && SPOT_AT[spot].gbox) || SPOT_AT[spot].box;
+// Decorate already sends her to petAside via petGo. Let that trip finish,
+// including any pivot or jump, even if the picker changes halfway there.
+function pickerFade({ spot, id }, m) {
+  const at = SPOT_AT[spot];
+  const [bx, by, w, h] = boxFor(spot, id);
+  // Room units, including the trailing tail and the longer walking pose.
+  const { x, y, s, tailSide } = m, half = s * (.35 + .14 * m.gait * m.side);
+  const left = x - Math.max(half, .55 * s * tailSide), right = x + Math.max(half, -.55 * s * tailSide);
+  const top = y - (.55 + .42 * m.scratch) * s, bottom = y + .43 * s;
+  const dx = Math.min(right - (at.x + bx), at.x + bx + w - left);
+  const dy = Math.min(bottom - (at.y + by), at.y + by + h - top);
+  // Ease back to full opacity over the last nine units of overlap.
+  return .65 * petEase(Math.min(dx, dy) / 9);
+}
+// Fade her as one silhouette. Lowering alpha on each coat stroke would
+// still leave the overlapping layers almost opaque. Copy at device scale.
+let pickerSheet = null;
+function drawPickerPet(p, order, m, fade) {
+  const sheet = pickerSheet || (pickerSheet = document.createElement("canvas"));
+  const { a, d, e, f } = ctx.getTransform();
+  const x = Math.floor(e), y = Math.floor(f);
+  const w = Math.ceil(RW * a) + 1, h = Math.ceil(RH * d) + 1;
+  if (sheet.width !== w) sheet.width = w;
+  if (sheet.height !== h) sheet.height = h;
+  sheet.getContext("2d").drawImage(cv, x, y, w, h, 0, 0, w, h);
+  const bounds = drawRoomPet(p, order, m);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const age = time - (roomTry.at ?? -Infinity);
+  if (age < .14) animateUntil(roomTry.at + .14);
+  ctx.globalAlpha = fade * petEase(age / .14);
+  ctx.drawImage(sheet, x, y);
+  ctx.restore();
+  return bounds;
+}
 const chipName = d => (d.style ? t("style") : t("rs_" + d.spots[0]));
 // Positions, depth and hit rectangles belong to the room layout.
 // A furnishing swap changes the sprite only. Resolve roomShow live.
@@ -2588,7 +2623,10 @@ function drawRoomScreen() {
   // Its things: the wall things, then the floor things from back to front. Decorating, an empty spot
   // shows the faint shape of what goes there, in the same place and at the same size.
   const order = roomOrder(R);
+  const preview = show && roomTry?.spot && roomTry.spot === roomFocus && roomShow(roomFocus) === roomTry.id;
+  const fade = preview ? pickerFade(roomTry, m) : 0;
   for (const sp of order) {
+    if (fade && sp === roomFocus) continue;
     const id = roomShow(sp), at = SPOT_AT[sp];
     if (!show && roomFit === 0 && petFront(sp)) continue;
     if (id === "p_bean" && discovery?.here) continue;
@@ -2614,6 +2652,14 @@ function drawRoomScreen() {
     ctx.strokeStyle = "rgba(255, 255, 255, 0.7)"; ctx.lineWidth = 4; ctx.stroke();
     ctx.setLineDash([9, 7]); ctx.strokeStyle = "rgba(70, 82, 156, 0.5)"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
   }
+  // Keep the trial piece and its outline legible even over her face.
+  // Only the paint order changes. The spot targets below keep their priority.
+  let petBounds;
+  if (fade) {
+    petBounds = drawPickerPet(p, order, m, fade);
+    drawThing(roomFocus, roomTry.id, m);
+    if (roomFocus === "rug") drawSunbeam(time - screenAt);
+  }
   const lit = !show || !roomFocus ? "" : roomFocus === "style" ? R.pieces.find(sp => WINDOW_SPOTS[sp]) || "" : roomFocus;
   if (lit) {
     const at = SPOT_AT[lit], [bx, by, bw, bh] = boxFor(lit, SWATCH[lit] ? "" : roomShow(lit));
@@ -2629,7 +2675,7 @@ function drawRoomScreen() {
     ctx.restore();
   }
   ctx.restore();
-  const petBounds = drawRoomPet(p, order, m);
+  if (!fade) petBounds = drawRoomPet(p, order, m);
   ctx.restore();
 
   // Put smaller tap targets on top so overlapping spots stay reachable.
@@ -2718,7 +2764,11 @@ function pickThing(spot, id) {
     return;
   }
   if (!id || roomOwns(id)) { placeThing(spot, id); return; }
-  if (!roomTry || roomTry.spot !== spot || roomTry.id !== id) { roomTry = { spot, id }; roomPop = { spot, t: time }; sfx.peek(); return; }
+  if (!roomTry || roomTry.spot !== spot || roomTry.id !== id) {
+    // Swapping tiles pops the new item without restarting Bean's fade.
+    roomTry = { spot, id, at: roomTry?.spot === spot ? roomTry.at : time };
+    roomPop = { spot, t: time }; sfx.peek(); return;
+  }
   const it = roomItem(id), name = t("ri_" + id);
   askBuy({ name, price: it.price, pic: ["room", id] }, () => {
     if (!S.room.own.includes(id)) S.room.own.push(id);

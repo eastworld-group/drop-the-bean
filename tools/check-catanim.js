@@ -1443,7 +1443,80 @@ function companionChecks() {
     beanAdvance(b,90); assert.equal(b.sleep,1);
     beanInput(b); beanReact(b,"head",1); beanAdvance(b,.7); assert.equal(b.sleep,0);
     hits(); roomIdle();
+    if (ctx.getImageData) pickerVisibility();
   }
+  // ----- Room picker visibility (audit 11) -----
+  function pickerVisibility() {
+    init("room");
+    S.stars[249]=S.stars[699]=3; roomFit=1;
+    const drawPet=drawRoomPet, pixels=()=>ctx.getImageData(0,0,W,H).data;
+    let worst=1, cases=0, peakStep=0;
+    for (const {spot,id,price,secret} of ROOM_ITEMS) {
+      if (!price || secret || isPiece(spot)) continue;
+      S.roomView=roomOfSpot(spot);
+      for (const x of PET_SPOTS) for (const calm of [false,true]) {
+        S.calm=calm; pet=newPet(); pet.x=x;
+        // Stage an overlap even in Calm, which normally crossfades to the
+        // decorating corner before the picker accepts a tap.
+        pet.aside=calm;
+        openPicker(spot); pickThing(spot,id); step(time+.4);
+        render(); const actual=pixels();
+        drawRoomPet=()=>{};
+        render(); const clear=pixels();
+        drawRoomPet=drawPet;
+        // Rasterize the item alone. Transparent edges and lamp glows
+        // can show some of Bean even when drawn entirely in front.
+        const {ox,oy,k}=roomAt;
+        ctx.clearRect(0,0,W,H); ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
+        clipRoom(); drawThing(spot,id,petMotion(pet)); ctx.restore();
+        const mask=pixels();
+        let ink=0, visible=0;
+        for (let i=0;i<mask.length;i+=4) {
+          const a=mask[i+3];
+          if (!a) continue;
+          ink+=a;
+          const delta=Math.max(Math.abs(clear[i]-actual[i]),Math.abs(clear[i+1]-actual[i+1]),Math.abs(clear[i+2]-actual[i+2]));
+          if (delta<=3+.35*(255-a)) visible+=a;
+        }
+        assert(ink && visible>=.8*ink, [id,x,calm,visible/ink].join(" "));
+        worst=Math.min(worst,visible/ink); cases++;
+        closePicker();
+        assert(!roomTry && !roomPut(spot) && (!calm || (!pet.move && pet.x===x && pet.fy===PET_FEET)));
+        if (calm && id==="kt_round" && x===180) {
+          // Compare the same forehead pixel above the table, including
+          // restoration on both dismissal and purchase.
+          const i=4*(330*W+187);
+          render(); const full=pixels()[i];
+          assert(Math.abs(full-clear[i])>100);
+          assert(Math.abs((actual[i]-clear[i])/(full-clear[i])-.35)<.02);
+          S.coins=price; openPicker(spot); pickThing(spot,"kt_square"); step(time+.2);
+          pickThing(spot,id); render();
+          assert(Math.abs(pixels()[i]-actual[i])<=3,"swapping tables restarted the fade");
+          pickThing(spot,id); buyYes();
+          render();
+          assert(Math.abs(pixels()[i]-full)<=3,"purchase left Bean faded");
+          assert.equal(roomPut(spot),id);
+          closePicker(); skipReward(); S.room.put={}; S.room.own=[];
+        }
+      }
+    }
+    for (const hz of [30,60,120]) {
+      S.calm=false; S.roomView=0; pet=newPet();
+      for (let i=0;i<=5*hz;i++) {
+        const {x,fy}=pet;
+        if (!i) openPicker("bed");
+        if (i===.3*hz) pickThing("bed","b_box");
+        if (i===hz) { openPicker("lamp"); pickThing("lamp","m_round"); }
+        if (i===1.5*hz) closePicker();
+        time+=1/hz; roomUpdate(1/hz);
+        if (i%(hz/10)===0) render();
+        peakStep=Math.max(peakStep,Math.hypot(pet.x-x,pet.fy-fy)*hz/60);
+      }
+      assert(!pet.move && pet.x===petAside(curRoom()).x && peakStep<2.2);
+    }
+    console.log(cases,"picker previews, minimum visible",worst,"peak walk step per 60 Hz frame",peakStep);
+  }
+  // ----- End room picker visibility -----
   function study(before, cell) {
     const b = init("home"), {cx,catY,cs} = homeStage();
     function snap(row,col,n,label,x=cx,y=catY,s=cs) {
