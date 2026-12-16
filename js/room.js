@@ -1125,7 +1125,7 @@ function newPet() {
   return { room: curRoom(), spot: 0, x: home.x, fy: home.feet, k: home.k, face: home.face, pose: "sit", wake: 1,
     at: null, move: null, aside: false, homeAt: Infinity, since: time, stop: -9, stretch: -9,
     until: petDelay(true), last: "", blinkAt: time + 2 + Math.random() * 2, swishAt: time + 3 + Math.random() * 4,
-    neck: {}, tailAt: -9, ear: 1, pawSide: 1, paw: 0, rest: 1, sleep: 0, smile: 0, hop: 0, clock: 0, energy: S.calm ? 0 : 1, purred: -9, earAt: time + 4.3,
+    neck: {}, follow: catFollow(), tailAt: -9, ear: 1, pawSide: 1, paw: 0, rest: 1, sleep: 0, smile: 0, hop: 0, clock: 0, energy: S.calm ? 0 : 1, purred: -9, earAt: time + 4.3,
     lookAt: time - 3, loafAt: time + 9 + Math.random() * 6, yawnAt: time + 5 + Math.random() * 3,
     perk: -9, happy: -9, purrAt: -9, meowAt: -9, tapT: -9, rub: 0, feather: null, proud: -9 };
 }
@@ -1250,11 +1250,14 @@ function petGo(p, to) {
 
 // Integral of smoothstep velocity. The two ramps together cost one ramp
 // of distance. Mirror the integral for braking, including very short trips.
+function petRamp(age, r) {
+  const u = clamp01(age / r);
+  return r * u ** 3 * (1 - .5 * u);
+}
 function petCycles(m, t) {
   const r = m.ramp;
-  const ramp = age => { const u = clamp01(age / r); return r * u ** 3 * (1 - 0.5 * u); };
-  if (t < r) return m.rate * ramp(t);
-  if (t > m.travel - r) return m.cycles - m.rate * ramp(m.travel - t);
+  if (t < r) return m.rate * petRamp(t, r);
+  if (t > m.travel - r) return m.cycles - m.rate * petRamp(m.travel - t, r);
   return m.rate * (t - r / 2);
 }
 function petProgress(m, cycle) {
@@ -1290,7 +1293,12 @@ function petTracks(p, m, cycle) {
     foot.lift = lift;
     // A short unweighted step into and out of the walking stance.
     // Forefeet brace first and stay down as the hindquarters fold.
-    foot.unfold = petEase((m.gait - (rear ? 0.28 : 0)) / (rear ? 0.72 : 0.54));
+    // Gather in sequence during the stationary sit. Leave every loaded
+    // world-space print untouched until the travel clock has stopped.
+    const gather = m.t > m.travel || m.brake > .25;
+    const delay = rear ? .21 : near ? 0 : .10;
+    foot.unfold = gather ? petEase((m.gait - delay) / .78) :
+      petEase((m.gait - (rear ? .28 : 0)) / (rear ? .72 : .54));
     foot.flat = catPulse(phase, 0.19);
   }
 }
@@ -1400,9 +1408,65 @@ function petIdle(p) {
     petGo(p, to);
   }
 }
+// Sample the traveling head mount analytically between updates. Use the
+// trip clock before petStep retires it, including the fraction past landing.
+function petTurnFollow(p, dt) {
+  const q = p.follow;
+  const paused = S.calm || overlay || document.hidden || !(dt > 0) || dt > .051;
+  if (paused ||
+      q.hero !== S.hero || q.hatId !== S.hat || q.neckId !== S.neck || q.room !== p.room) {
+    resetFollow(q);
+    q.hero = S.hero; q.hatId = S.hat; q.neckId = S.neck; q.room = p.room;
+    if (paused) return;
+  }
+  const m = p.move;
+  q.active = true;
+  q.remainder += dt;
+  while (q.remainder >= CAT_DT - 1e-10) {
+    q.remainder -= CAT_DT;
+    const now = time - q.remainder, tap = now - p.tapT;
+    const target = SPOT_AT[p.target];
+    const glance = target ? Math.sign(target.x - p.x) * petBeat(now - p.lookAt, 0, .35, 1.8, 2.5) : 0;
+    let turn = -glance, x = p.x, y = p.fy;
+    let nod = p.hop * (2.25 * (catPulse(tap, .13) + .6 * catPulse(tap - .45, .14)) - 6.9 * catArc(tap - .13, .32));
+    if (m) {
+      const age = m.t + dt - q.remainder;
+      const start = age + (m.paws ? PET_RISE : 0) + m.turn;
+      const aim = lerp(m.face * petEase((start - .08) / .16), m.to.face, petEase((age - m.end - .08) / .18));
+      turn = -aim * (1 - petEase((age - m.dur + .20) / .20));
+      if (m.jump) {
+        const u = clamp01((age - m.launch) / m.air), land = age - m.launch - m.air;
+        const apex = Math.min(m.feet, m.to.feet) - (m.pounce ? 23 : m.air > .7 ? 15 : 34);
+        y = apex + lerp(-Math.sqrt(m.feet - apex), Math.sqrt(m.to.feet - apex), u) ** 2;
+        x = lerp(m.x, m.to.x, catSine(u));
+        nod += 9 * (petBeat(age, 0, .16, m.launch - .06, m.launch + .1) +
+          petBeat(land, .018, .10, .115, m.pounce ? .30 : .22));
+      } else if (m.paws) {
+        const cycle = petCycles(m, age), f = petProgress(m, cycle);
+        x = lerp(m.x, m.to.x, f); y = lerp(m.feet, m.to.feet, f);
+        nod += .76 * petBeat(age, -.32, 0, m.travel + .10, m.end) *
+          Math.cos(4 * Math.PI * petCycles(m, age - .075) - .24 * Math.PI);
+      }
+    } else if (p.at?.pose === "scratch") {
+      const t = Math.min(now, p.stop) - p.since, b = t % PET_BOUT;
+      const release = t < 2 * PET_BOUT ? petEase(1 - (now - p.stop) / PET_BLEND) : 0;
+      turn = release * petBeat(b, .06, .18, 2.16, 2.56);
+      nod -= release * petStand(b) * (40 - 1.3 * Math.abs(petRake(b)));
+    }
+    if (p.feather) turn = -1.28 * Math.tanh((p.feather.x - p.x) / (.32 * p.k * PET_S)) * petEase(p.feather.weight);
+    const stretch = petBeat(now - p.stretch, .12, .6, .9, 1.35);
+    nod += 13.4 * stretch;
+    const unit = 100 / PET_S;
+    catMount(q, -x * unit + 2.7 * turn - 13 * p.face * stretch, y * unit + nod, turn);
+  }
+}
+
 // Freeze the room clock off screen. Re-enter on the very same stride,
 // even when a menu has been up for several minutes.
 let roomPaused = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && pet) resetFollow(pet.follow);
+});
 function roomUpdate(dt) {
   if (!pet) pet = newPet();
   const p = pet;
@@ -1445,6 +1509,7 @@ function roomUpdate(dt) {
   if (!p.paw && paw) p.pawSide = Math.sign(toy.x - p.x) || 1;
   p.paw = paw || (!S.calm && toy && toy.ty >= p.room.wallY - 26 ? Math.max(0, p.paw - dt * 5) : 0);
   petPlace(p);
+  petTurnFollow(p, dt);
   if (p.move) petStep(p, dt);
   else if (!S.calm && !p.aside && !p.feather && time >= p.perk && !overlay) {
     if (time >= p.homeAt) petGo(p, petHome());
@@ -1470,7 +1535,7 @@ function roomUpdate(dt) {
 }
 function roomLeave() {
   decorating = false; roomTry = null; roomFocus = null; strokeAt = null;
-  if (pet && roomPaused === null) { roomPaused = time; pet.rub = 0; pet.feather = null; }
+  if (pet && roomPaused === null) { roomPaused = time; resetFollow(pet.follow); pet.rub = 0; pet.feather = null; }
 }
 // A held gesture, with separate times to reach and relax.
 const petBeat = (t, start, peak, hold, end) => petEase((t - start) / (peak - start)) * petEase((end - t) / (end - hold));
@@ -1587,7 +1652,7 @@ function petMotion(p) {
   const m = p.move, turn = 1 - p.face * p.face;
   const gait = m ? m.gait : 0, phase = m ? m.phase : 0;
   const step = Math.sin(phase), side = m?.side || 0;
-  let tailSide = p.face;
+  let tailSide = p.face, pivot = null, pivotFrom = 0, twist = 0;
   const stride = gait * energy;
   // Keep the feet in floor space. The chest and hips roll above them.
   sy -= 0.063 * turn * energy; sx -= 0.065 * turn * energy;
@@ -1598,8 +1663,18 @@ function petMotion(p) {
   const delayed = m?.paws ? petCycles(m, m.t - 0.075) * Math.PI * 2 : 0;
   head += 0.76 * stride * weight(delayed);
   let travelLook = 0, travelHead = 0, transfer = 0;
+  const start = m ? m.t + (m.paws ? PET_RISE : 0) + m.turn : 0;
+  if (m) {
+    const entering = m.turn && start < PET_TURN;
+    if (entering || (m.t > m.end && m.face !== m.to.face)) {
+      pivotFrom = entering ? m.from : m.face;
+      pivot = (entering ? start : m.t - m.end) - .12;
+      const shoulders = petEase(pivot / .22), pelvis = petEase((pivot - .075) / .22);
+      twist = pivotFrom * (shoulders - pelvis);
+      tailSide = pivotFrom * (1 - 2 * pelvis);
+    }
+  }
   if (m && !m.pounce) {
-    const start = m.t + (m.paws ? PET_RISE : 0) + m.turn;
     const lead = delay => {
       const out = m.face * petEase((start - delay) / 0.16);
       const end = m.t - m.end;
@@ -1608,11 +1683,6 @@ function petMotion(p) {
     };
     transfer = m.face * (petBeat(start, 0.12, 0.28, 0.30, 0.50) -
       petBeat(m.t - m.travel, -0.11, 0.02, 0.05, 0.22)) * energy;
-    // The shoulders pivot at 120 ms. The pelvis and plume finish last.
-    if (m.turn && start < PET_TURN)
-      tailSide = lerp(m.from, m.face, petEase((start - 0.21) / (PET_TURN - 0.21)));
-    else if (m.t > m.end)
-      tailSide = lerp(m.face, m.to.face, petEase((m.t - m.end - 0.21) / (PET_TURN - 0.21)));
     travelLook = lead(0);
     travelHead = lead(0.08);
     look += travelLook * (0.42 + side * 0.5);
@@ -1780,7 +1850,7 @@ function petMotion(p) {
     if (focus) bend += (p.feather ? petEase(focus.weight) : visitor.alpha) * 0.078 * Math.sin(clock * 17) * catPulse(clock % 1.65, 0.8);
     return energy * bend;
   };
-  return { s, x, y, sx, sy, angle: angle * p.face, wake, tailWag, tailSide, head, headLook, tilt, look, flick, smile,
+  return { s, x, y, sx, sy, angle: angle * p.face, wake, tailWag, tailSide, pivot, pivotFrom, twist, head, headLook, tilt, look, flick, smile,
     gazeY: Math.abs(eyes) * 0.6 - 2.4 * high, knead, ears, shift, haunch, tuck, sway, tailCurl, wrap, pushOff, landing, rearLanding,
     swish: !energy ? -1 : m && m.pounce ? m.t : swish,
     gait, phase, stride, bob, side, travelHead, loaf, breath, purring, blink: Math.max(blink, smile, yawn, clamp01(1.65 * (stretch + dip))),
@@ -2049,23 +2119,26 @@ function drawPetBody(p, m) {
       const rear = i >= 2, d = i % 2 ? 1 : -1;
       const blend = foot.unfold;
       foot.x = lerp(rear ? 13 * trip.face : d * 11, local.x, blend);
-      foot.y = lerp(rear ? 26 : 35, local.y, blend) - 3 * Math.sin(Math.PI * blend);
+      foot.y = lerp(rear ? 26 : 35, local.y, blend) - 3 * Math.sin(Math.PI * blend) ** 2;
     });
   }
   drawCat(0, 0, s, S.hero, {
     still: true, detail: true, noShadow: true, mirrored: true, wake: m.wake, hat: S.hat, neck: S.neck,
-    clock: p.clock, neckJoint: p.neck, headLook: m.headLook == null ? null : -m.headLook, look: -m.look, tilt: -m.tilt, nod: m.head,
+    clock: p.clock, follow: p.follow, neckJoint: p.neck, headLook: m.headLook == null ? null : -m.headLook, look: -m.look, tilt: -m.tilt, nod: m.head,
     gazeY: m.gazeY, blink: m.blink, smile: m.smile, content: Math.max(m.watch, m.lick),
     muzzle: m.dip ? petMuzzle(p, m) : null, expression: petExpression, yawn: m.yawn, chatter: m.chatter, lick: m.lick,
     earL: m.ears + m.look * 0.26 + (p.ear < 0 ? m.flick : 0),
     earR: m.ears - m.look * 0.26 + (p.ear > 0 ? m.flick : 0),
     breathe: 1 + m.breath, shift: m.shift, haunch: m.haunch, stretch: m.stretch,
     tailWag: m.tailWag, sway: m.sway, tailCurl: m.tailCurl, swish: m.swish, wrap: m.wrap, tailSide: m.tailSide,
+    pivot: m.pivot, pivotFrom: m.pivotFrom, twist: m.twist,
     perch: m.perch, energy: p.energy, direction: -p.face, stride: m.gait, paws: trip && trip.paws,
-    phase: m.phase, side: m.side, bob: m.bob, yaw: -m.travelHead * m.side - m.scratch,
+    phase: m.phase, side: m.side, bob: m.bob, yaw: -m.travelHead * m.side - p.face * m.scratch,
     pitch: -angle * Math.max(m.stretch, m.reach, m.landing),
     pushOff: m.pushOff, landing: m.landing, rearLanding: m.rearLanding,
-    stand: m.scratch, groom: m.groom, trailHat: p.at?.sp === "post" && !S.calm,
+    stand: m.scratch, groom: m.groom,
+    trailHat: !S.calm && p.at?.pose === "scratch" ?
+      petBeat(m.t, 0, .34, 2 * PET_BOUT, 2 * PET_BOUT + PET_BLEND) * petEase(1 - (time - p.stop) / PET_BLEND) : 0,
     postEdge: m.scratch ? () => drawPostEdge(p.at.id, m) : null,
     tuck: m.tuck, reach: m.reach, kneadL: m.knead, kneadR: -m.knead, contact: petContact(p, m),
   });

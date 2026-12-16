@@ -1,6 +1,7 @@
 // node tools/check-catanim.js
 // node tools/check-catanim.js --review [baseline git ref]
 // node tools/check-catanim.js --review2 [baseline git ref]
+// node tools/check-catanim.js --rig [baseline git ref]
 // node tools/check-catanim.js --catwalk [baseline git ref]
 // Headless render test only. Supply @napi-rs/canvas on NODE_PATH for pixel
 // comparisons and the review sheet. The PWA has no dependency on it.
@@ -10,7 +11,8 @@ const fs = require("node:fs");
 const { execFileSync } = require("node:child_process");
 const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
-const review = catwalk || phaseTwo || process.argv[2] === "--review";
+const rig = process.argv[2] === "--rig";
+const review = rig || catwalk || phaseTwo || process.argv[2] === "--review";
 let createCanvas = poseCanvas;
 try { createCanvas = require("@napi-rs/canvas").createCanvas; }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -53,9 +55,12 @@ function game(ref, canvas = createCanvas(400, 400)) {
     getElementById: () => canvas, createElement: tag => tag === "canvas" ? createCanvas(1, 1) : { style: {} },
   };
   // main.js is omitted here. No menus pause the stage during pose checks.
-  const clock = "\nconst stageTime = () => time;\n";
-  return Function("document", "window", "localStorage", "assert", source + clock + "return (" + harness + ")()")(
-    document, {}, { getItem: () => null }, assert);
+  const clock = "\nconst stageTime = () => time, purchase = null;\n";
+  const math = Object.create(Math);
+  let seed = 12345;
+  math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  return Function("document", "window", "localStorage", "assert", "Math", source + clock + "return (" + harness + ")()")(
+    document, {}, { getItem: () => null }, assert, math);
 }
 
 function harness() {
@@ -98,6 +103,7 @@ function harness() {
     if (p.feather) drawFeather(p.feather);
   }
   function frame(draw, x, y, zoom) {
+    particlesDrawn = 0;
     ctx.clearRect(0, 0, 400, 400);
     ctx.save();
     ctx.translate(200, 200); ctx.scale(zoom, zoom); ctx.translate(-x, -y);
@@ -246,7 +252,7 @@ function harness() {
     function capture(id, draw) {
       ctx.clearRect(0, 0, cv.width, cv.height);
       ctx.save(); ctx.scale(2, 2); draw(); ctx.restore();
-      result[id] = hash(ctx.getImageData(0, 0, cv.width, cv.height).data);
+      result[id] = hash(ctx.getImageData(0, 0, cv.width, cv.height).data, id);
     }
     for (const key of HEROES) for (const [hat, neck] of [["", ""], ["party", "scarf"], ["santa", "sweater"]]) {
       reset(key, hat, neck);
@@ -793,7 +799,7 @@ function harness() {
     let m = route("right"), start = -m.t;
     const phases = Array.from({ length: 12 }, (_, i) => 1 + i / 12);
     const times = phases.map(cycle => {
-      if (!before) return start + cycle / m.rate + m.ramp / 2;
+      if (m.paws) return start + cycle / m.rate + m.ramp / 2;
       let lo = 0, hi = 1;
       for (let i = 0; i < 30; i++) {
         const mid = (lo + hi) / 2;
@@ -809,7 +815,8 @@ function harness() {
       const pose = petMotion(pet);
       return frame(() => drawPetBody(pet, pose), pet.x, pet.fy - pose.s * .41, zoom);
     }
-    row(before ? "Before    /    2 beats" : "After    /    4 beats", times, t => moving(t, 1), 174, before ? "old" : "new");
+    row((before ? "Before" : "After") + (m.paws ? "    /    4 beats" : "    /    2 beats"),
+      times, t => moving(t, 1), 174, m.paws ? "new" : "old");
     if (before) return;
     m = route("depth");
     row("Depth    /    toward the camera", Array.from({ length: 8 }, (_, i) => -m.t + m.travel * (i + .5) / 8),
@@ -835,7 +842,240 @@ function harness() {
         room(t);
       }, 211, 200, 1.08), 338);
   }
-  return { film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
+  // Always warm up on the real update path. Never advance the trip a second
+  // time for a review crop. Use the same size and seed on both sides.
+  function rigStart(kind, neck = "", hat = "", key = "k") {
+    S.calm = false;
+    if (kind === "turn" || kind === "jump" || kind === "walk") route(kind === "walk" ? "right" : kind);
+    else reset(key, hat, neck);
+    Object.assign(S, { hero: key, hat, neck });
+    if (kind === "post") visit("post", "o_rope");
+    if (kind === "approach") { route("post"); S.hat = hat; }
+    if (kind === "bat") visit("toy", "y_yarn");
+    if (kind === "meal") visit("bowl", "d_basic");
+    if (kind === "roll") visit("sun", "");
+    if (kind === "nap") visit("bed", "b_basket");
+    if (kind === "stretch") pet.stretch = 0;
+    if (kind === "knead") pet.happy = 2;
+    if (kind === "hop") Object.assign(pet, { tapT: 0, hop: 1 });
+    if (kind === "gaze") Object.assign(pet, { lookAt: 0, target: "view" });
+    pet.until = pet.lookAt = pet.loafAt = pet.yawnAt = Infinity;
+    if (kind === "home") Object.assign(homeCat, { neck: {}, squishT: -9, purr: 0, pawAt: 9, tiltAt: 9 });
+  }
+  function rigAdvance(t, hz = 120) {
+    while (time < t - 1e-9) {
+      const dt = Math.min(t - time, 1 / hz);
+      time += dt; roomUpdate(dt);
+    }
+    return petMotion(pet);
+  }
+  function rigFrame(kind, t, zoom = 2.6, dx = 0, dy = -5, prop = false) {
+    if (kind === "home") return frame(() => drawHomeCat(0, 0, 100, t), dx, dy, zoom);
+    const m = rigAdvance(t), u = m.s / 100;
+    return frame(() => {
+      if (prop) drawThing("post", "o_rope", m);
+      drawPetBody(pet, m);
+    }, m.x + dx * u, m.y + dy * u, zoom / u);
+  }
+  function rigRows(row) {
+    const seq = (n, t, dt) => Array.from({length:n}, (_, i) => t + i * dt);
+    function strip(label, kind, neck, hat, times, zoom, dx, dy) {
+      rigStart(kind, neck, hat);
+      row(label, times.map(t => t.toFixed(3)), i => rigFrame(kind, times[i], zoom, dx, dy, kind === "post"));
+    }
+    rigStart("approach", "", "santa");
+    const arrival = pet.move.dur - pet.move.t;
+    const entry = [-.008, .009, .065, .12, .175, .23, .285, .34];
+    row("Santa   /   approach", entry.map(t => t.toFixed(3)), i =>
+      rigFrame("approach", arrival + entry[i], 3.7, 0, -33, true));
+    strip("Santa   /   release", "post", "", "santa", [5.20,5.27,5.34,5.41,5.48,5.56,7.10,7.12], 3.7, 0, -33);
+    function poses(label, id, samples) {
+      row(label, samples.map(a => a[0]), i => {
+        const [,kind,t] = samples[i];
+        rigStart(kind, id);
+        return rigFrame(kind, t, kind === "post" ? 2.65 : 3.4, 0, kind === "post" ? -26 : 0, kind === "post");
+      });
+    }
+    poses("Collar", "collar", [["Home","home",.5],["stride","walk",1.4],["pass","walk",1.67],["stretch","stretch",.75],["launch","jump",.36],["air","jump",.69],["reach","jump",1],["land","jump",1.155]]);
+    poses("Bow tie", "bowtie", [["nap","nap",1.1],["lift","knead",.5],["press","knead",.68],["lift","knead",.9],["stretch","stretch",.75]]);
+    poses("Knit", "sweater", [["Home","home",.5],["press","knead",.68],["press","knead",1.12],["tuck","hop",.29],["air","jump",.69],["reach","jump",.9],["high","post",.69],["pull","post",.98]]);
+    strip("Tail   /   pivot", "turn", "", "", seq(10,.09,.042), 2.7,0,0);
+    strip("Puff + bell   /   hop", "hop", "collar", "santa", seq(12,.45,1/40), 3.35, -6,-12);
+    strip("Ears   /   head turn", "turn", "", "", seq(10,.18,1/30), 4.25,0,-16);
+  }
+
+  function followGuard() {
+    let peak = 0, settled = 0, spread = 0;
+    for (const kind of ["hop","turn","jump","post","gaze"]) {
+      let trace;
+      for (const hz of [30,60,120]) {
+        rigStart(kind,"collar","santa");
+        const samples = [];
+        for (let i=1; i<=hz*1.6; i++) {
+          time = i/hz; roomUpdate(1/hz);
+          const q = pet.follow;
+          assert(Math.abs(q.hat) <= .19 && Math.abs(q.neck) <= .18 && Math.abs(q.whisker) <= Math.PI/120);
+          if (kind === "hop") {
+            peak = Math.max(peak,Math.abs(q.hat),Math.abs(q.neck));
+            if (Math.max(Math.abs(q.hat)*15, Math.abs(q.neck)*5)*1.7 > .1) settled = Math.max(settled,time-.59);
+          }
+          if (!(i % (hz/30))) samples.push(q.hat,q.neck,q.left,q.right,q.whisker);
+        }
+        if (trace) samples.forEach((v,i) => {
+          spread = Math.max(spread,Math.abs(v-trace[i]));
+          assert.equal(v,trace[i],kind+" "+hz+"Hz rig sample "+i+" spread "+spread);
+        });
+        trace = samples;
+      }
+    }
+    assert(peak > .03 && settled > 0 && settled < .6);
+    const q = catFollow();
+    // Measure rebound against the first peak for each independent ear.
+    catMount(q,0,0,0); catMount(q,0,0,1);
+    let left = 0, right = 0, backL = 0, backR = 0;
+    for (let i = 0; i < 72; i++) {
+      left = Math.max(left,q.left); right = Math.max(right,-q.right);
+      backL = Math.max(backL,-q.left); backR = Math.max(backR,q.right);
+      catMount(q,0,0,1);
+    }
+    assert(left > 0 && right > 0 && left !== right && backL/left <= .15 && backR/right <= .15);
+    console.log("Ear rebound %", (100*backL/left).toFixed(2), (100*backR/right).toFixed(2));
+    resetFollow(q);
+    catMount(q,0,0,0); catMount(q,1,0,1);
+    assert(q.hat < 0 && q.neck < 0);
+    for (let i=2; i<=72; i++) catMount(q,i,0,1);
+    assert(Math.max(Math.abs(q.hat),Math.abs(q.neck),Math.abs(q.left),Math.abs(q.right)) < .001);
+    rigStart("hop","scarf","beanie"); rigAdvance(.18);
+    const state = JSON.stringify(pet.follow);
+    drawPetBody(pet,petMotion(pet)); drawPetBody(pet,petMotion(pet));
+    assert.equal(JSON.stringify(pet.follow),state);
+    S.calm = true; rigAdvance(.2);
+    assert(!pet.follow.ready && !pet.follow.hat && !pet.follow.neck && pet.follow.speed.every(v=>!v));
+    S.calm = false;
+    rigStart("turn","bowtie","bow"); rigAdvance(.20);
+    assert(pet.follow.hat && pet.follow.neck);
+    roomLeave();
+    assert(!pet.follow.ready && !pet.follow.hat && !pet.follow.neck);
+    time += 10; roomUpdate(CAT_DT);
+    assert(!pet.follow.hat && !pet.follow.neck);
+    S.hat = "party"; roomUpdate(CAT_DT);
+    assert(!pet.follow.hat && !pet.follow.neck);
+    console.log("Mount peak",peak.toFixed(4),"rad, last >0.1px at +"+settled.toFixed(3)+"s, rate spread",spread);
+  }
+
+  function rigInk(before) {
+    const paw = catPaw, knit = catSweater, trim = drawNeck, plume = catPlume, hat = drawHat;
+    const fill = ctx.fill, stroke = ctx.stroke, translate = ctx.translate;
+    function ink(fn, id, args) {
+      function mark(method, style) {
+        return function(...params) {
+          ctx.save(); ctx[style] = "rgb(1,"+id+",253)"; method.apply(ctx,params); ctx.restore();
+        };
+      }
+      ctx.fill = mark(fill,"fillStyle"); ctx.stroke = mark(stroke,"strokeStyle");
+      fn(...args);
+      ctx.fill = fill; ctx.stroke = stroke;
+    }
+    function counts() {
+      const sum = [0,0,0,0,0,0], data = ctx.getImageData(0,0,400,400).data;
+      for (let i=0; i<data.length; i+=4)
+        if (data[i]===1 && data[i+2]===253 && data[i+3]===255 && data[i+1]<6) sum[data[i+1]]++;
+      return sum;
+    }
+    let cover = 0, band = Infinity, panel = Infinity, tail = Infinity, step = 0, length = 0, puff;
+    catPaw = (...args) => ink(paw,1,args);
+    catSweater = (...args) => ink(knit,2,args);
+    catPlume = (...args) => ink(plume,3,args);
+    drawNeck = (...args) => {
+      const initial = counts()[1];
+      ink(trim,args[4]?5:4,args);
+      if (initial) cover = Math.max(cover,1-counts()[1]/initial);
+    };
+    for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
+      rigStart("home",id,"",key); rigFrame("home",.5);
+      const home = counts();
+      for (const [kind,times] of [["walk",[1.4,1.56,1.73,1.93,2.08]],["nap",[.5,1.1]],["stretch",[.48,.75,1.12]],
+        ["knead",[.5,.68,.9,1.12,1.24]],["hop",[.29]],["jump",[.18,13/60,.33,.49,.69,.73,.80,.82,.835,.95,1.06,1.155]],
+        ["post",[.69,.98]],["groom",[2.7,3.49]],["meal",[.8]],["roll",[.96]],["bat",[.67]],["turn",[.3]]]) {
+        rigStart(kind,id,"",key);
+        for (const t of times) {
+          rigFrame(kind,t);
+          const px = counts();
+          if (id==="collar" && ["walk","stretch","jump"].includes(kind)) {
+            const value = px[4]/home[4];
+            if (!before && value<band && value<.4) console.log("Low band",key,kind,t,px[4],home[4]);
+            band = Math.min(band,value);
+          }
+          if (id==="sweater" && ["knead","hop","jump"].includes(kind)) {
+            const value = px[2]/home[2];
+            if (!before && value<panel && value<.35) console.log("Low knit",key,kind,t,px[2],home[2]);
+            panel = Math.min(panel,value);
+          }
+        }
+      }
+    }
+    drawNeck = trim;
+    for (const direction of [1, -1]) {
+      rigStart("turn");
+      if (direction < 0) {
+        pet.move = null; pet.face = 1; pet.x = 290;
+        petGo(pet,{ x:70, feet:395, k:pet.k, face:-1 });
+      }
+      for (let i=0;i<=56;i++) {
+        rigFrame("turn",i/120,1.7);
+        // HEAD compressed the entire path in X after computing the guide.
+        const scale = before ? petMotion(pet).tailSide : 1;
+        tail = Math.min(tail,counts()[3]);
+        let lastAngle;
+        for (let j=1;j<=7;j++) {
+          const angle = Math.atan2(tailY[j]-tailY[j-1],tailX[j]-tailX[j-1]);
+          if (!before && j > 1) assert(Math.cos(angle-lastAngle) >= Math.cos(.861), "joint limit");
+          lastAngle = angle;
+          const l = Math.hypot(scale*(tailX[j]-tailX[j-1]),tailY[j]-tailY[j-1]);
+          const rest = Math.hypot(TAIL_UP[2*j]-TAIL_UP[2*j-2],TAIL_UP[2*j+1]-TAIL_UP[2*j-1]);
+          length = Math.max(length,Math.abs(l/rest-1));
+        }
+      }
+    }
+    drawHat = (...args) => {
+      ctx.translate = function(x,y) {
+        translate.call(ctx,x,y);
+        const m = ctx.getTransform();
+        puff = m.e;
+      };
+      hat(...args); ctx.translate = translate;
+    };
+    // Sample both real p.at handoffs plus an interrupted first reach.
+    for (const hz of [30,60,120]) for (const interrupted of [false,true]) {
+      rigStart("approach","","santa");
+      const arrival = pet.move.dur - pet.move.t;
+      let prev, exited = false, stopped = false;
+      for (let i = 1; i <= hz * (arrival + 7.3); i++) {
+        const t = i/hz, age = t - arrival;
+        time = t; roomUpdate(1/hz);
+        if (age < -.1) continue;
+        if (interrupted && !stopped && age > .25) { petGo(pet,petHome()); stopped = true; }
+        const m = petMotion(pet);
+        frame(() => drawPetBody(pet,m),m.x,m.y,170/m.s);
+        if (prev != null) {
+          const dx = Math.abs(puff-prev);
+          if (hz === 60) step = Math.max(step,dx);
+          if (!before) assert(dx <= 12*60/hz, "Santa jump "+dx+"px at "+hz+"Hz age "+age);
+        }
+        prev = puff;
+        if (age > .2 && !pet.at) { exited = true; break; }
+      }
+      assert(exited,"missed post exit");
+    }
+    catPaw = paw; catSweater = knit; catPlume = plume; drawHat = hat;
+    console.log(before ? "HEAD" : "Rig", {step,band,cover,tail,length,panel});
+    if (!before) {
+      assert(step < 12,"Santa horizontal step at 170px / 60Hz");
+      assert(band>=.4 && cover<=.03 && panel>=.35,"neck or sweater fit");
+      assert(tail>0 && length<=.02,"turn silhouette or length");
+    }
+  }
+  return { rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
 }
 
 // Assemble strips at native pixel size, with one clock per row.
@@ -882,24 +1122,74 @@ function walkSheet() {
   fs.writeFileSync("review-catwalk.png", sheet.toBuffer("image/png"));
 }
 
+function rigSheet(ref) {
+  const sheet = createCanvas(2280, 8 * 468 + 78), c = sheet.getContext("2d");
+  c.fillStyle = "#24213c"; c.fillRect(0,0,sheet.width,sheet.height);
+  c.fillStyle = "#fff7ee"; c.font = "bold 32px Helvetica";
+  c.fillText("DROP THE BEAN     /     Rig study", 24,49);
+  c.font = "20px Helvetica"; c.fillStyle = "#ded9f6";
+  c.fillText("Upper strip   "+ref+"       •       Lower strip   working tree       /       time in seconds", 1450,46);
+  for (const before of [true,false]) {
+    let index = 0;
+    game(before ? ref : null).rigRows((label, frames, render) => {
+      const top = 78 + index++ * 468;
+      const y = top + (before ? 48 : 254), width = Math.floor(2160/frames.length);
+      if (before) {
+        c.fillStyle = "#383353"; c.fillRect(0,top,2280,48);
+        c.fillStyle = "#fffaf4"; c.font = "bold 24px Helvetica"; c.fillText(label,22,top+32);
+      }
+      c.fillStyle = before ? "#f7c59e" : "#9fdfcc"; c.font = "bold 16px Helvetica";
+      c.fillText(before ? "BEFORE" : "AFTER",20,y+105);
+      frames.forEach((name, i) => {
+        const x = 112 + i * width, size = Math.min(184,width);
+        c.fillStyle = i%2 ? "#f9f0e8" : "#fffaf4"; c.fillRect(x,y,width,204);
+        c.drawImage(render(i),x+(width-size)/2,y,size,size);
+        c.fillStyle = "#5a5061"; c.font = "16px Helvetica"; c.textAlign = "center"; c.fillText(name,x+width/2,y+198); c.textAlign = "left";
+      });
+    });
+  }
+  fs.writeFileSync("review-rig.png",sheet.toBuffer("image/png"));
+}
+
 const checks = game(null, poseCanvas());
+if (rig) {
+  const ref = process.argv[3] || "HEAD";
+  rigSheet(ref);
+  game(ref).rigInk(true);
+}
+checks.followGuard();
 checks.timing();
 checks.walkGuard();
 checks.cadence(false);
 checks.guard();
-if (createCanvas !== poseCanvas) game().visibility(false);
+if (createCanvas !== poseCanvas) { game().rigInk(false); game().visibility(false); }
 else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility gates");
-if (!review) process.exit(0);
+if (!review || rig) process.exit(0);
 if (catwalk) { walkSheet(); process.exit(0); }
 const rows = [];
 let baseline;
 for (const before of [true, false]) {
   const g = game(before ? process.argv[3] || "HEAD" : null);
-  const pixels = g.pixels(data => require("node:crypto").createHash("sha256").update(data).digest("hex"));
+  const digest = data => require("node:crypto").createHash("sha256").update(data).digest("hex");
+  const pixels = g.pixels((data,id) => {
+    const full = digest(data);
+    // Only the lower fit area of these specific dressed poses can change.
+    // Keep exact whole-frame hashes for every sleeper and bare sample.
+    if (/^.[/]party[/]scarf[/](portrait[/][01]|home|room)$|^.[/]santa[/]sweater[/](home|room)$/.test(id))
+      for (let y=215; y<330; y++) data.fill(0,(400*y+95)*4,(400*y+305)*4);
+    return { full, protected: digest(data) };
+  });
   if (before) baseline = pixels;
   else {
-    assert.deepEqual(pixels, baseline);
-    console.log(Object.keys(pixels.result).length + " identical renders, " + pixels.hits + " cached head draws");
+    assert.equal(pixels.hits,baseline.hits);
+    assert.deepEqual(Object.keys(pixels.result),Object.keys(baseline.result));
+    let identical = 0;
+    for (const [id,sample] of Object.entries(pixels.result)) {
+      assert.equal(sample.protected,baseline.result[id].protected,id);
+      if (sample.full === baseline.result[id].full) identical++;
+    }
+    console.log(identical+" identical renders, "+(Object.keys(pixels.result).length-identical)+
+      " dressed fit changes, "+pixels.hits+" cached head draws");
   }
   if (phaseTwo && before) continue;
   (phaseTwo ? g.phaseTwo : g.poses)((label, times, render) => {

@@ -27,7 +27,7 @@ description: "Use for hat or sweater fit, scarf and collar placement, sleeves, c
 | Fitted root | `s/100` then `catFit` around y=37 | Shared basis before body and head split |
 | Torso | `catSpine` then `catTorso` stand shear and walk roll | Knit, seams and chest decoration in cat units |
 | Head | Look, shift, nod, muzzle, then `catHeadPose` and standing width | Hat with radius 27 |
-| Neck | Same head frame, scaled by `27-3.5*stride` | Rear band before face, front knot after face |
+| Neck | Jaw frame, radius 27 for collar and `27-3.5*stride` for other trim | Rear band before face, front knot after face |
 | Arm | Resolved shoulder, `atan2(dy,dx)` and `unfold` in `catForeleg` | Sleeve following actual curved limb |
 | Paw | Final wrist, curl and mitten scale in `catLeg` | Cuff only if clear of contact and toes |
 
@@ -47,35 +47,28 @@ For shear, reflection or unequal scales read `ctx.getTransform()` in a review ha
 Project with `X=a*u+c*v+e` and `Y=b*u+d*v+f` using the matrix entries after parent scaling.
 `drawPetBody` already applies `ctx.scale(-sx,sy)`. Keep the asymmetric hat stable on pivots.
 
-### Reuse an attachment table for future outfits
+### Reuse the garment attachment table
 
-This is a proposed pattern for new art. Keep the original path and call order for unchanged IDs.
-Declare rows once outside render. Dispatch at existing parent passes, even when two rows use the same slot.
+`CAT_ATTACH` in `js/art.js` defines the mounts. Each row maps an outfit ID to a bone, a neutral offset, a rotation follow fraction, a paint layer and an occlusion mask. All mounts inherit the fitted root. Positive Y points down.
 
-```js
-const attachments = [
-  {slot:"neck", id:"sweater", pass:"torso", units:"cat", x:0, y:0},
-  {slot:"neck", id:"collar", pass:"neckBack", units:"radius", x:0, y:0},
-  {slot:"neck", id:"collar", pass:"neckFront", units:"radius", x:0, y:1.13},
-  {slot:"hat", id:"bow", pass:"head", units:"radius", x:-.69, y:-.87},
-  {slot:"neck", id:"sweater", pass:"arm", units:"cat", x:0, y:0}
-];
-function attach(pass, pose, radius, paintPart) {
-  for (const row of attachments) {
-    if (row.pass !== pass || pose[row.slot] !== row.id) continue;
-    ctx.save();
-    if (row.units === "radius") ctx.scale(radius, radius);
-    ctx.translate(row.x, row.y);
-    paintPart(row, pose);
-    ctx.restore();
-  }
-}
-```
+| ID | Anchor bone | Neutral offset | Rotation follow | Layer | Occlusion |
+|---|---|---|---|---|---|
+| All hats, including the bow | skull | 0, 0 head radii | 1 | hat | Keep loose ends outside the eyes and working paws |
+| collar | jaw and sternum | 0, 1.13 neck radii | 0.42 jaw | band+trim | Band behind jaw, bell in front, exclude mittens on both passes |
+| bowtie | jaw | 0, 1.045 neck radii | 1 | trim | Exclude mittens and slide toward the exposed shoulder in a nap |
+| scarf | jaw | 0.35, 0.91 neck radii | 1 | band+trim | Exclude mittens and trail the free end in stride |
+| sweater | spine | 0, 23 cat units | 1 | torso | Under near arms and chin, over far legs |
+| cuff | shoulder | 0, 0 limb units | 1 | sleeve | Clip to the arm before painting the mitten |
 
-The arm row illustrates an optional future sleeve. The current sweater has no independent sleeve pass.
-`paintPart` receives a local origin. Do not call the original offset painter again at an already offset origin.
-Pass live arm geometry to the arm painter at the joint. Draw each sleeve in its own far or near layer.
-Keep static row data immutable. Store any moving attachment state on the live wearer.
+Reuse a row for a shared mount or add an ID and a local painter. Keep the shared table read-only.
+The hat offset locates the whole drawing. Jaw offsets locate the free trim, with the band drawn in the same frame.
+Use `catPawMask` with the final fitted wrist transform, then `excludePaws` in fitted space before applying a neck mount.
+Exclude overlapping paws one at a time. The head and the final groom pass remain independent.
+Keep the shoulder seam on the resolved arm. Preserve stitch proportions under the standing shear.
+
+Room updates `p.follow` with `petTurnFollow` and elapsed seconds. Reuse the bounded `hat` or `neck` angle for a free end.
+Home samples the same solver's precomputed hop and glance tracks. Portraits and sleepers have no spring history.
+Keep the neutral pose in Calm and after a reset. Use `node tools/check-catanim.js --rig HEAD` with raster support to compare the old and new fits.
 
 ## 3. Animation principles applied to Bean
 
@@ -84,7 +77,7 @@ Keep static row data immutable. Store any moving attachment state on the live we
 - Let the sweater rotate around the exposed shoulder asleep. Its current angle is `-1.32*(1-w)`.
 - Scale knit width toward `shape.hip/25` as Bean wakes. Preserve the chest shear when standing to scratch.
 - Keep scarf ends behind the leading toe. The front scarf pivots from x=0.35 toward `-dir*0.35` at y=0.91.
-- Keep `postEdge` between wrists. `trailHat` reflects only Santa at the post. Check the puff at full reach.
+- Keep `postEdge` between wrists. `trailHat` eases Santa’s fold over the ears while the brim stays fixed. Check the puff at full reach.
 - Preserve `groom`'s final paw pass after the head and hat. A cheek wipe must remain visible.
 - For a cached nap, keep the rear band behind `drawNapHead` and front parts outside the cached head.
 
