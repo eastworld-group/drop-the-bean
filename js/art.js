@@ -876,6 +876,20 @@ function clearTailFloor(floorY, lw) {
   const excess = bottom + .5 * lw * Math.hypot(b, d) - floorY;
   if (excess > 0 && d > 0) for (let i = 0; i < 8; i++) tailY[i] -= excess / d;
 }
+// Slide the hidden root behind the hip when the room wall is closer
+// than a full plume. Keep link lengths and the touch map together.
+function clearTailWall(wall, side, lw) {
+  const { a, c, e } = ctx.getTransform();
+  const dir = Math.sign(wall - e);
+  if (!a || !side || Math.abs(a) < Math.abs(c) || !dir) return;
+  let excess = 0;
+  const margin = (10 + lw * .5) * Math.hypot(a, c);
+  for (let i = 0; i < 8; i++) {
+    const x = e + a * side * tailX[i] + c * tailY[i];
+    excess = Math.max(excess, dir * (x - wall) + margin);
+  }
+  if (excess) for (let i = 0; i < 8; i++) tailX[i] -= dir * excess / (a * side);
+}
 function catPlume(C, paint, lw, o, w, detail, front) {
   // First draw the sock out from under the chin. From the paws the
   // existing wrap guides run in reverse, carrying it around the flank.
@@ -918,6 +932,7 @@ function catPlume(C, paint, lw, o, w, detail, front) {
       }
     }
     if (chain) catChain(o, Math.max(wrap, shelf));
+    if (o.wallX != null) clearTailWall(o.wallX, side, lw);
     for (let i = 0; i <= 7; i++) {
       const prev = Math.max(0, i - 1), next = Math.min(7, i + 1);
       const dx = tailX[next] - tailX[prev], dy = tailY[next] - tailY[prev];
@@ -1742,14 +1757,26 @@ function drawCat(cx, cy, s, key, o) {
   const neck = joint || o, walk = o.stride || 0, stretch = o.stretch || 0;
   const dir = o.direction || 1, stand = o.stand || 0;
   const posed = !cached && (joint || o.nod || stretch || o.shift || walk || stand);
-  const hx = posed ? 2.7 * (neck.look || 0) + .5 * (o.shift || 0) +
+  let hx = posed ? 2.7 * (neck.look || 0) + .5 * (o.shift || 0) +
     (13 * stretch + 13 * walk * (o.side || 0) + stand) * dir : 0;
   // The upper spine catches up a little after the ribs expand.
   const nodLag = o.follow?.ready && !o.muzzle && !S.calm ? .31 * Math.sin(o.clock * 1.65 - .31) * (1 - walk) * (1 - stand) * w : 0;
   const hy = posed ? (neck.nod || 0) + 16 * stretch + 3 * walk - 35 * stand + nodLag : 0;
+  // Ease the head back over the bib on the last steps into a corner.
+  // The fitted paws and a meal's authored lip position stay put.
+  if (o.wallX != null && !o.muzzle) {
+    const { a, c, e } = ctx.getTransform();
+    const sign = Math.sign(o.wallX - e);
+    const gap = sign * (o.wallX - e - a * hx - c * (hy - shape.lift));
+    const radius = (o.hat === "santa" ? 43 : 39) * Math.hypot(a, c);
+    if (Math.abs(a) > Math.abs(c)) hx -= sign * Math.max(0, radius - gap) / a;
+  }
   const tilt = cached ? 0 : neck.tilt || 0;
   const jaw = trim?.bone === "jaw";
   if (jaw && trim.layer === "band+trim") catTrim(trim, o, shape, w, lw, hx, hy, tilt, false);
+  // When the chin drops over the bowl, the loose trim stays on the
+  // chest behind the cheek, clear of the food and the floor.
+  if (jaw && o.dip) catTrim(trim, o, shape, w, lw, hx, hy, tilt, true);
   if (jaw || o.groom) ctx.save();
   if (cached) {
     drawNapHead(C, shape, paint, s, lw, cx, cy);
@@ -1770,7 +1797,7 @@ function drawCat(cx, cy, s, key, o) {
     ctx.globalAlpha = alpha;
   }
   if (jaw || o.groom) ctx.restore();
-  if (jaw) catTrim(trim, o, shape, w, lw, hx, hy, tilt, true);
+  if (jaw && !o.dip) catTrim(trim, o, shape, w, lw, hx, hy, tilt, true);
   pawCount = -1;
   if (o.groom) catLeg(C, paint, o, -1, lw, detail, w);
   ctx.restore();
@@ -1791,7 +1818,7 @@ function catTrim(trim, o, shape, w, lw, hx, hy, tilt, front) {
     ctx.translate(lerp(hx, chestX, share), hy + .55 + 1.4 * walk + 1.1 * stretch +
       Math.max(-1.5, Math.min(2, (chestY - jawY) * share * .22)));
   } else ctx.translate(hx, hy);
-  if (o.muzzle) ctx.translate(o.muzzle.x, o.muzzle.y);
+  if (o.muzzle) ctx.translate(o.muzzle.x, o.dip ? -9 * o.dip : o.muzzle.y);
   catHeadPose(ctx, shape, w, tilt * trim.follow);
   if (stand) ctx.scale(1 - .09 * stand, 1);
   drawNeck(o.neck, 0, 0, 27 - (trim.follow === 1 ? 3.5 * walk : 0), front,
