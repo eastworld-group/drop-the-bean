@@ -2344,7 +2344,8 @@ function drawChapters() {
     chapterSwatch(n, rx + 8, y + 7 + down, h - 14);
     const [got, max] = chapterStars(n), tx = rx + h + 6, starsW = 84;
     const room = rw - h - starsW - 14;
-    leftLabel(mine ? t("chapter_n", n + 1) + ".  " + t("you_here") : t("chapter_n", n + 1), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
+    const season = n >= 60 && n < 72 ? " · " + (n < 66 ? "Bunk Beds" : "Sweet Dreams") : "";
+    leftLabel(t("chapter_n", n + 1) + (mine ? ".  " + t("you_here") : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterName(n), tx, y + 38 + down, 16, room, INK);
     const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);
     if (bottom - top >= 44) buttons.push({ x: rx, y: top, w: rw, h: bottom - top, onTap: () => { page = n; go("levels"); } });
@@ -2816,7 +2817,7 @@ function drawGame() {
     if (introT < end) animateUntil(time + end - introT);
   }
   for (const b of leaving) bedShine(b);
-  for (const b of leaving) drawBed(b, false);                          // under the others, so nothing hides a live bed
+  for (const b of leaving) if (!b.under) drawBed(b, false);                          // under the others, so nothing hides a live bed
   const keyBed = !aim && !drag && !overlay && beds.find(b => time < b.keyUntil);
   for (const b of beds) if (b !== keyBed && b !== drag?.bed) {
     // Build each bitmap at its entrance cue, instead of all at once for
@@ -2828,6 +2829,8 @@ function drawGame() {
     dimBoard();
     drawBed(keyBed, false, bedIn(keyBed.id));
   }
+  // Let the filled top lift off briefly. Input already belongs to the lower bed.
+  if (!aim && !keyBed) for (const b of leaving) if (b.under && b.leaveT < .5) drawBed(b, false);
   if (drag) drawBed(drag.bed, true);
   for (const fl of flying) drawTuck(fl);
 
@@ -2923,6 +2926,7 @@ function drawTwistPic(kind, cx, cy, s) {
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   if (kind === "creaky") drawPlank(x, y, s);
   else if (kind === "oneway") drawArrowTile(x, y, s, 3, TH, 0, 0, 0);
+  else if (kind === "bunk") bunkIcon(x, y, s);
   else if (kind === "rug") drawRug(cx, cy, s, skin("p"));
   else if (kind === "yarn") drawYarn(cx, cy - s * 0.04, s, 0.5);
   else if (kind === "jar") drawJar(cx, cy, s * .84, .62);
@@ -3144,7 +3148,7 @@ function drawCardContents(o) {
   const x = (W - cw) / 2, y = Math.max(topY + 50, (H - ch) / 2 + 20);
 
   // Save the middle seat for her own cat on every win, even with an odd number of friends.
-  const cats = [...new Set(L.beds.map(b => skin(b.color)))];
+  const cats = [...new Set(layers.map(b => skin(b.color)))];
   const kinds = win ? cats.filter(k => k !== S.hero).slice(0, 4) : cats.slice(0, 5);
   const middle = win ? Math.ceil(kinds.length / 2) : (kinds.length - 1) / 2;
   if (win) kinds.splice(middle, 0, S.hero);

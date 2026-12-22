@@ -1080,7 +1080,7 @@
     // each powerup being aimed, a hint thinking, stuck, paused, time's up, and the win card.
     gameStates(i, steps) {
       this.step("start", () => { startLevel(i); this.frames(2); this.frames(1, 2); this.closeStartCard(); this.frames(1); });
-      if (rugs.some(Boolean)) this.step("matching rugs with color shapes", () => {
+      if (rugs.some(Boolean) || beds.some(b => b.under)) this.step("rugs or bunks with color shapes", () => {
         const before = S.shapes;
         S.shapes = true; this.frames(2); S.shapes = before;
       });
@@ -1749,9 +1749,59 @@
         if (got("ch1") !== !!count || got("ch10") !== (count === 10)) return "repeated migration";
       }
     },
+    bunkReplay(solutions) {
+      const old = freshSave();
+      for (let i = 0; i < 1500; i++) old.stars[i] = 3;
+      this.reset(JSON.stringify(old));
+      if (nextUnsolved() !== 1500 || chapterAnchor() !== 60 || totalStars() !== 4500) return "old ending";
+      startLevel(nextUnsolved());
+      if (TWISTS[overlay?.tw]?.[1] !== "bunk") return "missing bunk card";
+      closeTwist();
+      const top = beds[0], start = boardStamp();
+      if (canStep(top, 1, 0)) return "top crossed lower cat";
+      const path = makeSearch(boardForSearch(top.id, true, STUCK_CAP)).run(Infinity).path;
+      if (!path?.some(m => m[0] === top.lower)) return "search stopped at reveal";
+      undoStack.push(snapshot());
+      doStep(top, ...solutions[levelIndex][0].slice(1));
+      const lower = beds[0], shown = boardStamp();
+      if (lower.id !== top.lower || lower.r !== top.r || lower.c !== top.c || lower.need !== top.total ||
+          lower.under || lower.fills.length || guideRuns[guideIdx]?.bed !== lower.id) return "wrong reveal";
+      saveProgress();
+      this.reset(localStorage.getItem(SAVE_KEY));
+      resumeSpot();
+      if (boardStamp() !== shown || beds[0].color !== top.under.color) return "lost lower bed";
+      undo();
+      if (boardStamp() !== start || !beds[0].under) return "lost top on undo";
+      for (const [id, dr, dc] of path) if (!doStep(beds.find(b => b.id === id), dr, dc)) return "bad bunk route";
+      if (!finished || S.stats.cats !== 2 * top.total) return "wrong bunk reward";
+    },
+    bunkKeys(solutions) {
+      for (const gate of [false, true]) {
+        const i = LEVELS.findIndex(l => gate
+          ? l.gates?.some(([, , key]) => l.beds.some(b => b.under?.color === key))
+          : l.beds.some(b => b.lock >= l.beds.length));
+        if (i < 0) return "missing lower key";
+        startLevel(i, false, false, true);
+        const child = beds.find(b => b.lock >= L.beds.length);
+        const tile = L.gates?.find(([, , key]) => beds.some(b => b.under?.color === key));
+        const cat = gate && floorCats[tile[0]][tile[1]];
+        const lower = gate ? beds.find(b => b.under?.color === cat.gate).lower : child.lock;
+        const shut = () => gate ? gateShut(cat) : isLocked(child);
+        let revealed = false;
+        for (const [id, dr, dc] of solutions[i]) {
+          if (!shut()) return "lower key opened early";
+          const bed = beds.find(b => b.id === id);
+          if (!doStep(bed, dr, dc)) return "blocked lower key route";
+          if (!bed.need && bed.lower === lower) revealed = true;
+          if (!bed.need && id === lower) break;
+        }
+        if (!revealed || shut()) return "lower key never opened";
+      }
+    },
     completedReplay(solutions) {
-      this.reset(this.fullSave()); startLevel(1499);
-      for (const [id, dr, dc] of solutions[1499].slice(0, 2)) doStep(beds.find(b => b.id === id), dr, dc);
+      const last = LEVELS.length - 1;
+      this.reset(this.fullSave()); startLevel(last);
+      for (const [id, dr, dc] of solutions[last].slice(0, 2)) doStep(beds.find(b => b.id === id), dr, dc);
       goHome(); this.reset(localStorage.getItem(SAVE_KEY));
       const original = pillButton, actions = new Map();
       try {
@@ -1759,11 +1809,11 @@
         render();
         if (homeUI.play.box.onTap !== resumeSpot || !actions.has("Choose a level")) return "lost replay choices";
         actions.get("Choose a level")();
-        if (page !== 59) return "lost chapter after reload";
+        if (page !== pageOf(last)) return "lost chapter after reload";
         page = 2; openChapters(); render(); actions.get(t("where"))();
-        if (page !== 59) return "Where I am ignored spot";
+        if (page !== pageOf(last)) return "Where I am ignored spot";
         homeUI.play.box.onTap();
-        if (slides !== 2 || levelIndex !== 1499) return "did not continue the replay";
+        if (slides !== 2 || levelIndex !== last) return "did not continue the replay";
         delete S.spot; go("levels"); page = 46; openChapters(); render(); actions.get(t("where"))();
         if (page !== 46) return "lost last chapter";
       } finally { pillButton = original; }
@@ -2100,8 +2150,8 @@
     catalogIdentity() {
       const changed = LEVELS.slice();
       changed[0] = { ...changed[0], time: changed[0].time + 1 };
-      if (usableLevels(LEVELS.slice(0, 1475)) || usableLevels(changed)) return "accepted a different catalog";
-      const spot = { level: 1501, version: 8, board: { future: true } };
+      if (usableLevels(LEVELS.slice(0, -CHAPTER_SIZE)) || usableLevels(changed)) return "accepted a different catalog";
+      const spot = { level: LEVELS.length + 1, version: 8, board: { future: true } };
       this.reset(JSON.stringify({ ...S, spot }));
       S.track = 13; save(); S.track = 14; save();
       if (S.spot || !sameValue(JSON.parse(localStorage.getItem(SAVE_KEY)).spot, spot)) return "lost unknown spot";
@@ -2583,6 +2633,8 @@
     for (const ch of tiles) if (ch !== "." && ch !== "#" && !CAST.includes(ch)) add(firstWhere(l => l.map.join("").includes(ch)), `tile "${ch}"`);
     const axes = new Set(LEVELS.flatMap(l => l.beds.map(b => b.axis).filter(Boolean)));
     for (const ax of axes) add(firstWhere(l => l.beds.some(b => b.axis === ax)), `rails "${ax}"`);
+    add(firstWhere(l => l.beds.some(b => b.under?.axis)), "lower rail");
+    add(firstWhere(l => l.beds.some(b => b.lock >= l.beds.length)), "lower key");
     add(firstWhere(l => l.beds.some(b => b.lock !== undefined)), "lock and key");
     add(firstWhere(l => l.blankets && l.blankets.length), "blanket");
     add(firstWhere(l => l.gates && l.gates.length), "gate");
@@ -2659,9 +2711,16 @@
       const cats = {}, wants = {};
       for (const ch of cells) if (CAST.includes(ch)) cats[ch] = (cats[ch] || 0) + 1;
       const taken = new Set();
-      l.beds.forEach((b, bi) => {
+      const layers = l.beds.concat(l.beds.filter(b => b.under).map(b => ({ ...b.under, need: b.cells.length, cells: b.cells, top: b })));
+      if (layers.length > 7 || layers.length !== new Set(layers.map(b => b.color)).size ||
+          (layers.length > l.beds.length && /[c^v<>A-Z]/.test(cells))) links.push(`level ${n} invalid bunk or colors`);
+      layers.forEach((b, bi) => {
         if (!Array.isArray(b.cells) || b.need !== b.cells.length) need.push(`level ${n} bed ${bi} needs ${b.need} with ${b.cells ? b.cells.length : 0} cells`);
         wants[b.color] = (wants[b.color] || 0) + b.need;
+        if (b.under !== undefined && (!b.under || Object.keys(b.under).some(k => !["color", "axis"].includes(k))))
+          links.push(`level ${n} invalid lower bed`);
+        if (b.axis !== undefined && !["h", "v"].includes(b.axis)) links.push(`level ${n} invalid rail`);
+        if (b.top) return;
         for (const [dr, dc] of b.cells || []) {
           const r = b.r + dr, c = b.c + dc, ch = l.map[r] && l.map[r][c];
           if (ch === undefined) starts.push(`level ${n} bed ${bi} starts off the board`);
@@ -2669,10 +2728,14 @@
           else if (taken.has(r * 99 + c)) starts.push(`level ${n} bed ${bi} starts on top of another bed`);
           taken.add(r * 99 + c);
         }
-        if (b.lock !== undefined && (!l.beds[b.lock] || b.lock === bi)) links.push(`level ${n} bed ${bi} is locked by a bed that is not there`);
+        if (b.lock !== undefined && (!Number.isInteger(b.lock) || !layers[b.lock] || b.lock === bi || layers[b.lock].top === b)) links.push(`level ${n} bed ${bi} has an invalid key`);
       });
       for (const k of new Set(Object.keys(cats).concat(Object.keys(wants)))) if ((cats[k] || 0) !== (wants[k] || 0)) counts.push(`level ${n}: ${cats[k] || 0} "${k}" cats, beds for ${wants[k] || 0}`);
-      for (const [r, c, color] of l.gates || []) if (!CAST.includes((l.map[r] || "")[c]) || !l.beds.some(b => b.color === color)) links.push(`level ${n} gate at ${r},${c}`);
+      for (const [r, c, color] of l.gates || []) {
+        const owner = layers.find(b => b.color === l.map[r]?.[c]);
+        if (!owner || owner.color === color || owner.under?.color === color || !layers.some(b => b.color === color))
+          links.push(`level ${n} gate at ${r},${c}`);
+      }
       for (const [r, c] of l.blankets || []) if (!CAST.includes((l.map[r] || "")[c])) links.push(`level ${n} blanket at ${r},${c} has no cat under it`);
       if (!(l.time > 0) || !(l.best > 0)) timing.push(`level ${n}`);
       if (Array.isArray(solutions[i]) && l.best > 0 && solutions[i].length < l.best) best.push(`level ${n}: solved in ${solutions[i].length}, best says ${l.best}`);
@@ -2690,7 +2753,7 @@
     const twists = [];
     const tileSet = new Set(LEVELS.flatMap(l => l.map.join("").split("")));
     for (const ch of tileSet) if (ch !== "." && ch !== "#" && !CAST.includes(ch)) twists.push([`tile "${ch}"`, l => l.map.join("").includes(ch)]);
-    twists.push(["rails", l => l.beds.some(b => b.axis)], ["lock and key", l => l.beds.some(b => b.lock !== undefined)],
+    twists.push(["bunk beds", l => l.beds.some(b => b.under)], ["rails", l => l.beds.some(b => b.axis || b.under?.axis)], ["lock and key", l => l.beds.some(b => b.lock !== undefined)],
       ["blankets", l => !!(l.blankets && l.blankets.length)], ["gates", l => !!(l.gates && l.gates.length)]);
     const untaught = [], where = [];
     for (const [name, test] of twists) {

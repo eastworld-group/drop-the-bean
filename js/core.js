@@ -199,7 +199,7 @@ function cleanRoom(r) {
 /* ---------- seasons ----------
    The last level of each season (see PROGRESSION.md) is a golden finale: a golden bed on the
    level page, and double coins the first time. Counted from 1. */
-const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1700, 1900, 2000];
+const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1650, 1800];
 const isGolden = i => SEASON_ENDS.includes(i + 1);
 const MAX_CHAPTERS = 80;
 const PAIR =[["#FFC93C", "#8A5A00"],["#FF7EB6", "#A02567"], ["#5FE0C0", "#1E7A62"]];     // lock-and-key pair colors
@@ -259,6 +259,9 @@ const PUZZLE_THEMES = [
   ["Looking Glass", "diamond"], ["A Heart of Cats", "heart"], ["Family Rescue", "key"], ["Patchwork", "patch"],
   ["Teacup Cafe", "bubble"], ["Window Seat", "cloud"], ["Long Loungers", "zzz"], ["Little Houses", "heart"],
   ["Twin Beds", "bean"], ["Moon and Stars", "moon"], ["Winding Paths", "leaf"], ["Cozy Reunion", "star"],
+  ["Top Bunk", "bunk"], ["Spare Keys", "key"], ["Pillow Island", "cloud"], ["Little Sleepers", "paw"],
+  ["Stairway to Bed", "leaf"], ["Double Decker", "bunk"], ["Dream Hourglass", "diamond"], ["Stretch and Yawn", "zzz"],
+  ["Bedtime Books", "patch"], ["Shooting Stars", "star"], ["Family Cuddle", "heart"], ["Goodnight, Bean", "moon"],
 ];
 function chapterName(n) {                       // n counts from 0
   if (PUZZLE_THEMES[n - 40]) return PUZZLE_THEMES[n - 40][0];
@@ -332,16 +335,27 @@ let xmasYear = christmasYear();
 
 /* ---------- saved on this device ---------- */
 const SAVE_KEY = "dropthebean.save.v2";
+// As in tools/levels.js, lower ids follow all starting ids in top-bed order.
+// A hidden layer already counts as a key, but occupies no extra squares.
+function bedLayers(level) {
+  const layers = level.beds.slice();
+  level.beds.forEach((b, top) => {
+    if (!b.under) return;
+    layers[top] = { ...b, lower: layers.length };
+    layers.push({ ...b.under, cells: b.cells, need: b.cells.length, top, r: b.r, c: b.c });
+  });
+  return layers;
+}
 // Validate once, before even trying to recover a save. A partial release can't
 // tell a damaged Continue board from a board whose level hasn't loaded.
 function usableLevels(levels) {
   // Synchronous identity guard before any storage access. make-manifest.js
   // checks these constants when preparing a release.
-  if (levels.length !== 1500) return false;
+  if (levels.length !== 1800) return false;
   const json = JSON.stringify(levels);
   let hash = 2166136261;
   for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  if ((hash >>> 0) !== 1718867804) return false;
+  if ((hash >>> 0) !== 3126333219) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -357,11 +371,15 @@ function usableLevels(levels) {
       }
     }
     const inside = (r, c) => r >= 0 && r < l.rows && c >= 0 && c < l.cols;
-    for (const b of l.beds) {
+    if (l.beds.some(b => !b || (b.under !== undefined && (!b.under ||
+        Object.keys(b.under).some(k => k !== "color" && k !== "axis"))))) return false;
+    const layers = bedLayers(l);
+    if (layers.length > 7 || (layers.length > l.beds.length && /[c^v<>A-Z]/.test(l.map.join("")))) return false;
+    for (const b of layers) {
       if (!b || !CAST.includes(b.color) || !Number.isInteger(b.r) || !Number.isInteger(b.c) ||
           !Array.isArray(b.cells) || !pos(b.need) || b.cells.length !== b.need ||
-          (b.lock !== undefined && (!Number.isInteger(b.lock) || !l.beds[b.lock] || l.beds[b.lock] === b)) ||
-          cats[b.color] !== b.need) return false;
+          (b.lock !== undefined && (!Number.isInteger(b.lock) || !layers[b.lock] || layers[b.lock] === b || b.lock === b.lower)) ||
+          (b.axis !== undefined && !["h", "v"].includes(b.axis)) || cats[b.color] !== b.need) return false;
       delete cats[b.color];
       for (const a of b.cells) if (!pair(a) || !inside(b.r + a[0], b.c + a[1])) return false;
     }
@@ -371,8 +389,12 @@ function usableLevels(levels) {
       if (!Array.isArray(list)) return false;
       for (const a of list) if (!pair(a) || !inside(a[0], a[1])) return false;
     }
+    for (const [r, c, key] of l.gates || []) {
+      const owner = layers.find(b => b.color === l.map[r][c]);
+      if (!owner || key === owner.color || key === owner.under?.color || !layers.some(b => b.color === key)) return false;
+    }
     if (l.guide !== undefined && (!Array.isArray(l.guide) || !l.guide.every(g =>
-      g && l.beds[g.bed] && Array.isArray(g.path) && g.path.every(pair)))) return false;
+      g && layers[g.bed] && Array.isArray(g.path) && g.path.every(pair)))) return false;
   }
   return true;
 }
@@ -477,7 +499,7 @@ function cleanSpot(p) {
       (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
-  const l = LEVELS[p.level], yarn = l.map.join("").split("y").length - 1;
+  const l = LEVELS[p.level], layers = bedLayers(l), yarn = l.map.join("").split("y").length - 1;
   const grid = a => Array.isArray(a) && a.length === l.rows && a.every(row => Array.isArray(row) && row.length === l.cols);
   const inside = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < l.rows && c >= 0 && c < l.cols;
   // Blocks she knocked away with Paw Swipe are floor for the rest of the attempt.
@@ -513,8 +535,12 @@ function cleanSpot(p) {
       return true;
     }
     for (const b of s.beds) {
-      if (!b || !Number.isInteger(b.id) || !l.beds[b.id] || !inside(b.r, b.c)) return false;
-      const src = l.beds[b.id];
+      if (!b || !Number.isInteger(b.id) || !layers[b.id] || !inside(b.r, b.c)) return false;
+      const src = layers[b.id];
+      if (src.under) {
+        if (left[src.under.color] !== src.need) return false;
+        delete left[src.under.color];
+      }
       if (!left[src.color] || b.need !== left[src.color] || b.need > src.need) return false;
       delete left[src.color];
       for (const [dr, dc] of src.cells) if (!occupy(b.r + dr, b.c + dc, src.color)) return false;
@@ -531,7 +557,7 @@ function cleanSpot(p) {
   // A paid finger demo can still be showing when she puts the phone down.
   const point = a => Array.isArray(a) && a.length === 2 && inside(a[0], a[1]);
   if (!Array.isArray(p.hint) || !p.hint.length || p.hint.length > 256 || !p.hint.every(g =>
-    g && Number.isInteger(g.bed) && l.beds[g.bed] && point(g.start) && point(g.end) &&
+    g && Number.isInteger(g.bed) && layers[g.bed] && point(g.start) && point(g.end) &&
     Array.isArray(g.path) && g.path.length && g.path.length <= 256 && g.path.every(d =>
       Array.isArray(d) && d.length === 2 && d.every(Number.isInteger) && Math.abs(d[0]) + Math.abs(d[1]) === 1))) p.hint = null;
   if (!Number.isSafeInteger(p.guideIdx) || p.guideIdx < 0) p.guideIdx = 0;
@@ -1246,6 +1272,7 @@ const WORDS = {
     h_all: ["Everything at once.", "Take your time. You know all the tricks."],
     h_creaky: ["New: creaky boards break after a bed crosses them.", "Plan your path. A broken board is a hole."],
     h_oneway: ["New: arrow tiles go one way.", "A bed on an arrow can only move the way it points."],
+    h_bunk: ["Two beds in one!", "Fill the top bed first. Then it’s the bottom bed’s turn."],
     h_rug: ["Matching rugs", "Only a bed of the same color can cross. Yarn stays off rugs."],
     h_jar: ["The purr jar", "Every cat you tuck in adds a purr. Combos add more. A full jar gives you a free helper."],
     h_swipe: ["Paw Swipe", "Tap the paw, then tap a block. Bonk! It is gone."],

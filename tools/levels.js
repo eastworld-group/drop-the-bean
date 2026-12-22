@@ -7,7 +7,11 @@
 //    or move onto a cat of a different color.
 //  - Moving onto cats of its own color tucks them in. When it needs
 //    no more cats, the bed leaves the board.
-//  - Each color has exactly one bed per level.
+//  - Each color has exactly one bed per level. A bunk's under: {color, axis?}
+//    travels with the top until it fills. Then the lower bed starts there,
+//    empty. Lower ids follow all starting ids, in top-bed order, including
+//    for locks and solution moves. Hidden beds still hold gates and locks.
+//    Bunk boards never use rugs, arrows or creaky boards.
 //  - Rail beds ("axis") only slide side to side ("h") or up and down ("v").
 //  - A locked bed ("lock": id of its key bed) can't move until the key bed is full.
 //  - A gate ([r, c, color]) fences in one cat. No bed may enter that cell
@@ -27,7 +31,7 @@
 //    board or one-way tile, and not off the board. If a ball can't roll, the
 //    bed can't slide. Balls never go away, and a ball in a corner stays stuck.
 //  - Uppercase cat letters are permanent matching rugs. Only that bed may cross.
-//  - Creaky boards, one-way tiles and yarn balls are the things that can ruin a level.
+//  - Creaky boards, arrows, yarn pushes and bunk reveals can strand beds.
 //
 // Levels are not just "solvable". Each candidate is played by a pretend player
 // who never plans (always walks a bed to the nearest cat). Every time that
@@ -85,13 +89,24 @@ const RUGS = COLOR_ORDER.join("").toUpperCase();
 const rugAt = ch => RUGS.includes(ch) ? ch.toLowerCase() : null;
 
 /* ---------- shared rule engine ---------- */
+function bedLayers(level) {
+  const layers = level.beds.slice();
+  level.beds.forEach((b, top) => {
+    if (!b.under) return;
+    layers[top] = { ...b, lower: layers.length };
+    layers.push({ ...b.under, cells: b.cells, need: b.cells.length, top, r: b.r, c: b.c });
+  });
+  return layers;
+}
 function prepare(level) {
+  level = { ...level, beds: bedLayers(level) };
+  const lower = level.beds.map(b => b.lower);
   const { rows, cols } = level;
   const colors = level.beds.map(b => b.color);
   const gate = new Int8Array(rows * cols).fill(-1);
   for (const [r, c, color] of level.gates || []) gate[r * cols + c] = colors.indexOf(color);
   return {
-    rows, cols, N: rows * cols, colors, gate, rugs: Array.from(level.map.join(""), rugAt),
+    rows, cols, N: rows * cols, colors, gate, lower, rugs: Array.from(level.map.join(""), rugAt),
     creaky: level.map.join("").includes("c"),
     yarn: level.map.join("").includes("y"),
     arrows: /[\^v<>]/.test(level.map.join("")),
@@ -100,11 +115,14 @@ function prepare(level) {
     lock: level.beds.map(b => b.lock === undefined ? -1 : b.lock),
   };
 }
-const startState = level => ({
-  pos: level.beds.map(b => b.r * level.cols + b.c),
-  need: level.beds.map(b => b.need),
-  cats: level.map.join(""),
-});
+function startState(level) {
+  const layers = bedLayers(level);
+  return {
+    pos: layers.map(b => b.top === undefined ? b.r * level.cols + b.c : -1),
+    need: layers.map(b => b.need),
+    cats: level.map.join(""),
+  };
+}
 const keyOf = s => s.pos.join(",") + "/" + s.need.join("") + "/" + s.cats;
 
 function occupancy(P, s, occ) {
@@ -117,8 +135,8 @@ function occupancy(P, s, occ) {
 
 // One slide of bed i. Returns the new state, or null if the slide is not allowed.
 function slide(P, s, occ, i, dr, dc) {
-  if (s.pos[i] < 0) return null;
-  if (P.lock[i] >= 0 && s.pos[P.lock[i]] >= 0) return null;
+  if (s.pos[i] < 0 || s.pos[i] === undefined) return null;
+  if (P.lock[i] >= 0 && s.need[P.lock[i]] > 0) return null;
   if (P.axis[i] === "h" && dr !== 0) return null;
   if (P.axis[i] === "v" && dc !== 0) return null;
   const br = ((s.pos[i] / P.cols) | 0) + dr, bc = (s.pos[i] % P.cols) + dc;
@@ -135,7 +153,7 @@ function slide(P, s, occ, i, dr, dc) {
       if (ARROWS.includes(after) && after !== way) return null;
     }
     if (occ[idx] !== -1 && occ[idx] !== i) return null;
-    if (P.gate[idx] >= 0 && s.pos[P.gate[idx]] >= 0) return null;       // gate still closed
+    if (P.gate[idx] >= 0 && s.need[P.gate[idx]] > 0) return null;       // gate still closed
     const ch = s.cats[idx];
     if (ch === "#") return null;
     if (P.rugs[idx]) {
@@ -173,7 +191,10 @@ function slide(P, s, occ, i, dr, dc) {
     need = need.slice();
     need[i] -= eat.length;
     gone = need[i] === 0;
-    if (gone) pos[i] = -1;
+    if (gone) {
+      if (P.lower[i] !== undefined) pos[P.lower[i]] = pos[i];
+      pos[i] = -1;
+    }
   }
   if (P.creaky) {
     // creaky boards the bed was on and is not on any more break. If the bed is
@@ -189,8 +210,8 @@ function slide(P, s, occ, i, dr, dc) {
 }
 
 /* ---------- solver: fewest single-cell slides ---------- */
-function solve(level, cap = 150000) {
-  const P = prepare(level), start = startState(level);
+function solve(level, cap = 150000, start = startState(level)) {
+  const P = prepare(level);
   const states = [start], parent = [-1], mv = [null];
   const seen = new Set([keyOf(start)]);
   const occ = new Int8Array(P.N);
@@ -233,7 +254,7 @@ function soloFinish(P, s, i, cap = 4000) {
     for (const [dr, dc] of DIRS) {
       const ns = slide(P, cur, occ, i, dr, dc);
       if (!ns) continue;
-      if (ns.pos[i] < 0) return true;
+      if (ns.pos[i] < 0) return ns;
       const k = ns.pos[i] + "/" + ns.cats;
       if (seen.has(k)) continue;
       seen.add(k); queue.push(ns);
@@ -246,11 +267,17 @@ function thinking(level) {
   let s = startState(level), rounds = 0, tricky = false;
   while (s.pos.some(p => p >= 0)) {
     const done = [];
-    for (let i = 0; i < s.pos.length; i++) if (s.pos[i] >= 0 && soloFinish(P, s, i)) done.push(i);
+    for (let i = 0; i < s.pos.length; i++) if (s.pos[i] >= 0) {
+      const end = soloFinish(P, s, i);
+      if (end) done.push([i, end]);
+    }
     if (!done.length) { tricky = true; break; }
     const pos = s.pos.slice(), need = s.need.slice();
     let cats = s.cats;
-    for (const i of done) { pos[i] = -1; need[i] = 0; cats = cats.split(P.colors[i]).join("."); }
+    for (const [i, end] of done) {
+      if (P.lower[i] !== undefined) pos[P.lower[i]] = end.pos[P.lower[i]];
+      pos[i] = -1; need[i] = 0; cats = cats.split(P.colors[i]).join(".");
+    }
     s = { pos, need, cats };
     rounds++;
   }
@@ -271,6 +298,11 @@ function thinking(level) {
    packBalls). Every search keeps it next to the mask for each position. */
 const STEPS = 4, NEVER = 9999;
 function compile(level) {
+  const layers = bedLayers(level);
+  const bunk = layers.length > level.beds.length;
+  if (bunk && (layers.length > 7 || /[c^v<>A-Z]/.test(level.map.join("")) ||
+      layers.some(b => b.under && (b.lock === b.lower || Object.keys(b.under).some(k => k !== "axis" && k !== "color"))))) return null;
+  level = { ...level, beds: layers };
   const { rows, cols } = level, N = rows * cols, nb = level.beds.length;
   const flat = level.map.join(""), rugs = Array.from(flat, rugAt);
   const colors = level.beds.map(b => b.color);
@@ -342,9 +374,10 @@ function compile(level) {
     rows, cols, N, nb, catAt, catBed, own, shift, count, gate, cover, under, next, crk, creakAt, nCreak, arw,
     arrows: nArrows,
     nBalls: ballCells.length, ball0: packBalls(ballCells), rollable, step, wall,
-    risky: nCreak > 0 || nArrows > 0 || ballCells.length > 0,        // a slide can ruin this level
-    lock: level.beds.map(b => b.lock === undefined ? -1 : b.lock),
-    start: level.beds.map(b => b.r * cols + b.c),
+    bunk, lower: layers.map(b => b.lower),
+    risky: bunk || nCreak > 0 || nArrows > 0 || ballCells.length > 0,        // a slide can ruin this level
+    lock: layers.map(b => b.top ?? b.lock ?? -1),
+    start: layers.map(b => b.top === undefined ? b.r * cols + b.c : -1),
     nCats, cats: (1 << nCats) - 1,                                   // the cat bits
     creak: ((1 << nCreak) - 1) << nCats,                             // the creaky board bits
     full: (1 << (nCats + nCreak)) - 1,
@@ -352,7 +385,7 @@ function compile(level) {
   };
   C.far = level.beds.map((_, b) => farTable(C, b));
   // a bed that could not reach all its cats even on an empty board: no need to search
-  for (let b = 0; b < nb; b++) if (C.far[b][C.start[b] << count[b] | ((1 << count[b]) - 1)] >= NEVER) return null;
+  for (let b = 0; b < nb; b++) if (C.start[b] >= 0 && C.far[b][C.start[b] << count[b] | ((1 << count[b]) - 1)] >= NEVER) return null;
   return C;
 }
 
@@ -395,6 +428,7 @@ function setBalls(C, balls) {
 function fillOcc(C, occ, pos, at, mask, balls = 0) {
   occ.fill(-1);
   for (let i = 0; i < C.nb; i++) if (C.own[i] & mask) {
+    if (pos[at + i] < 0) continue; // still beneath its top
     const cells = C.cover[i][pos[at + i]];
     for (let k = 0; k < cells.length; k++) occ[cells[k]] = i;
   }
@@ -467,16 +501,24 @@ const B_BALL = new Int32Array(MAXN);
    several beds. That is exactly what the Hint button in the game works out, so
    "cap" also makes sure the hint search stays small enough for a phone.
 
-   Without creaky boards no slide can ever ruin a level, so going for "the next
-   cat" always works if the level can be finished at all. That makes this the
-   solvable-or-not test too: it returns null if the level can't be finished (or
-   the search got too big), else { slides, asides, dead: false }.
+   On ordinary floor this is also a solvability test. For bunks, keep
+   candidates only if even this player can finish before adding yarn.
 
    With creaky boards or one-way tiles this player can walk into a dead end.
    Then the answer is { slides, asides, dead: true }: the slides and
    step-asides up to that point. */
+// Hidden and finished layers have no position. Their cat bits distinguish them.
+function place(C, pos, at, i, np, mask) {
+  const gone = !(mask & C.own[i]);
+  pos[at + i] = gone ? -1 : np;
+  if (gone && C.lower[i] !== undefined) pos[at + C.lower[i]] = np;
+}
+function moveKey(C, i, p, np, gone) {
+  const to = gone ? C.lower[i] : i;
+  return (to === undefined ? 0 : (np + 1) * POW[to]) - (p + 1) * POW[i];
+}
 function plainPlayer(C, cap = 25000) {
-  if (C.risky) return plainCreaky(C, cap);
+  if (C.creak || C.arrows || C.nBalls) return plainCreaky(C, cap);
   const occ = new Int8Array(C.N), nb = C.nb, pos = C.start.slice();
   const seenAt = new Int32Array(C.N), queue = new Int8Array(C.N), depth = new Int16Array(C.N);
   let mask = C.full, slides = 0, asides = 0, stamp = 0;
@@ -502,7 +544,7 @@ function plainPlayer(C, cap = 25000) {
         }
       }
     }
-    if (bestBed >= 0) { slides += best; pos[bestBed] = bestPos; mask = bestMask; continue; }
+    if (bestBed >= 0) { slides += best; place(C, pos, 0, bestBed, bestPos, bestMask); mask = bestMask; continue; }
     // 2. nobody can: some bed must step aside. Shortest way to a cat with all beds together.
     const seen = new Set();
     let key = 0, n = 1, hit = false;
@@ -520,7 +562,7 @@ function plainPlayer(C, cap = 25000) {
           if (nm < 0) continue;
           if (nm !== mask) {                                       // a cat! carry on from here
             for (let j = 0; j < nb; j++) pos[j] = B_POS[head * W + j];
-            pos[i] = np; mask = nm; slides += B_G[head] + 1; asides++; hit = true; break;
+            place(C, pos, 0, i, np, nm); mask = nm; slides += B_G[head] + 1; asides++; hit = true; break;
           }
           const k = B_KEY[head] + (np - p) * POW[i];
           if (seen.has(k)) continue;
@@ -566,7 +608,7 @@ function plainCreaky(C, cap) {
         }
       }
     }
-    if (bestBed >= 0) { slides += best; pos[bestBed] = bestPos; mask = bestMask; balls = bestBalls; continue; }
+    if (bestBed >= 0) { slides += best; place(C, pos, 0, bestBed, bestPos, bestMask); mask = bestMask; balls = bestBalls; continue; }
     // 2. nobody can: shortest way to a cat with all beds together
     const seen = new Map();
     let key = 0, n = 1, hit = false;
@@ -586,7 +628,7 @@ function plainCreaky(C, cap) {
           const nbl = C.nBalls ? BALLS_AFTER : 0;
           if ((nm & C.cats) !== (hm & C.cats)) {                   // a cat! carry on from here
             for (let j = 0; j < nb; j++) pos[j] = B_POS[head * W + j];
-            pos[i] = np; mask = nm; balls = nbl; slides += B_G[head] + 1; asides++; hit = true; break;
+            place(C, pos, 0, i, np, nm); mask = nm; balls = nbl; slides += B_G[head] + 1; asides++; hit = true; break;
           }
           const k = B_KEY[head] + (np - p) * POW[i];
           let m = seen.get(withBalls(nm, nbl));
@@ -688,7 +730,7 @@ function soloCanYarn(C, b, pos, mask, balls) {
 }
 // Lost for sure? "pos" holds the bed positions from index "at" on.
 function lostForSure(C, pos, at, mask, balls = 0) {
-  for (let i = 0; i < C.nb; i++) if ((C.own[i] & mask) && !soloCan(C, i, pos[at + i], mask, balls)) return true;
+  for (let i = 0; i < C.nb; i++) if (pos[at + i] >= 0 && (C.own[i] & mask) && !soloCan(C, i, pos[at + i], mask, balls)) return true;
   return false;
 }
 
@@ -703,7 +745,7 @@ function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1) {
   let h0 = 0, key0 = 0;
   for (let i = 0; i < nb; i++) {
     B_POS[i] = start[i];
-    if (C.own[i] & mask0) { h0 += farOf(i, start[i], mask0); key0 += (start[i] + 1) * POW[i]; }
+    if (start[i] >= 0 && (C.own[i] & mask0)) { h0 += farOf(i, start[i], mask0); key0 += (start[i] + 1) * POW[i]; }
   }
   if (h0 >= NEVER) return { d: -1 };
   if (C.risky && lostForSure(C, start, 0, mask0, balls0)) return { d: -1 };
@@ -738,9 +780,10 @@ function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1) {
           const nm = moveMask(C, occ, mask, i, p, np);
           if (nm < 0) continue;
           const gone = !(nm & C.own[i]);
-          const h = gone ? hRest : hRest + farOf(i, np, nm);
+          const active = gone ? C.lower[i] : i;
+          const h = active === undefined ? hRest : hRest + farOf(active, np, nm);
           if (h >= NEVER || g + 1 + h > dMax) continue;
-          const key = B_KEY[at] + ((gone ? 0 : np + 1) - (p + 1)) * POW[i];
+          const key = B_KEY[at] + moveKey(C, i, p, np, gone);
           const nbl = C.nBalls ? BALLS_AFTER : 0, sk = withBalls(nm, nbl);
           let m = seen.get(sk);
           if (!m) seen.set(sk, m = new Map());
@@ -752,7 +795,7 @@ function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1) {
             to = n++;
             m.set(key, to);
             for (let j = 0; j < nb; j++) B_POS[to * W + j] = B_POS[at * W + j];
-            B_POS[to * W + i] = gone ? -1 : np;
+            place(C, B_POS, to * W, i, np, nm);
             B_MASK[to] = nm; B_H[to] = h; B_KEY[to] = key; B_BALL[to] = nbl;
             // a board just broke, a bed went down a one-way lane, or a ball rolled: if that
             // cut a bed off from its cats, never go on from here
@@ -823,9 +866,9 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
         let pos;
         if (!head || savePush || broke) {
           pos = Array.from(B_POS.subarray(head * W, head * W + nb));
-          pos[i] = gone ? -1 : np;
+          place(C, pos, 0, i, np, nm);
         }
-        if (head === 0) firstMoves.push({ pos, mask: nm, balls: nbl, risky: C.crk[i][np] !== 0 || tile >= 0 || pushed });
+        if (head === 0) firstMoves.push({ pos, mask: nm, balls: nbl, risky: C.crk[i][np] !== 0 || tile >= 0 || pushed || (nm !== hm && C.lower[i] !== undefined) });
         if (savePush) pushes.set(nbl, { pos, mask: nm, balls: nbl, depth: B_G[head] + 1 });
         for (let bit = broke; bit; bit &= bit - 1) {
           const one = bit & -bit;
@@ -835,7 +878,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
           if (!lane.has(tile)) lane.set(tile, B_G[head] + 1);
           if (!exhaustive) continue;
         }
-        const k = B_KEY[head] + ((gone ? 0 : np + 1) - (p + 1)) * POW[i];
+        const k = B_KEY[head] + moveKey(C, i, p, np, gone);
         let m = seen.get(withBalls(nm, nbl));
         if (!m) seen.set(withBalls(nm, nbl), m = new Set());
         if (m.has(k)) continue;
@@ -845,7 +888,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
         }
         m.add(k);
         for (let j = 0; j < nb; j++) B_POS[n * W + j] = B_POS[head * W + j];
-        B_POS[n * W + i] = gone ? -1 : np;
+        place(C, B_POS, n * W, i, np, nm);
         B_KEY[n] = k; B_G[n] = B_G[head] + 1; B_MASK[n] = nm; B_BALL[n] = nbl; n++;
       }
     }
@@ -862,7 +905,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
     lostBalls.add(w.balls); depth = Math.min(depth, w.depth);
   }
   traps += lostBalls.size;
-  // a first slide can only ruin the level if it puts a bed on a creaky board or a one-way tile, or pushes a ball
+  // A first slide can also reveal a lower rail in the wrong lane.
   for (const m of firstMoves) if (m.risky) {
     const lost = isLost(C, m.pos, m.mask, m.balls);
     if (lost || (exhaustive && lost === null)) ruined++;
@@ -881,8 +924,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
    Sneaky case 2: a ball rolls somewhere that loses the level, but working that
    out takes a long search, so the game's check gives up and says nothing.
    Here a dead end after a push only counts as fair if isLost can prove it.
-   (Other slides can never lose a level: a slide on plain floor can be slid
-   back, and tucking in a cat only frees room.)
+   Plain slides can be reversed. A bunk reveal is checked separately.
    This looks at every position near the start ("near" slides of play, up to
    "cap" positions) and at every position on the stored solution, and counts
    those sneaky slides. A level with any of them is thrown away. */
@@ -907,7 +949,7 @@ function silentDeadEnds(C, path, near = 4, cap = 1500) {
       const d = DIRS.findIndex(x => x[0] === dr && x[1] === dc), np = C.next[i][pos[i] * STEPS + d];
       mask = moveMask(C, occ, mask, i, pos[i], np);
       if (C.nBalls) balls = BALLS_AFTER;
-      pos[i] = mask & C.own[i] ? np : -1;
+      place(C, pos, 0, i, np, mask);
       add(pos.slice(), mask, balls, near);                          // "near": do not walk on from here
     }
   }
@@ -926,7 +968,7 @@ function silentDeadEnds(C, path, near = 4, cap = 1500) {
         if (nm < 0) continue;
         const nbl = C.nBalls ? BALLS_AFTER : 0;
         const npos = pos.slice();
-        npos[i] = nm & C.own[i] ? np : -1;
+        place(C, npos, 0, i, np, nm);
         // 1. quiet, and onto a board it was not on before?
         const onto = C.crk[i][np] & ~C.crk[i][p];
         if (onto && (nm & C.creak) === (mask & C.creak) && npos[i] >= 0 && lost(npos, nm, nbl) === true && lost(pos, mask, balls) === false) found++;
@@ -978,7 +1020,7 @@ function extraTurns(C, cap = 300000, stopAt = 99) {
           const gone = !(nm & C.own[i]);
           // every bed still on the board needs at least one more turn, except the one in hand
           const f2 = g2 + alive(nm) - (gone ? 0 : 1);
-          const key = B_KEY[at] - (last + 1) + (gone ? 0 : i + 1) + ((gone ? 0 : np + 1) - (p + 1)) * POW[i] * 8;
+          const key = B_KEY[at] - (last + 1) + (gone ? 0 : i + 1) + moveKey(C, i, p, np, gone) * 8;
           let m = seen.get(nm);
           if (!m) seen.set(nm, m = new Map());
           let to = m.get(key);
@@ -989,7 +1031,7 @@ function extraTurns(C, cap = 300000, stopAt = 99) {
             to = n++;
             m.set(key, to);
             for (let j = 0; j < nb; j++) B_POS[to * W + j] = B_POS[at * W + j];
-            B_POS[to * W + i] = gone ? -1 : np;
+            place(C, B_POS, to * W, i, np, nm);
             B_MASK[to] = nm; B_DONE[to] = 0; B_KEY[to] = key; B_MV[to] = gone ? -1 : i;
           }
           B_G[to] = g2;
@@ -1016,7 +1058,10 @@ function thinkingFast(C) {
       if (np < 0) continue;
       const nm = moveMask(C, occ, qm[head], i, qp[head], np);
       if (nm < 0) continue;
-      if (!(nm & C.own[i])) return true;
+      if (!(nm & C.own[i])) {
+        if (C.lower[i] !== undefined) pos[C.lower[i]] = np;
+        return true;
+      }
       const k = np + nm * 64;
       if (seen.has(k)) continue;
       seen.add(k); qp.push(np); qm.push(nm);
@@ -1160,9 +1205,28 @@ function randomLevel(t) {
     if (big.lock === undefined) return null;
   }
   if (picture) picture.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "*") taken[r][c] = false; }));
+  if (t.bunks) {
+    if (beds.length + t.bunks > COLOR_ORDER.length || t.rugs || t.arrows || t.creaky) return null;
+    const choices = shuffle(beds.filter(b => b.need <= 3 && (!t.lowerRail || b.need === 1)));
+    if (choices.length < t.bunks) return null;
+    const spare = shuffle(COLOR_ORDER.filter(c => !bedColors.includes(c)));
+    for (const b of choices.slice(0, t.bunks)) {
+      b.under = { color: spare.pop() };
+      if (t.lowerRail) b.under.axis = pick(["v", "h"]);
+      bedColors.push(b.under.color);
+    }
+    // A key tucked downstairs. Keep the other lock pairs distinct.
+    if (t.lowerKey) {
+      const key = beds.findIndex(b => b.under);
+      const child = beds.find(b => b.lock === key);
+      if (!child) return null;
+      child.lock = beds.length;
+    }
+  }
+  const layers = bedLayers({ beds });
   // cats: the rail beds choose first, because they have the fewest places to choose from
   const catCells = [];
-  for (const b of beds.filter(b => b.axis).concat(beds.filter(b => !b.axis))) {
+  for (const b of layers.filter(b => b.axis).concat(layers.filter(b => !b.axis))) {
     for (let n = 0; n < b.need; n++) {
       let free = sweep(b, b.axis);
       if (picture) free = free.filter(([r, c]) => picture[r][c] === "*");
@@ -1178,7 +1242,7 @@ function randomLevel(t) {
     // fence in a cat; the fence opens when another color's bed is full
     const gates = [];
     for (const [r, c, color] of shuffle(catCells.slice()).slice(0, between(t.gates))) {
-      const others = bedColors.filter(x => x !== color);
+      const others = bedColors.filter(x => x !== color && !beds.some(b => b.color === color && b.under?.color === x));
       if (others.length) gates.push([r, c, pick(others)]);
     }
     if (!gates.length) return null;
@@ -1243,21 +1307,19 @@ const BOARDS = {
                        (6 cells, 6 cats) on a 7x6 or 8x6 board.
        6     45 to 52  matching rugs, paired beds and pictures
        7     53 to 60  shaped boards, long beds and the reunion
-       8     61 to 68  cat flaps          (not yet)
-       9     69 to 76  turntables         (not yet)
-      10     77 to 80  nothing new: everything at once, the hardest levels
+       8     61 to 66  Bunk Beds
+       9     67 to 72  Sweet Dreams
+      10     73 to 80  open
 
    Chapters 1 to 8 are the teaching chapters with a fixed plan (tiersFor, TWISTS).
-   Chapters 41 to 60 have individual patterns and pacing (signatureChapter).
+   Chapters 41 to 72 have individual patterns and pacing.
    Other chapters from 9 on use "climb" (see climbOf):
    it goes up inside a season, steps back a little when a new season starts, and
    grows slowly over all 80 chapters (fast at first, then ever slower), so there
-   is still room to get harder at chapter 80. Until the new twists of seasons
-   8 and 9 exist, those chapters are made with the twists we have: the formula
-   works for any chapter number today. No creaky boards before chapter 21, no
+   is still room to get harder at chapter 80. No creaky boards before chapter 21, no
    one-way tiles before chapter 29, no yarn before chapter 37, and creaky boards
    and one-way tiles are never in every level of a chapter. */
-const SEASONS = [[1, 10], [11, 20], [21, 28], [29, 36], [37, 44], [45, 52], [53, 60], [61, 68], [69, 76], [77, 80]];
+const SEASONS = [[1, 10], [11, 20], [21, 28], [29, 36], [37, 44], [45, 52], [53, 60], [61, 66], [67, 72], [73, 80]];
 function seasonOf(num) {
   let i = SEASONS.findIndex(([from, to]) => num >= from && num <= to);
   if (i < 0) i = SEASONS.length - 1;                               // past chapter 80: the last season goes on
@@ -1489,7 +1551,61 @@ function signatureChapter(num) {
    "nasty" is the share of them where that player must fall in (none at first,
    a quarter in chapter 28, all by chapter 80). "nastiest": one of the very first
    slides can already ruin the level, or there are two traps (from about chapter 50). */
+// Keep the first five boards free of other rules. Then give each chapter a
+// silhouette or a family of pieces, and mix in old favourites between bunks.
+function bunkChapter(num) {
+  const themes = {
+    61: { layouts: patterns("#....#/....../....../#....#/#....#/....../....../#....#") },
+    62: { lowerKey: true },
+    63: { layouts: patterns("##..##/....../....../..##../....../....../....../##..##") },
+    64: { guest: true },
+    65: { layouts: patterns("...###/....##/.....#/....../....../#...../##..../###...") },
+    66: { bunks: 2, beds: 5, cells: [10, 12] },
+    67: { layouts: patterns("#....#/....../....../##..##/##..##/....../....../#....#") },
+    68: { feature: LONG_BEDS },
+    69: { layouts: patterns("....../.####./....../....../....../....../.####./......") },
+    70: { feature: ZIGZAGS },
+    71: { family: 1, beds: 5, cells: [11, 13] },
+    72: { beds: 6, cells: [13, 15] },
+  };
+  const tiers = [], motif = themes[num], dreams = num >= 67, golden = num === 66 || num === 72;
+  const add = (n, name, opts) => tiers.push({
+    ...BOARDS.e, signature: true, name, n, cells: [12, 14], walls: motif.layouts ? 0 : [3, 6],
+    rail: .34, locks: 2, gates: 1, grow: 170, sAim: 7, sMin: 3, sMax: 99,
+    dMin: 40, dMax: 60, eMin: 2, eMax: 99, minRounds: 1, ...motif, ...opts,
+  });
+  const ch = { tiers, target: [146, 176, 179, 179, 180, 182, 181, 182, 184, 186, 189, 192][num - 61] };
+  if (num === 61) {
+    ch.hint = "h_bunk";
+    ch.handMade = [{ rows: 4, cols: 4, map: ["....", ".oo.", "....", "..kk"],
+      beds: [{ color: "o", need: 2, r: 2, c: 1, cells: SHAPES.i2h, under: { color: "k" } }] }];
+    const lesson = { ...BOARDS.a, beds: 2, cells: [3, 5], intro: true, bunks: 1, layouts: null,
+      rail: 0, gates: 0, locks: 0, grow: 30, sMin: 0, sAim: 1, eMin: 0, minRounds: 1 };
+    add(3, "two colours", { ...lesson, dMin: 13, dMax: 19 });
+    add(1, "short stack", { ...lesson, dMin: 7, dMax: 9 });
+    add(4, "first sleepover", { ...BOARDS.d5, layouts: null, intro: true, bunks: 1, gates: 0,
+      locks: 1, rail: .2, grow: 70, sMin: 1, sAim: 3, eMin: 1, dMin: 40, dMax: 46 });
+  }
+  const rest = { ...BOARDS.c4, layouts: null, family: 0, lowerKey: false, guest: false, rest: true,
+    cells: [8, 10], locks: 1, gates: 0, grow: 90, sAim: 3, sMin: 1, eMin: 0, minRounds: 1, dMin: 24, dMax: 30 };
+  add(num === 61 ? 3 : dreams ? 2 : 4, "short stack", { ...rest, bunks: 1 });
+  if (dreams) add(2, "rug break", { ...rest, rugs: 1 });
+  // Draw a wider selection for the two finales, bookcases and family beds.
+  if ([66, 69, 71, 72].includes(num)) Object.assign(motif, { sAim: 9, sMin: 5, grow: 270, pool: 4 });
+  const bunk = { bunks: 1, ...motif };
+  add(dreams ? 6 : num === 61 ? 4 : 10, "sleepover", { ...bunk, blankets: .32 });
+  add(dreams ? 5 : num === 61 ? 6 : 7, "gates", { ...bunk, gates: 2, ...(num === 64 ? { lowerRail: true } : {}) });
+  if (!dreams) add((num === 61 ? 3 : 4) - Number(golden), "yarn", { ...bunk, yarn: 1, sAim: 7, sMin: 3, grow: 170 });
+  else {
+    add(5, "rugs", { rugs: 2, blankets: .35, ...(num === 72 ? { beds: 7, locks: 3 } : {}) });
+    add(5 - Number(golden), "dream paths", num % 2 ? { arrows: 2 } : { creaky: 2 });
+  }
+  if (golden) add(1, "golden sleepover", { ...bunk, family: 1, finale: true, cells: [11, 13],
+    dMin: 48, dMax: 64, blankets: .25, gates: 2 });
+  return ch;
+}
 function chapterFor(num) {
+  if (num >= 61 && num <= 72) return bunkChapter(num);
   if (num >= 41 && num <= 60) return signatureChapter(num);
   const { hint, ...extra } = twistsFor(num);
   const ch = { tiers: num < 9 ? tiersFor(num, extra) : laterTiers(num, extra) };
@@ -1599,7 +1715,7 @@ function hardness(p) {
 }
 // the part of the score that is the same for every level of a tier: twists in play and the clock
 function tierBonus(t, chapter) {
-  const twists = ["rail", "locks", "gates", "blankets", "creaky", "arrows", "yarn", "rugs"].filter(k => t[k]).length;
+  const twists = ["rail", "locks", "gates", "blankets", "creaky", "arrows", "yarn", "rugs", "bunks"].filter(k => t[k]).length;
   return twists * 3 + (1 - squeezeOf(chapter)) * 60;
 }
 // The average score a chapter (9 and up) should come out at. (Chapters 1 to 8
@@ -1837,6 +1953,10 @@ function candidate(t) {
     Object.assign(parts, { boards: creaky.boards, arrows: creaky.arrows, balls: creaky.balls, traps: creaky.trap.traps, ruin: creaky.trap.ruin, dies: creaky.plain.dead });
     parts.wander = creaky.plain.dead ? 1.5 : creaky.plain.slides / r.d;
   }
+  if (C.bunk && !creaky) {
+    const graph = trapsOf(C, STUCK_CAP - 1, true);
+    if (!graph || graph.ruin) return no("bunk graph or opening");
+  }
   if (t.clear && [3, 4].some(r => lv.map[r].slice(2, 4) !== "..")) return no("occupied window");
   return { lv, r, th, extra, plain, creaky, hard: hardness(parts) };
 }
@@ -1850,12 +1970,12 @@ function difficulty(lv, chapter) {
   const plain = plainPlayer(C0, 400000), th = thinkingFast(C0);
   const p = { best: lv.best, asides: plain.asides, extra: th.tricky ? extraTurns(C0, 600000, 100).extra : 0, wander: plain.slides / lv.best, rounds: th.rounds, area: lv.rows * lv.cols, boards, arrows, balls, traps: 0, ruin: 0, dies: false };
   if (boards + arrows + balls) {
-    const trap = chapter >= 41 && chapter <= 60 ? trapsOf(C, STUCK_CAP - 1, true) || trapsOf(C) : trapsOf(C);
+    const trap = chapter >= 41 ? trapsOf(C, STUCK_CAP - 1, true) || trapsOf(C) : trapsOf(C);
     const real = plainPlayer(C, 400000);
     Object.assign(p, { traps: trap.traps, ruin: trap.ruin, dies: real.dead });
     p.wander = real.dead ? 1.5 : real.slides / lv.best;
   }
-  const twists = { rail: lv.beds.some(b => b.axis), locks: lv.beds.some(b => b.lock !== undefined), gates: !!lv.gates, blankets: !!lv.blankets, creaky: boards > 0, arrows: arrows > 0, yarn: balls > 0, rugs: [...flat].some(rugAt) };
+  const twists = { bunks: C.bunk, rail: bedLayers(lv).some(b => b.axis), locks: lv.beds.some(b => b.lock !== undefined), gates: !!lv.gates, blankets: !!lv.blankets, creaky: boards > 0, arrows: arrows > 0, yarn: balls > 0, rugs: [...flat].some(rugAt) };
   return { ...p, score: hardness(p) + tierBonus(twists, chapter) };
 }
 
@@ -2215,7 +2335,7 @@ function buildChapter(num) {
     why = {};
     // Search a wider pool when matching a high target on a shaped board.
     const wider = !t.signature || t.finale || t.picture || num === 52 || num === 59;
-    const want = t.n * (wider ? 4 : 3);
+    const want = t.n * (num >= 61 && num <= 72 ? (t.yarn ? 2 : t.pool || 2) : wider ? 4 : 3);
     while (found.length < want) {
       if (tries >= budget && found.length >= t.n) { process.stderr.write(`ch${num} tier ${ti + 1} (${t.name}): out of tries, going on with ${found.length} (wanted ${want} to pick from)\n`); break; }
       if (tries >= budget * 5) break;
@@ -2309,8 +2429,9 @@ function buildChapter(num) {
   for (const swap of SWAPS[num] || []) all[swap.slot - 1] = gentler(ch, num, swap, all[swap.slot - 1].r.d);
   const levels = [], solutions = [];
   all.forEach(({ lv, r }, i) => {
-    if (new Set(lv.beds.map(b => b.color)).size !== lv.beds.length) throw new Error("two beds share a color");
-    if (lv.beds.some(b => b.need !== b.cells.length)) throw new Error("a bed must need one cat per cell");
+    const layers = bedLayers(lv);
+    if (new Set(layers.map(b => b.color)).size !== layers.length) throw new Error("two beds share a color");
+    if (layers.some(b => b.need !== b.cells.length)) throw new Error("a bed must need one cat per cell");
     const { level: out, path } = pack(lv, r, num, i + 1);
     if (i === 0 && ch.hint) out.hint = ch.hint;
     if (out.hint) { out.guide = runsOf(path); out.time = Math.max(out.time, 75); }
@@ -2407,7 +2528,7 @@ if (require.main === module) {
   }
 }
 module.exports = {
-  keptBreathers, safeEverywhere, RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
+  bedLayers, keptBreathers, safeEverywhere, RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
   compile, plainPlayer, solveFast, trapsOf, isLost, silentDeadEnds, fillOcc, moveMask, setBalls, ballsAfter: () => BALLS_AFTER, packBalls, unpackBalls, extraTurns, thinkingFast, tidy, switchesOf,
   randomLevel, candidate, reasons: () => why, timeFor, squeezeOf, chapterFor, climbOf, seasonOf, difficulty, chaptersOnDisk, PER_CHAPTER, setSeed,
 };

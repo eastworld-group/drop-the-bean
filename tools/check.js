@@ -3,7 +3,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast,
+const { bedLayers, packBalls, prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast,
   keptBreathers, safeEverywhere, plainPlayer, timeFor, switchesOf } = require("./levels.js");
 global.window = {};
 require(path.join(__dirname, "..", "levels-data.js"));
@@ -59,7 +59,7 @@ if (CHAPTERS >= FIRST_YARN) {
 // creaky boards and one-way tiles are never in every level of a chapter
 for (let n = 1; n <= CHAPTERS; n++) {
   const ls = levels.slice((n - 1) * PER_CHAPTER, n * PER_CHAPTER);
-  if (n >= 41 && n <= 60 && ls.length === PER_CHAPTER) {
+  if (n >= 41 && ls.length === PER_CHAPTER) {
     for (const slot of [5, 10, 15, 20]) {
       if (ls[slot - 1].best > 0.75 * Math.min(ls[slot - 2].best, ls[slot].best)) problem(`chapter ${n}: slot ${slot} is too long for a breather`);
     }
@@ -138,6 +138,11 @@ function checkBreathers() {
   console.log(`Levels 176–1000: ${replacements.size} replacements, longest run above 35 slides: ${longest}`);
 }
 if (levels.length >= 1000) checkBreathers();
+if (levels.length >= 1500) {
+  const first = require("node:crypto").createHash("sha256").update(JSON.stringify(levels.slice(0, 1500))).digest("hex");
+  if (first !== "0bf834346895d2bd5a48199fc91bff59862d06881813fb21858fa127c1b5b3ee")
+    problem("a level in chapters 1–60 changed");
+}
 
 const seenBoards = new Map();
 
@@ -146,6 +151,19 @@ const seenBoards = new Map();
 function checkOpening(lv, s, i, bed, dr, dc) {
   openings++;
   if (s.pos.every(p => p < 0)) return;
+  // A reveal changes the active id. Keep all the original layer ids intact.
+  if (s.pos.length > lv.beds.length) {
+    const C = compile(lv), balls = [];
+    let mask = C.full;
+    for (let k = 0; k < C.N; k++) {
+      if (s.cats[k] === "y") balls.push(k);
+      if (C.catAt[k] >= 0 && s.cats[k] === ".") mask &= ~(1 << C.catAt[k]);
+    }
+    const from = { pos: s.pos, mask, balls: packBalls(balls) };
+    if (solveFast(C, 250, STUCK_CAP, from, 3).d < 0 && solve(lv, STUCK_CAP, s).d < 0)
+      fail(i, `unresolved or losing bunk opening ${bed} (${dr},${dc})`);
+    return;
+  }
   const gone = s.pos[bed] < 0;
   const beds = lv.beds.map((b, j) => {
     if (j === bed) return { ...b, r: b.r + dr, c: b.c + dc, need: s.need[j] };
@@ -170,9 +188,10 @@ function checkOpening(lv, s, i, bed, dr, dc) {
 levels.forEach((lv, i) => {
   if (lv.rows > 8 || lv.cols > 6) fail(i, `the board is ${lv.rows}x${lv.cols}, bigger than 8x6`);
   if (lv.map.length !== lv.rows || lv.map.some(row => row.length !== lv.cols)) fail(i, "the map does not match rows and cols");
-  if (lv.beds.length > 7) fail(i, "more than 7 beds");
-  if (new Set(lv.beds.map(b => b.color)).size !== lv.beds.length) fail(i, "two beds share a color");
-  if (!lv.beds.some(b => b.color === "k")) fail(i, "the player's cat is missing");
+  const layers = bedLayers(lv), bunk = layers.length > lv.beds.length;
+  if (layers.length > 7) fail(i, "more than 7 beds");
+  if (new Set(layers.map(b => b.color)).size !== layers.length) fail(i, "two beds share a color");
+  if (!layers.some(b => b.color === "k")) fail(i, "the player's cat is missing");
   const flat = lv.map.join(""), rugs = [...flat].filter(ch => RUGS.includes(ch));
   if (rugs.length) {
     rugBoards++;
@@ -183,21 +202,45 @@ levels.forEach((lv, i) => {
   if (i + 1 === FIRST_RUG && (lv.hint !== "h_rug" || !lv.guide?.length)) fail(i, "missing matching rug lesson");
   if (i + 1 >= FIRST_RUG && i + 1 < FIRST_RUG + 5 && (!rugs.length || lv.rows > 5 || lv.cols > 5 ||
       /[c^v<>y]/.test(flat) || lv.gates || lv.blankets || lv.beds.some(b => b.axis || b.lock !== undefined))) fail(i, "expected a small rug-only puzzle");
-  if (i >= 1000 && i < 1500) {
+  if (bunk && (i < 1500 || /[c^v<>A-Z]/.test(flat))) return fail(i, "early bunk or incompatible floor");
+  if (i === 1500 && (lv.hint !== "h_bunk" || !lv.guide?.length || !lv.beds[lv.guide[0].bed]?.under))
+    fail(i, "missing bunk lesson");
+  if (i >= 1500 && i < 1505 && (!bunk || lv.rows > 5 || lv.cols > 5 || flat.includes("y") ||
+      lv.gates || lv.blankets || layers.some(b => b.axis || b.lock !== undefined))) fail(i, "expected a small bunk-only puzzle");
+  for (const [j, b] of layers.entries()) {
+    if (b.under !== undefined && (!b.under || Object.keys(b.under).some(k => k !== "color" && k !== "axis")))
+      fail(i, "invalid lower bunk");
+    if (b.axis !== undefined && !["h", "v"].includes(b.axis)) fail(i, "bad rail");
+    if (b.lock !== undefined && (!Number.isInteger(b.lock) || !layers[b.lock] || b.lock === j || b.lock === b.lower))
+      fail(i, "invalid key bed");
+  }
+  for (const [r, c, key] of lv.gates || []) {
+    const owner = layers.find(b => b.color === lv.map[r][c]);
+    if (!owner || !layers.some(b => b.color === key) || key === owner.color || key === owner.under?.color) fail(i, "invalid gate");
+  }
+  const compiled = i >= 1500 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
+  if (i >= 1500) {
+    if (!compiled || lv.best > 75 || solveFast(compiled, 75).d !== lv.best) fail(i, "bad best or over 75 slides");
+    const clock = timeFor(lv.best, switchesOf(solutions[i]), Math.floor(i / 25) + 1, i % 25 + 1);
+    if (lv.time !== Math.max(lv.hint ? 75 : 30, clock)) fail(i, "incorrect clock");
+  }
+  if (i >= 1000) {
     if (lv.time < 2.3 * lv.best) fail(i, "short clock");
-    if (/[c^v<>y]/.test(flat)) {
-      const compiled = compile(lv);
+    if (bunk || /[c^v<>y]/.test(flat)) {
       if (!compiled) return fail(i, "cannot compile level");
       const audit = trapsOf(compiled, STUCK_CAP - 1, true);
       if (!audit) fail(i, "the reachable graph can hit the game's stuck cap");
-      else maxStates = Math.max(maxStates, audit.states);
+      else {
+        maxStates = Math.max(maxStates, audit.states);
+        if (i >= 1500 && audit.ruin) fail(i, "risky opening");
+      }
     }
     if (flat.includes("y")) {
       const blocked = { ...lv, map: lv.map.map(row => row.replaceAll("y", "#")) };
       if (solve(blocked, STUCK_CAP).d !== -1) fail(i, "could not prove yarn is required");
       requiredYarn++;
     } else if (i < 1025 || i === 1099) fail(i, "missing yarn");
-    if ((i === 1099 || i === 1499) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
+    if ([1099, 1499, 1649, 1799].includes(i) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
     if (i === 1499 && (/[c^v<>y]/.test(flat) || lv.beds.length !== 7 || !rugs.length)) fail(i, "expected a safe reunion");
   }
   const cats = {};
@@ -211,7 +254,7 @@ levels.forEach((lv, i) => {
     for (const b of lv.beds) for (const [dr, dc] of b.cells) if (lv.map[b.r + dr][b.c + dc] === "y") fail(i, `bed ${b.color} starts on a yarn ball`);
   }
   // family beds (6 cells): from chapter 33, only on 7x6 or 8x6 boards, at most one per level
-  const family = lv.beds.filter(b => b.cells.length === 6).length;
+  const family = layers.filter(b => b.cells.length === 6).length;
   if (family && (i < (FIRST_FAMILY - 1) * PER_CHAPTER || lv.rows < 7 || family > 1)) fail(i, "a family bed where none may be (only from chapter 33, on 7x6 or 8x6, one per level)");
   if (lv.beds.some(b => b.cells.length === 5 || b.cells.length > 6)) fail(i, "a bed of a size the game does not have");
   // one-way tiles ("^v<>"): empty floor, no bed starts on one, and none before the chapter that teaches them
@@ -224,12 +267,12 @@ levels.forEach((lv, i) => {
     if (i < (FIRST_CREAKY - 1) * PER_CHAPTER) fail(i, `a creaky board before chapter ${FIRST_CREAKY}`);
     for (const b of lv.beds) for (const [dr, dc] of b.cells) if (lv.map[b.r + dr][b.c + dc] === "c") fail(i, `bed ${b.color} starts on a creaky board`);
   }
-  for (const b of lv.beds) {
+  for (const b of layers) {
     // a bed holds exactly one cat per cell: a 3-square bed takes 3 cats
     if (b.need !== b.cells.length) fail(i, `bed ${b.color} has ${b.cells.length} cells but needs ${b.need} cats`);
     if (cats[b.color] !== b.need) fail(i, `bed ${b.color} needs ${b.need} cats but the board has ${cats[b.color] || 0}`);
   }
-  for (const color of Object.keys(cats)) if (!lv.beds.some(b => b.color === color)) fail(i, `cat ${color} has no bed`);
+  for (const color of Object.keys(cats)) if (!layers.some(b => b.color === color)) fail(i, `cat ${color} has no bed`);
   if (!(lv.time >= 30)) fail(i, `the timer is ${lv.time} seconds, under 30`);
   if (lv.hint && !(lv.time >= 75)) fail(i, `a level with a hint needs at least 75 seconds, this one has ${lv.time}`);
   if (lv.hint && !lv.guide) fail(i, "a level with a hint needs a guide");
@@ -249,7 +292,7 @@ levels.forEach((lv, i) => {
     openingBeds.add(b);
     checkOpening(lv, next, i, b, dr, dc);
   }
-  if ((i === 1099 || i === 1499) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
+  if ([1099, 1499, 1649, 1799].includes(i) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
 
   // Replay the stored solution, one slide at a time.
   const crossed = new Set(), special = new Set();
@@ -271,6 +314,6 @@ levels.forEach((lv, i) => {
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
 const families = levels.filter(lv => lv.beds.some(b => b.cells.length === 6)).length;
 console.log(`${openings} legal openings, ${unverified} unverified at the ${STUCK_CAP}-state cap`);
-if (maxStates) console.log(`Chapters 41–60: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
+if (maxStates) console.log(`Chapters 41–${CHAPTERS}: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
 console.log(bad ? `${bad} problems` : `all ${levels.length} levels pass (${CHAPTERS} chapters of ${PER_CHAPTER}, every bed needs one cat per cell, ${has(/c/)} levels have creaky boards, ${has(/[\^v<>]/)} one-way tiles, ${has(/y/)} yarn balls, ${families} a family bed)`);
 process.exit(bad ? 1 : 0);
