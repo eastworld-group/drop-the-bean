@@ -73,6 +73,36 @@ Object.assign(THINGS, {
     }
   },
   /* clocks: hands show the real time */
+  kk_toast: () => {
+    ctx.beginPath(); ctx.moveTo(-17, -4);
+    ctx.bezierCurveTo(-35, -26, 35, -26, 17, -4);
+    ctx.lineTo(17, 14); ctx.quadraticCurveTo(17, 19, 12, 19);
+    ctx.lineTo(-12, 19); ctx.quadraticCurveTo(-17, 19, -17, 14); ctx.closePath();
+    fs(roomShade(-20, 40, "#FFD290", "#E99048"), "#964828", 2.6);
+    oval(0, 0, 14, 14); fs("#FFF3CA", "#CB783F", 1.6);
+    // Twelve round hour marks in one stroke.
+    oval(0, 0, 11.5, 11.5);
+    ctx.setLineDash([.1, 11.5 * Math.PI / 6 - .1]); fs(null, "#AA653D", 1.9);
+    ctx.setLineDash([]);
+    clockHands(0, 0, 11, "#6B3937");
+  },
+  kb_duck: (bob = 0, dip = 0) => {
+    contactShadow(0, 0, 27, 4, 0);
+    ctx.beginPath(); ctx.moveTo(-28, -17); ctx.quadraticCurveTo(-26, 0, -15, 0);
+    ctx.lineTo(15, 0); ctx.quadraticCurveTo(26, 0, 28, -17);
+    fs(roomShade(-17, 17, "#B6FBEB", "#64CCC7"), "#28777A", 2.4);
+    // The near rim stays put. Reveal her muzzle over the back edge.
+    ctx.beginPath(); ctx.moveTo(-28, -17);
+    ctx.bezierCurveTo(-28, -25 + 9 * dip, 28, -25, 28, -17);
+    ctx.bezierCurveTo(28, -9, -28, -9, -28, -17); fs("#A1DFFF", "#28777A", 2);
+    oval(-4, -16 + dip, 10, 2.3); fs(null, "#E6FAFF", 1.4);
+    ctx.save(); ctx.translate(19 + bob * 2, -16 + bob * 3); ctx.rotate(.29 * bob); ctx.scale(-.90, .90);
+    oval(0, -3, 9, 5); fs("#FFDF61", "#CA7C29", 1.6);
+    oval(-4, -9, 5.5, 5.5); fs("#FFE979", "#CA7C29", 1.6);
+    oval(-10, -8, 3.5, 1.8); fs("#FF913D");
+    oval(-5.5, -10, 1.25, 1.25); fs("#503249");
+    oval(2, -3, 4, 2, -.3); fs("#FFAF3E"); ctx.restore();
+  },
   kk_round: () => {
     oval(0, 0, 20, 20); fs("#FFFFFF", "#7FA6D8", 3.4);
     clockHands(0, 0, 14, "#252A5C");
@@ -157,7 +187,10 @@ Object.assign(THINGS, {
   kru_fish: () => { mat("#FFE0C2", "#E07A4F"); for (const x of [-50, 0, 50]) { fishShape(x, 0, 11, x > 0 ? -1 : 1); fs("#FFB385", "#E07A4F", 2); } },
   kru_lemon: () => { mat("#FFF3B0", "#D9A441"); for (const x of [-54, -18, 18, 54]) { oval(x, 0, 10, 7, 0.3); fs("#FFE066", "#D9A441", 2); } },
   kb_fish: () => {
-    fishShape(-2, -8, 20, 1); fs("#8DB8E8", "#4A72A8", 2.6);
+    contactShadow(2, 3, 23, 3, 0);
+    fishShape(-2, -8, 20, 1); fs(roomShade(-20, 24, "#BDE4FF", "#679CD9"), "#4A72A8", 2.6);
+    oval(-15, -10, 3.6, 1.5, -.78); fs("#E5F6FF");
+    oval(23, -10, 1.5, 3.4, .35); fs("#D7EBFF");
     for (const [x, y] of [[-8, -12], [0, -14], [8, -12]]) { oval(x, y, 3.2, 2.4); fs("#B9783D", "#7A4A1E", 1.2); }
   },
   kb_twin: () => THINGS.d_double(),

@@ -329,7 +329,10 @@ function drawBackground() {
    Rows are shared. The fitted root owns occlusion. Swing belongs to the live cat.
    A new item can share an existing row or supply its own mount and local painter. */
 const CAT_HAT = { bone: "skull", x: 0, y: 0, follow: 1, layer: "hat", mask: "aboveEyes" };
+const CAT_BIB = { bone: "jaw", x: 0, y: .99, follow: 1, layer: "trim", mask: "paws" };
 const CAT_ATTACH = {
+  frog: CAT_HAT, bee: CAT_HAT, berry: CAT_HAT, mask: CAT_HAT, egg: CAT_HAT,
+  cape: CAT_BIB, daisy: CAT_BIB, bib: CAT_BIB, pearl: CAT_BIB,
   santa: CAT_HAT, party: CAT_HAT, beanie: CAT_HAT, cap: CAT_HAT, crown: CAT_HAT,
   flower: CAT_HAT, wizard: CAT_HAT, tophat: CAT_HAT, bow: CAT_HAT,
   collar: { bone: "jaw", x: 0, y: 1.13, follow: .42, layer: "band+trim", mask: "paws" },
@@ -352,6 +355,8 @@ function catCloth(d) {
     santa: dye("#ED3544"), fleece: dye("#FFFCF1",0,-.84,.8,.24), puff: dye("#FFFCF1",0,0,.2,.25),
     beanie: dye("#F76258"), cap: dye("#7693FF"), crown: dye("#FFD447"),
     flower: dye("#FF97B7",.69,-.86,.32,.28), party: dye("#FF74A4",0,-1.15,.37,.25),
+    frog: dye("#7BDDA0"), mask: dye("#C3AAFF"), berry: dye("#FF5266",0,0,.62,.34),
+    cape: dye("#8264EB",0,0,.65,.22), bib: dye("#20C4B0",0,0,.5,.3),
     wizard: dye("#6958CE"), tophat: dye("#414266"),
     bow: dye("#FF749B",0,0,.48,.26), bowtie: dye("#557DF3",0,0,.48,.26),
     collar: dye("#F45855",0,.87,.74,.19), bell: dye("#FFD44B",0,1.13,.14,.14),
@@ -399,6 +404,64 @@ function drawHat(id, hx, hy, hr, trail = 0, swing = 0, d = 1) {
   }
   if (id === "bow") {
     catBow(-0.69, -0.87, 1, true, swing, cloth);
+  } else if (id === "frog") {
+    oval(0, -.66, .81, .16); fs("rgba(51,25,65,.19)");
+    ctx.beginPath(); ctx.moveTo(-.91, -.56);
+    ctx.bezierCurveTo(-.99, -1.59, .99, -1.59, .91, -.56);
+    ctx.quadraticCurveTo(.87, -.41, .67, -.52);
+    ctx.quadraticCurveTo(0, -.73, -.67, -.52);
+    ctx.quadraticCurveTo(-.87, -.41, -.91, -.56); fs(cloth.frog, "#276855", .08);
+    for (let side = -1; side <= 1; side += 2) {
+      const x = side * .48;
+      oval(x, -1.24, .29, .29); fs("#8AE2A6", "#276855", .075);
+      oval(x, -1.24, .19, .19); fs("#FFFBE6");
+      oval(x, -1.22, .105, .125); fs("#304254");
+      oval(x - .035, -1.27, .035, .035); fs("#FFFFFF");
+      oval(x, -.87, .125, .055); fs("#FF99A3");
+    }
+    ctx.beginPath(); ctx.moveTo(-.16, -.94); ctx.quadraticCurveTo(0, -.78, .16, -.94);
+    fs(null, "#276855", .06);
+  } else if (id === "bee") {
+    ctx.beginPath(); ctx.moveTo(-.78, -.62); ctx.quadraticCurveTo(0, -1.23, .78, -.62);
+    fs(null, "#563543", .22); fs(null, cloth.crown, .10);
+    for (let side = -1; side <= 1; side += 2) {
+      const x = .52 * side - .52 * Math.sin(swing);
+      ctx.beginPath(); ctx.moveTo(.28 * side, -.9); ctx.quadraticCurveTo(.23 * side, -1.28, x, -1.42);
+      fs(null, "#563543", .09);
+      oval(x, -1.45, .195, .195); fs(cloth.crown, "#563543", .08);
+      oval(x - .055, -1.52, .065, .046, -.5); fs("#FFFADD");
+    }
+  } else if (id === "berry") {
+    oval(0, -.7, .64, .13); fs("#A22D4C", "#812643", .075);
+    ctx.translate(.04, -1.05); ctx.rotate(-.14);
+    oval(0, 0, .84, .42); fs(cloth.berry, "#972440", .084);
+    for (let i = -2; i <= 2; i++) {
+      oval(i * .26, i % 2 ? .14 : -.07, .041, .075, -.14 * i); fs("#FFEEAB");
+    }
+    ctx.rotate(swing);
+    for (let i = -1; i <= 1; i++) {
+      oval(.16 * i, i ? -.42 : -.49, .085, .19, i * 1.17); fs("#71CC79", "#276855", .05);
+    }
+  } else if (id === "mask") {
+    rr(-.92, -1, 1.84, .21, .09); fs("#FFABCA", "#673B81", .07);
+    ctx.beginPath(); ctx.moveTo(0, -1.22);
+    ctx.bezierCurveTo(-1.1, -1.49, -.93, -.35, -.32, -.6);
+    ctx.quadraticCurveTo(0, -.82, .32, -.6);
+    ctx.bezierCurveTo(.93, -.35, 1.1, -1.49, 0, -1.22); fs(cloth.mask, "#56377B", .08);
+    for (let side = -1; side <= 1; side += 2) {
+      const x = side * .4;
+      ctx.beginPath(); ctx.moveTo(x - .18, -.96); ctx.quadraticCurveTo(x, -.77, x + .18, -.96);
+      ctx.moveTo(x + .10 * side, -.89); ctx.lineTo(x + .15 * side, -.82); fs(null, "#49346E", .06);
+    }
+    ctx.fillStyle = "#FFF2A6"; twinkle(0, -1.05, .105);
+  } else if (id === "egg") {
+    ctx.beginPath(); ctx.moveTo(-.47, -.7);
+    ctx.bezierCurveTo(-1.08, -.72, -.72, -1.16, -.46, -1.15);
+    ctx.bezierCurveTo(-.14, -1.57, .24, -1.12, .45, -1.13);
+    ctx.bezierCurveTo(.96, -1.11, .82, -.61, .37, -.72);
+    ctx.quadraticCurveTo(.04, -.57, -.47, -.7); fs(cloth.fleece, "#A36342", .075);
+    oval(-.04, -1.06, .31, .27); fs("#FFBF38", "#E28A29", .06);
+    oval(-.14, -1.16, .095, .05, -.5); fs("#FFF5C9");
   } else if (id === "santa") {
     // Lift the fold over the ear before laying it down on the other side.
     // Both halves converge on the same upright crown. The brim never mirrors.
@@ -517,7 +580,7 @@ function drawHat(id, hx, hy, hr, trail = 0, swing = 0, d = 1) {
 }
 
 // The strap sits behind the chin. The knot or bell hangs in front.
-function drawNeck(id, hx, hy, hr, front, stride = 0, dir = 1, swing = 0, nap = 0, stretch = 0, d = 1) {
+function drawNeck(id, hx, hy, hr, front, stride = 0, dir = 1, swing = 0, nap = 0, stretch = 0, d = 1, roll = 0) {
   const cloth = catCloth(d);
   if (id === "sweater") return; // Worn on the body, below the paws and chin.
   ctx.save();
@@ -541,6 +604,56 @@ function drawNeck(id, hx, hy, hr, front, stride = 0, dir = 1, swing = 0, nap = 0
     ctx.fillStyle = "#FFF6BF"; oval(-0.065, 1.04, 0.05, 0.027, -0.5); ctx.fill();
   } else if (front && id === "bowtie") {
     catBow(mount.x + .90 * nap - .45 * dir * stretch, mount.y - .24 * nap - .18 * stretch, .93 - .34 * nap - .20 * stretch, false, swing, cloth);
+  } else if (front && mount === CAT_BIB) {
+    // Follow the exposed shoulder as she folds up, inside the mitten mask.
+    ctx.translate(mount.x + .90 * nap - dir * (.66 * stretch + .11 * stride + .55 * roll),
+      mount.y - .24 * nap - .11 * stretch - .08 * roll);
+    const size = 1 - .4 * nap - .33 * stretch - .10 * stride - .34 * roll;
+    ctx.scale(size, size);
+    if (id === "cape") {
+      for (let side = -1; side <= 1; side += 2) {
+        ctx.save(); ctx.scale(side, 1); ctx.rotate(-side * swing * .45);
+        ctx.beginPath(); ctx.moveTo(0, -.05);
+        ctx.quadraticCurveTo(.41, -.1, .62, -.24);
+        ctx.quadraticCurveTo(.84, -.01, .88, .44);
+        ctx.quadraticCurveTo(.31, .46, 0, .04); fs(cloth.cape, "#45358F", .066);
+        ctx.beginPath(); ctx.moveTo(.26, .16); ctx.quadraticCurveTo(.5, .34, .78, .35);
+        fs(null, "#FFDA84", .048);
+        ctx.fillStyle = "#FFF1A4"; twinkle(.55, .083, .107); ctx.restore();
+      }
+      ctx.rotate(-swing);
+      starPath(0, .02, .26, .56); fs("#FFE268", "#A45B38", .057);
+    } else if (id === "bib") {
+      ctx.rotate(-swing * .48);
+      ctx.beginPath(); ctx.moveTo(-.63, -.17);
+      ctx.quadraticCurveTo(0, -.05, .63, -.17);
+      ctx.lineTo(.14, .36); ctx.quadraticCurveTo(0, .49, -.14, .36);
+      ctx.closePath(); fs(cloth.bib, "#176373", .065);
+      ctx.fillStyle = "#FFF9E9"; paw(0, .11, .22);
+    } else {
+      const flowers = id === "daisy";
+      for (let i = -2; i <= 2; i++) {
+        const x = i * .296, y = .037 - i * i * .043;
+        if (flowers) {
+          ctx.beginPath();
+          for (let j = 0; j < 5; j++) {
+            const a = j * Math.PI * .4;
+            const px = x + .098 * Math.sin(a), py = y - .098 * Math.cos(a);
+            ctx.moveTo(px + .077, py); ctx.arc(px, py, .077, 0, 2 * Math.PI);
+          }
+          fs(null, "#995347", .082); fs("#FFFAE7");
+          oval(x, y, .075, .075); fs("#FFB52E");
+        } else {
+          oval(x, y, .142, .142); fs("#F8E2F7", "#894C87", .046);
+          oval(x - .035, y - .047, .063, .047, -.45); fs("#FFFFFF");
+        }
+      }
+      if (!flowers) {
+        ctx.rotate(-swing);
+        heartPath(0, .17, .55); fs("#FF759F", "#923362", .052);
+        oval(-.072, .064, .045, .026, -.45); fs("#FFE0EB");
+      }
+    }
   } else if (front && scarf) {
     // The loose end sweeps back along the flank, above the stepping toe.
     ctx.translate(lerp(mount.x, -dir * mount.x, stride), mount.y);
@@ -1696,7 +1809,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail) {
 }
 
 // Distance from the face centre to the top of the tallest hats, including trim.
-const CAT_HAT_HEIGHT = { party: 53, wizard: 52, tophat: 48, beanie: 45, santa: 47 };
+const CAT_HAT_HEIGHT = { frog: 43, bee: 46, berry: 48, mask: 36, egg: 38, party: 53, wizard: 52, tophat: 48, beanie: 45, santa: 47 };
 
 // Ease from rest to rest, or out and back, over a fixed number of seconds.
 const CAT_TAIL_LAG = 0.12;
@@ -1965,7 +2078,7 @@ function catTrim(trim, o, shape, w, lw, hx, hy, tilt, front, light) {
   catHeadPose(ctx, shape, w, tilt * trim.follow);
   if (stand) ctx.scale(1 - .09 * stand, 1);
   drawNeck(o.neck, 0, 0, 27 - (trim.follow === 1 ? 3.5 * walk : 0), front,
-    walk, dir, S.calm ? 0 : o.follow?.neck || 0, 1 - w, stretch, light);
+    walk, dir, S.calm ? 0 : o.follow?.neck || 0, 1 - w, stretch, light, o.roll);
   ctx.restore();
 }
 

@@ -91,7 +91,15 @@ Object.assign(THINGS, {
     for (let y = -160; y < -6; y += 14) line([[-14, y], [-24, y + 4]], "#8A5A2E", 2.4);      // a ladder up the trunk
     line([[-26, -164], [-26, -2]], "#8A5A2E", 2.4);
   },
-  gh_box: () => { birdPole(96); rr(-18, -128, 36, 34, 4); fs("#8CC4FF", "#2F6AB0", 2.4); oval(0, -112, 5, 5); fs("#1F2E4A"); rr(-20, -132, 40, 6, 2); fs("#2F6AB0"); },
+  gh_box: () => {
+    contactShadow(1, 0, 13, 3, 0);
+    birdPole(96); line([[-2, -90], [-2, -6]], "#D59865", 1.5);
+    rr(-18, -128, 36, 34, 4); fs(roomShade(-128, 34, "#B8E4FF", "#70A9EA"), "#2F6AB0", 2.4);
+    rr(-14, -123, 4, 16, 2); fs("#E4F7FF");
+    oval(0, -112, 5, 5); fs("#1F2E4A");
+    rr(-17, -127, 34, 4, 1); fs("rgba(34,48,98,.2)");
+    rr(-20, -132, 40, 6, 2); fs("#2F6AB0");
+  },
   gh_house: () => {
     birdPole(90); rr(-20, -118, 40, 30, 3); fs("#FFE08A", "#C9A227", 2.4);
     poly([[-26, -118], [0, -138], [26, -118]]); fs("#F4A08E", "#B5574A", 2.4);
@@ -106,6 +114,14 @@ Object.assign(THINGS, {
 
 function bedSoil() { rr(-60, -14, 120, 16, 7); fs("#8A5A2E", "#5C3A1B", 2.2); }
 function stems(n, each) { for (let i = 0; i < n; i++) { const x = -50 + i * (100 / (n - 1)), h = 22 + (i % 3) * 6; line([[x, -10], [x + wob(0.6, i) * 1.5, -10 - h]], "#2F7D32", 2.4); each(x + wob(0.6, i) * 1.5, -10 - h, i); } }
+function nestEdge(drop, swing, clip) {
+  ctx.beginPath(); ctx.moveTo(swing - 47, -41 + drop);
+  ctx.quadraticCurveTo(swing, -33 + drop, swing + 47, -41 + drop);
+  if (!clip) { fs(null, "#AD4866", 9); fs(null, "#FFABC2", 5); return; }
+  // The tail can hang over either end while she curls into the basket.
+  ctx.lineTo(swing + 47, 4); ctx.lineTo(240, 4); ctx.lineTo(240, -500);
+  ctx.lineTo(-240, -500); ctx.lineTo(-240, 4); ctx.lineTo(swing - 47, 4); ctx.closePath();
+}
 function hammock(fabric, dark, stripes, clipDrop) {
   // A quadratic's midpoint moves half as far as its control point.
   const drop = clipDrop ?? hammock.drop ?? 0;
@@ -178,13 +194,90 @@ Object.assign(THINGS, {
   gp_small: () => pond(false, false),
   gp_lily: () => pond(true, false),
   gp_koi: () => pond(true, true),
+  gpt_berry: () => {
+    contactShadow(0, 0, 18, 4, 0);
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 13, y = -46 + Math.abs(i) * 10;
+      ctx.moveTo(0, -17); ctx.lineTo(x, y);
+      for (let d = -1; d <= 1; d += 2) {
+        ctx.moveTo(x, y); ctx.quadraticCurveTo(x, y - 9, x + d * 10, y - 11);
+        ctx.quadraticCurveTo(x + d * 9, y - 2, x, y);
+      }
+    }
+    fs("#8DD469", "#32754A", 2);
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 13, y = -46 + Math.abs(i) * 10;
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x - 16, y - 5, x - 6, y + 14, x, y + 14);
+      ctx.bezierCurveTo(x + 6, y + 14, x + 16, y - 5, x, y);
+    }
+    fs("#FF657A", "#AF394C", 1.8);
+    ctx.beginPath();
+    for (let i = -1; i <= 1; i++) for (let d = -1; d <= 1; d++) {
+      const x = i * 13 + 4 * d, y = -46 + Math.abs(i) * 10 + (d ? 4 : 8);
+      ctx.moveTo(x + 1, y); ctx.ellipse(x, y, 1, 1.5, 0, 0, 2 * Math.PI);
+    }
+    fs("#FFF2A6");
+    pot(31, 20, "#FFE2BB", "#A2603D");
+    ctx.fillStyle = "#F27077"; heartPath(0, -7, 12); ctx.fill();
+  },
+  gy_bubbles: (toy) => {
+    contactShadow(-6, 0, 18, 3, 0);
+    rr(-23, -18, 31, 17, 8); fs(roomShade(-18, 17, "#C5BFFF", "#8C86E8"), "#56479C", 2);
+    rr(-9, -21, 13, 7, 3); fs("#7ED9E3", "#31798F", 1.8);
+    oval(-15, -9, 3, 3); fs("#FFE277", "#9F5661", 1.4);
+    const pop = toy?.pop || 0;
+    const r = 9 * (1 - pop);
+    if (r > .4) {
+      oval(3, -30 + pop * 9, r, r); fs("rgba(180,237,255,.65)", "#509DC4", 1.7);
+      oval(3 - .36 * r, -30 + pop * 9 - .42 * r, .29 * r, .16 * r, -.64); fs("#FFFFFF");
+      oval(3 + .35 * r, -30 + pop * 9 + .43 * r, .37 * r, .15 * r, -.61); fs("#FFBBD9");
+    }
+    if (toy?.burst) {
+      ctx.save(); ctx.globalAlpha *= toy.burst;
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + .3, dist = 14 + 12 * (1 - toy.burst);
+        oval(3 + dist * Math.cos(a), -30 + dist * Math.sin(a), 4 * toy.burst, 2 * toy.burst, a);
+        fs(i % 2 ? "#FFE599" : "#FFF8FF", "#4097B0", 1.3);
+      }
+      ctx.restore();
+    }
+  },
+  gm_nest: (drop = 0, swing = 0) => {
+    contactShadow(0, 0, 69, 5, 0);
+    for (let d = -1; d <= 1; d += 2) {
+      line([[d * 68, 0], [d * 63, -58]], "#905333", 6);
+      line([[d * 63, -55], [d * 47 + swing, -39 + drop]], "#BA7C48", 3);
+      oval(d * 63, -56, 5, 5); fs("#FFD478", "#905333", 2);
+    }
+    ctx.save(); ctx.translate(swing, drop);
+    ctx.beginPath(); ctx.moveTo(-50, -41);
+    ctx.bezierCurveTo(-47, -4, 47, -4, 50, -41);
+    ctx.quadraticCurveTo(0, -31, -50, -41);
+    fs(roomShade(-40, 28, "#FFCC7D", "#D58A4A"), "#905333", 2.5);
+    ctx.beginPath();
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 11;
+      ctx.moveTo(x, -34); ctx.lineTo(x * .85, -16 - i * i * 1.2);
+    }
+    fs(null, "#B76D39", 2);
+    nestEdge(0, 0);
+    heartPath(0, -24, 17); fs("#FFF1D2", "#AA5941", 1.5); ctx.restore();
+  },
   gm_rope: () => hammock("#F4E3C4", "#A68A64", null),
   gm_stripe: () => hammock("", "#2F6AB0", ["#FFFFFF", "#8CC4FF", "#FFFFFF", "#8CC4FF", "#FFFFFF"]),
   gm_rainbow: () => hammock("", "#8A3A6A", ["#FF8A8A", "#FFB066", "#FFE08A", "#9BE38A", "#8CC4FF", "#C2A5FF"]),
   gpt_fern: () => { for (let i = 0; i < 6; i++) leaf(0, -24, 26 - Math.abs(i - 2.5) * 3, 6, -Math.PI / 2 + (i - 2.5) * 0.42 + wob(0.6, i) * 0.03, "#5DBB63", "#2F7D32"); pot(30, 24, "#E07A5F", "#A6452D"); },
   gpt_cactus: () => { rr(-8, -56, 16, 36, 8); fs("#7BC86C", "#2F7D32", 2.4); rr(-18, -44, 8, 16, 4); fs("#7BC86C", "#2F7D32", 2); rr(10, -48, 8, 14, 4); fs("#7BC86C", "#2F7D32", 2); oval(0, -58, 4, 4); fs("#FF7EB6", "#B02567", 1.6); pot(30, 22, "#F2C14E", "#A8730A"); },
   gpt_bamboo: () => { for (const [x, h] of [[-8, 56], [0, 64], [8, 50]]) { rr(x - 3, -h, 6, h - 20, 2); fs("#9BCB5A", "#4F7A2A", 1.6); leaf(x, -h + 4, 12, 4, -0.6 + x * 0.05, "#7ED36B", "#2F7D32"); } pot(32, 22, "#FFFFFF", "#9AA7C9"); },
-  gy_ball: () => { oval(0, -10, 10, 10); fs("#F4877A", "#B04A40", 2.2); ctx.save(); oval(0, -10, 10, 10); ctx.clip(); ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-10, -12, 20, 4); ctx.restore(); },
+  gy_ball: (angle) => {
+    toyShadow(11, angle);
+    oval(0, -10, 10, 10); fs(roomShade(-20, 20, "#FFA595", "#E66060"), "#B04A40", 2.2);
+    ctx.save(); oval(0, -10, 10, 10); ctx.clip(); ctx.fillStyle = "#FFFFFF"; ctx.fillRect(-10, -12, 20, 4); ctx.restore();
+    oval(-3, -15, 3.1, 1.4, -.45); fs("#FFEBDB");
+  },
   gy_tunnel: () => { rr(-26, -20, 52, 20, 10); fs("#C7A8EE", "#7A5BB0", 2.4); for (let x = -18; x < 26; x += 9) line([[x, -19], [x, -1]], "#A98AD8", 1.6); oval(-26, -10, 6, 10); fs("#4A3878", "#7A5BB0", 2); },
   gy_butterfly: () => {
     line([[-14, 0], [-14, -22]], "#8A5A2E", 2.2); line([[-14, -22], [6, -30]], "#8A5A2E", 1.4);       // a wand with a butterfly on a string

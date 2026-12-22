@@ -6,6 +6,7 @@
 =================================================================== */
 
 Object.assign(WORDS.en, {
+  ri_kb_duck: "Duck bowl", ri_kk_toast: "Toast clock",
   rs_kwall: "Wall", rs_kfloor: "Floor", rs_kview: "Window view", rs_kshelf: "Shelf", rs_kpans: "Hanging rail",
   rs_kclock: "Clock", rs_kfridge: "Fridge", rs_kcounter: "Counter", rs_kstove: "Stove", rs_ktable: "Table",
   rs_krug: "Rug", rs_kbowl: "Cat bowls",
