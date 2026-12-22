@@ -1526,7 +1526,7 @@ function companionChecks() {
     }
     assert.equal(invites,2);
     assert(doubles && moods.size===7);
-    if (!calm) assert.equal(kinds.size,BEAN_KEYS.length);
+    if (!calm) assert.equal(kinds.size,BEAN_KEYS.length-1);   // scratching her cushion belongs to Home
     return {events,doubles};
   }
   function trace(hz,calm) {

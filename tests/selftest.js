@@ -651,32 +651,32 @@
       } finally { Math.random = random; S.room.own = []; }
       for (const R of ROOMS) for (const style of R.styles) {
         const cost = styleCost(style);
-        check(!cost || (cost >= 350 && cost <= 1800), "style price " + style.id);
+        check(!cost || (cost >= 130 && cost <= 720), "style price " + style.id + " " + cost);
       }
       const sets = shopList("sets");
-      check(sets.map(shopPrice).join() === "180,650,1200", "collection prices");
+      check(sets.map(shopPrice).join() === "75,210,420", "collection prices");
       const bow = pick("hat", "bow"), collar = pick("neck", "collar");
       this.frames(1);
       check(!S.hat && !S.neck && shopTry.hat === bow.id && shopTry.neck === collar.id, "try-on changed her outfit");
       shopAction(collar.id); buyNo();
       check(!S.neck && !S.necks.length && S.coins === 6000, "cancel bought a collar");
-      buy(collar, 80); buy(pick("hat", bow.id), 60);
+      buy(collar, 30); buy(pick("hat", bow.id), 25);
       check(S.hat === bow.id && S.neck === collar.id, "did not wear purchase");
-      check(shopPrice(sets[0]) === 120, "missing credit for bow");
-      buy(pick("sets", sets[0].id), 120);
+      check(shopPrice(sets[0]) === 50, "missing credit for bow");
+      buy(pick("sets", sets[0].id), 50);
       check(S.hats.length === 1 && roomOwns("b_box") && roomOwns("y_yarn"), "collection duplicates");
       const bed = pick("bedroom", "b_basket");
       this.frames(1);
       check(!roomPut("bed"), "preview placed furniture");
-      buy(bed, 300);
+      buy(bed, 120);
       check(roomPut("bed") === bed.id, "did not place purchase");
       shopAction("b_box");
       check(!overlay && roomPut("bed") === "b_box", "owned bed");
       S.room.own.push("w_stripe");
-      check(shopPrice(sets[1]) === 500, "no credit for part of a style");
-      buy(pick("bedroom", "b_rain"), 300);
-      check(styleNow(ROOMS[0]).id === "b_rain" && shopPrice(sets[1]) === 200, "style credit");
-      buy(pick("sets", sets[1].id), 200);
+      check(shopPrice(sets[1]) === 150, "no credit for part of a style");
+      buy(pick("bedroom", "b_rain"), 120);
+      check(styleNow(ROOMS[0]).id === "b_rain" && shopPrice(sets[1]) === 30, "style credit");
+      buy(pick("sets", sets[1].id), 30);
       check(new Set(S.room.own).size === S.room.own.length, "room duplicates");
       const pu = shopList("help")[0], count = S.pu[pu.id];
       buy(pick("help", pu.id), pu.item.price);
@@ -1433,9 +1433,9 @@
       const paid = this.chooseRoute("treat", beds[1]), balance = S.coins;
       this.frames(1, 0.4); buttons[0].onTap();
       confirmRoute(paid);
-      if (assist || slides || S.coins !== balance || paid.cost !== 35) return "cancelled Paw charged coins";
+      if (assist || slides || S.coins !== balance || paid.cost !== 20) return "cancelled Paw charged coins";
       confirmRoute(this.chooseRoute("treat", beds[1])); while (assist) assistStep();
-      if (S.coins !== balance - 35 || S.pu.treat || !usedPowerup) return "wrong coin price for Paw";
+      if (S.coins !== balance - 20 || S.pu.treat || !usedPowerup) return "wrong coin price for Paw";
     },
     memoryCheck(steps) {
       this.reset(this.emptySave());
@@ -1713,7 +1713,7 @@
         point("pointerdown"); this.frames(1, .3); point("pointerup");
         if (S.coins !== 60 || buttons.length !== 2 || toastMsg.t || buttons.some(b => b.notice)) return "obscured or premature debit";
         point("pointerdown"); point("pointerup");
-        if (S.coins || S.hat !== "bow") return "visible Buy failed";
+        if (S.coins !== 35 || S.hat !== "bow") return "visible Buy failed";
         this.frames(1, 2);
         if (!toastMsg?.sticky || !buttons.some(b => b.notice)) return "lost suspended warning";
         let hit = false;
@@ -1733,7 +1733,7 @@
         render();
         if (!words.includes("60 coins to start") || overlay) return "no balance during preview";
         pickHat("bow"); this.frames(1, .5);
-        if (!words.includes(t("buy_left", 0)) || S.coins !== 60) return "remaining balance";
+        if (!words.includes(t("buy_left", 35)) || S.coins !== 60) return "remaining balance";
       } finally { label = original; }
     },
     legacyChapterStickers() {
@@ -2175,6 +2175,48 @@
         if (run(60).peak) return "Calm bed wobbles";
       } finally { S.calm = was; }
     },
+    fairPrices() {
+      const all = ROOM_ITEMS.filter(it => !it.secret).concat(HATS, NECKS), sum = all.reduce((n, it) => n + it.price, 0);
+      const wins = LEVELS.length * 25 + LEVELS.length / CHAPTER_SIZE * 50;
+      if (sum > wins) return "everything costs " + sum + ", but the levels only pay " + wins;
+      if (all.some(it => it.price < 0 || it.price % 5)) return "odd price";
+      if (POWERUPS.some(p => p.price > 20)) return "help costs more than one good level";
+      for (const q of shopList("sets")) if (q.item.price >= q.parts.reduce((n, p) => n + shopRetail(p), 0)) return q.id + " saves nothing";
+    },
+    matScratch() {
+      const was = S.calm;
+      try {
+        S.calm = false; go("home"); this.frames(3);
+        const b = homeCat.life; b.next = b.dwell = b.blinkAt = 1e9; b.action = b.reaction = null;
+        const { cx, cushY, cs } = homeStage(), q = () => beanOffsets(b);
+        b.reaction = null; beanReact(b, "mat", 1);
+        let touched = 0, air = 0, last = { ...q() };
+        for (let i = 0; i < 230; i++) {
+          update(1 / 60); render();
+          const now = { ...q() };
+          if (b.reaction?.zone === "mat") {
+            if (now.scratch > .95) { if (!now.liftL || !now.liftR) touched++; if (now.liftL || now.liftR) air++; if (now.liftL && now.liftR) return "both paws left the mat"; }
+            if (Math.abs(now.shift - last.shift) > 2.4 || Math.abs(now.scratch - last.scratch) > .2) return "jerky at " + i;
+          }
+          last = now;
+        }
+        if (touched < 60 || air < 30) return "no alternating pulls " + touched + "," + air;
+        if (q().scratch || b.reaction) return "never finished";
+        // Interrupt every part of it. The next pose has to start where this one was.
+        for (let k = 4; k < 210; k += 14) {
+          b.reaction = null; b.startled = -9; beanReact(b, "mat", 1);
+          for (let i = 0; i < k; i++) beanAdvance(b, 1 / 60);
+          const before = { ...q() }; beanReact(b, "head", 1); const after = q();
+          for (const key of ["shift", "lean", "nod", "scratch", "rakeL", "rakeR", "crouch"])
+            if (Math.abs(before[key] - after[key]) > .01) return key + " jumps when interrupted";
+          b.reaction = null;
+        }
+        for (const calm of [false, true]) {
+          S.calm = calm; const life = beanLife("room", () => .3);
+          for (let i = 0; i < 2400; i++) { beanAdvance(life, 1 / 30); if (life.action?.name === "scratch") return "scratches thin air in My room"; }
+        }
+      } finally { S.calm = was; homeCat.life = null; }
+    },
     nudgesAreOnlyForShow() {
       startLevel(24, false, false, true); overlay = null;
       const before = JSON.stringify(snapshot());
@@ -2184,6 +2226,7 @@
     },
   };
   Object.assign(LIB, softBedChecks);
+
   /* ----- end SOFTBEDS ----- */
 
   /* ==================================================================

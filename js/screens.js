@@ -77,12 +77,34 @@ function fitLabel(text, x, y, size, maxW, color, weight) {
   label(text, x, y, size, color, weight || 700, "center", maxW);
 }
 // A round cushion. "cols": its edge, top and middle colors (orange unless given).
+// Lit from the upper left like the puzzle beds: a round roll, a stitched
+// groove and a soft top. Painted once for each size and color.
+const cushionArt = new Map();
 function cushion(x, y, s, cols) {
-  const [edge, top, mid] = cols || ["#B9590A", "#FF8A1F", "#FFE3B8"];
-  ctx.fillStyle = "rgba(20, 28, 90, 0.18)"; oval(x, y + s * 0.08, s * 0.62, s * 0.3); ctx.fill();
-  ctx.fillStyle = edge; oval(x, y + s * 0.02, s * 0.62, s * 0.3); ctx.fill();
-  ctx.fillStyle = top; oval(x, y, s * 0.56, s * 0.25); ctx.fill();
-  ctx.fillStyle = mid; oval(x, y - s * 0.01, s * 0.44, s * 0.17); ctx.fill();
+  const [edge, top, mid] = cols || ["#B9590A", "#FF8A1F", "#FFE3B8"], dpr = cv.width / W || 1;
+  const size = Math.ceil(s * dpr / 8) * 8, id = edge + top + mid + size;
+  let art = cushionArt.get(id);
+  if (!art) {
+    if (cushionArt.size > 24) cushionArt.clear();
+    art = document.createElement("canvas");
+    art.width = Math.ceil(size * 1.32); art.height = Math.ceil(size * .76);
+    const g = art.getContext("2d"), k = size;
+    g.translate(art.width / 2, art.height / 2 - k * .03);
+    const ring = (dy, rx, ry, fill) => { g.beginPath(); g.ellipse(0, k * dy, k * rx, k * ry, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+    const light = (x0, y0, x1, y1, ...stops) => { const p = g.createLinearGradient(x0 * k, y0 * k, x1 * k, y1 * k); stops.forEach((c, i) => p.addColorStop(i / (stops.length - 1), c)); return p; };
+    ring(.08, .63, .30, "rgba(20, 28, 90, 0.18)");
+    ring(.035, .62, .30, light(-.5, 0, .5, .2, edge, mix(edge, INK, .22)));
+    ring(0, .605, .275, light(-.4, -.25, .35, .28, mix(top, "#FFFFFF", .42), top, mix(top, edge, .55)));
+    ring(-.004, .50, .212, mix(top, edge, .62));
+    ring(.006, .487, .20, light(-.35, -.18, .3, .2, mix(mid, top, .30), mid, mix(mid, "#FFFFFF", .6)));
+    g.beginPath(); g.ellipse(0, k * .004, k * .452, k * .175, 0, 0, Math.PI * 2);
+    g.setLineDash([k * .022, k * .018]); g.lineCap = "round"; g.lineWidth = k * .007; g.strokeStyle = mix(top, edge, .35); g.stroke();
+    g.setLineDash([]); g.beginPath(); g.ellipse(0, -k * .012, k * .555, k * .243, 0, Math.PI * 1.08, Math.PI * 1.52);
+    g.lineWidth = k * .018; g.strokeStyle = "rgba(255,255,255,.55)"; g.stroke();
+    cushionArt.set(id, art);
+  }
+  const w = art.width / size * s, h = art.height / size * s;
+  ctx.drawImage(art, x - w / 2, y - h / 2 + s * .03, w, h);
 }
 
 /* ==================================================================
@@ -250,13 +272,13 @@ function beanStyle(nod, lean, lids, pupil, ears, wrap, curl, content, tempo, fav
 const BEAN_CHANNELS = ["nod", "lean", "lids", "pupil", "ears", "wrap", "curl", "content"];
 const BEAN_MOODS = {
   //                  nod   lean   lids pupil  ears  wrap  curl mouth closed, tempo, favourite cues
-  happy:        beanStyle(-1.2,  .018, .12, 1.05, -.2, .00, .94, .00, 1.05, "paw knead flick"),
+  happy:        beanStyle(-1.2,  .018, .12, 1.05, -.2, .00, .94, .00, 1.05, "paw knead flick scratch"),
   curious:      beanStyle(-2.6, -.035, .00, 1.14, -.7, .08, .46, .65, 1.08, "look tilt curiosity"),
   sleepy:       beanStyle( 4.2, -.046, .92,  .90, 1.1, .48, .00, 1.0,  .82, "droop yawn stretch"),
-  excited:      beanStyle(-3.4,  .045, .00, 1.21, -.6, .00, .24, .00, 1.18, "paw curiosity flick"),
+  excited:      beanStyle(-3.4,  .045, .00, 1.21, -.6, .00, .24, .00, 1.18, "paw curiosity flick scratch"),
   relaxed:      beanStyle( 1.4, -.012, .23,  .96,  .5, .32, .08, .92,  .90, "wash shift stretch"),
   surprised:    beanStyle(-3.8,  .000, .00, 1.27,  -1, .00, .00, .78, 1.2, "look"),
-  playful:      beanStyle(-.5,  -.065, .04, 1.17, -.4, .14, .65, .06, 1.14, "paw tilt flick"),
+  playful:      beanStyle(-.5,  -.065, .04, 1.17, -.4, .14, .65, .06, 1.14, "paw tilt flick scratch"),
   affectionate: beanStyle( 1.6,  .058, .32, 1.08,  .8, .17, .83, .40,  .92, "knead shift wash"),
 };
 const BEAN_ACTIONS = {
@@ -265,6 +287,7 @@ const BEAN_ACTIONS = {
   shift: [1.65, 6, 2], paw: [1, 7, 2], flick: [1.1, 4, 3],
   wash: [2.8, 18, 2], stretch: [1.7, 16, 1], knead: [2.5, 10, 2],
   droop: [2.5, 12, 1], yawn: [2.1, 16, 1], invite: [1.95, 5, 0],
+  scratch: [3.6, 13, 4],                         // rakes her cushion. Home only: My room has rugs and posts
 };
 const BEAN_QUIET = ["look", "tilt", "invite"];
 const BEAN_KEYS = Object.keys(BEAN_ACTIONS);
@@ -290,7 +313,7 @@ function beanMood(b, mood, now, dwell) {
 }
 function beanAction(b, name, now) {
   const [duration, rest] = BEAN_ACTIONS[name];
-  const rate = name === "wash" || name === "knead" ? 1 : BEAN_MOODS[b.mood].tempo;
+  const rate = name === "wash" || name === "knead" || name === "scratch" ? 1 : BEAN_MOODS[b.mood].tempo;
   const end = now + duration / rate, side = b.random() < .5 ? -1 : 1;
   b.action = { name, at: now, end, rate, side };
   b.cool[name] = end + rest;
@@ -327,6 +350,7 @@ function beanDecide(b, now, free) {
   }
   let total = 0, chosen;
   for (const name of BEAN_KEYS) {
+    if (name === "scratch" && (!home || tired)) continue;
     if (now < b.cool[name] || (S.calm && !BEAN_QUIET.includes(name))) continue;
     let weight = BEAN_ACTIONS[name][2];
     if (BEAN_MOODS[b.mood].favourites.includes(name)) weight *= 3;
@@ -335,6 +359,8 @@ function beanDecide(b, now, free) {
     total += weight;
     if (weight && random() * total < weight) chosen = name;
   }
+  // Show it early in each visit, once she has settled.
+  if (home && !S.calm && !tired && now > 4 && b.cool.scratch === undefined) chosen = "scratch";
   if (chosen) beanAction(b, chosen, now);
   else b.next = now + .6;
 }
@@ -382,33 +408,66 @@ function beanReact(b, zone, side, stroke = false) {
   }
   b.action = b.print = null;
   const duration = S.calm ? .48 : zone === "head" ? 1.85 : zone === "nose" ? .62 :
-    zone === "surprised" ? .72 : zone === "tail" ? 1.15 : 1.05;
+    zone === "surprised" ? .72 : zone === "tail" ? 1.15 : zone === "mat" ? BEAN_ACTIONS.scratch[0] : 1.05;
   b.reaction = { zone, side, at: now, from, plume, end: now + duration };
   b.next = now + duration + 1.35;
-  const mood = zone === "surprised" ? zone : zone === "belly" ? "playful" :
+  const mood = zone === "surprised" ? zone : zone === "belly" || zone === "mat" ? "playful" :
     zone === "paw" ? "excited" : zone === "nose" || zone === "tail" ? "curious" :
     b.affection > 1.35 ? "affectionate" : "happy";
   beanMood(b, mood, now, mood === "surprised" ? .42 : 5);
+}
+/* ---------- scratching the mat ----------
+   A sniff and a crouch, seven pulls with alternating paws, then a happy shake.
+   Each pull starts far out with the claws down, drags the cloth toward her, and
+   comes back through the air. Everything is a function of its age in seconds. */
+const MAT_START = .52, MAT_RATE = 1.55, MAT_PULL = .56, MAT_END = MAT_START + 3.5 / MAT_RATE;
+const matTurn = (t, side) => (t - MAT_START) * MAT_RATE - (side > 0 ? .5 : 0);
+// 0: paw far out. 1: pulled right in. Eased, so claws catch before the cloth moves.
+function matPull(t, side) {
+  const turn = matTurn(t, side), u = turn - Math.floor(turn);
+  if (turn < 0) return 0;
+  return u < MAT_PULL ? catSine(u / MAT_PULL) : 1 - catSine((u - MAT_PULL) / (1 - MAT_PULL));
+}
+function matLift(t, side) {
+  const turn = matTurn(t, side), u = turn - Math.floor(turn);
+  return turn < 0 || u < MAT_PULL ? 0 : catArc(u - MAT_PULL, 1 - MAT_PULL);
+}
+function matPose(q, t) {
+  const amount = petBeat(t, .24, MAT_START, MAT_END - .04, MAT_END + .28), sniff = catPulse(t, .56);
+  const left = matPull(t, -1), right = matPull(t, 1), rock = left - right, done = t - MAT_END - .16;
+  q.scratch = amount; q.rakeL = left; q.rakeR = right;
+  q.liftL = matLift(t, -1); q.liftR = matLift(t, 1);
+  q.shift = -5 * rock * amount; q.lean = .085 * rock * amount;
+  q.tilt = -.13 * rock * amount + .20 * Math.sin(done * 36) * catPulse(done, .58);
+  q.nod = 7 * sniff + 8 * amount + 1.4 * Math.abs(rock) * amount;
+  q.crouch = Math.max(.55 * sniff, amount);
+  q.gaze = 4.2 * Math.max(sniff, amount);
+  q.ear = -.62 * amount + .9 * Math.sin(done * 36 - .7) * catPulse(done, .58);
+  q.blink = .34 * amount + .9 * catPulse(done, .58);
+  q.smile = petBeat(t, MAT_END + .55, MAT_END + .72, 3.42, 3.6);
 }
 // Capture each joint's delayed value on interrupt, including the white tip.
 function beanTail(b, lag, curl) {
   const r = b.reaction, a = b.action;
   if (r) {
     const t = b.now - r.at - lag;
-    const target = r.zone !== "tail" ? 0 : curl ? 1.45 * catPulse(t - .29, .72) :
+    const target = r.zone === "mat" ? matTail(t, curl) : r.zone !== "tail" ? 0 : curl ? 1.45 * catPulse(t - .29, .72) :
       .13 * catPulse(t - .08, .42) - .04 * catPulse(t - .45, .44);
     const index = (curl ? 8 : 0) + Math.round(7 * lag / CAT_TAIL_LAG);
     return lerp(r.plume[index], target, catEase(b.now - r.at, .16));
   }
+  if (a?.name === "scratch") return matTail(b.now - a.at - lag, curl);
   if (a?.name !== "flick") return 0;
   const t = (b.now - a.at - lag) * a.rate;
   return curl ? catPulse(t - .18, .84) : .09 * catPulse(t, .56);
 }
+const matTail = (t, curl) => petBeat(t, .2, .6, MAT_END, MAT_END + .4) * (curl ? .75 : .10 * Math.sin((t - MAT_START) * Math.PI * MAT_RATE));
 function beanOffsets(b, now = b.now) {
   const q = b.pose, a = b.action, r = b.reaction;
   q.nod = q.lean = q.tilt = q.look = q.skull = q.gaze = q.blink = q.smile = q.nose = 0;
   q.left = q.right = q.ear = q.shift = q.hop = q.pawL = q.pawR = q.knead = 0;
   q.stretch = q.yawn = q.wash = q.wipe = q.lick = q.tuck = 0;
+  q.scratch = q.rakeL = q.rakeR = q.liftL = q.liftR = q.crouch = 0;
   const print = b.print;
   q.place = print ? print.side * .23 * catEase((now - print.at) * print.rate - .36, .42) *
     catEase(print.until - now, .48) : 0;
@@ -442,17 +501,19 @@ function beanOffsets(b, now = b.now) {
       q[side < 0 ? "left" : "right"] = catPulse(t, .36);
       q.look = side * petBeat(t, 0, .17, .42, .92);
       q.skull = side * petBeat(t, .08, .27, .5, 1);
-    } else if (r.zone === "surprised") {
+    } else if (r.zone === "mat") matPose(q, t);
+    else if (r.zone === "surprised") {
       q.hop = 4.2 * catArc(t - .11, .29);
       q.nod = 1.8 * catPulse(t, .11) + 1.3 * catPulse(t - .40, .18);
       q.ear = -1.05 * catPulse(t, .42); q.tuck = q.hop * .08;
     }
     // A paw at the brow has twice as far to travel as a resting mitten.
     // Fade its contact once, keeping the outgoing target fixed in rig space.
-    const mix = catEase(t, r.from.wash || r.from.stretch ? .20 : .16);
+    const mix = catEase(t, r.from.wash || r.from.stretch || r.from.scratch ? .20 : .16);
     if (mix < 1) {
       for (const key in q) q[key] = lerp(r.from[key], q[key], mix);
       q.wipe = r.from.wipe;
+      if (r.zone !== "mat") { q.rakeL = r.from.rakeL; q.rakeR = r.from.rakeR; }     // claws lift straight off the cloth
     }
   } else if (a) {
     const t = (now - a.at) * a.rate;
@@ -473,6 +534,7 @@ function beanOffsets(b, now = b.now) {
         q.knead = petBeat(t, 0, .25, 2.04, 2.5) * Math.sin(t * Math.PI * 2.2);
         q.shift = 1.5 * q.knead; q.nod = 1.3 * q.knead ** 2;
         q.smile = .94 * catPulse(t, 2.5); break;
+      case "scratch": matPose(q, t); break;
       case "stretch":
         q.stretch = petBeat(t, .14, .72, 1, 1.7); q.blink = q.stretch;
         q.nod = 2 * catPulse(t, .32) - 3 * q.stretch; break;
@@ -551,7 +613,8 @@ function beanPose(b, o, weight = 1) {
   o.yawn = (o.yawn || 0) + motion * q.yawn;
   o.kneadL = (o.kneadL || 0) + motion * q.knead;
   o.kneadR = (o.kneadR || 0) - motion * q.knead;
-  if (q.wash || q.pawL || q.pawR || q.place) {
+  if (q.crouch) o.haunch = (o.haunch || 0) - 5.2 * motion * q.crouch;
+  if (q.wash || q.pawL || q.pawR || q.place || q.scratch) {
     // Mix targets as well as weights, so a wiping paw can flow directly
     // into a high five on either side without dropping back to the floor.
     const l = Math.max(0, -q.place), r = Math.max(0, q.place);
@@ -564,6 +627,16 @@ function beanPose(b, o, weight = 1) {
     hands[-1].y = lerp(16, 15 - 21 * q.wipe, wash) + (l ? 19 * l / left : 0);
     hands[1].amount = motion * right;
     hands[1].y = 16 + (r ? 19 * r / right : 0);
+    for (let d = -1; d <= 1; d += 2) {
+      const hand = hands[d], pull = d < 0 ? q.rakeL : q.rakeR, up = d < 0 ? q.liftL : q.liftR;
+      const own = d < 0 ? left : right, sum = own + q.scratch, mat = sum ? q.scratch / sum : 0;
+      hand.planted = d < 0 || mat > 0;
+      if (d > 0) hand.x = 25;
+      if (!mat) continue;
+      hand.x = lerp(hand.x, d * lerp(20, 8, pull), mat);
+      hand.y = lerp(hand.y, lerp(41, 32, pull) - 9 * up, mat);
+      hand.amount = motion * Math.min(1, sum);
+    }
     o.contact = hands;
   }
   o.wrap = Math.max(o.wrap || 0, motion * m.wrap);
@@ -670,7 +743,14 @@ function beanDown(e) {
     beanPointer = { id: e.pointerId, visit: box.visit, room: pet.room, item: roomShow(box.visit), b };
     return;
   }
-  if (!hit) return;
+  if (!hit) {
+    // A tap on the mat itself: she takes the hint.
+    if (screen === "home" && !S.calm && b.reaction?.zone !== "mat" && !giftReady()) {
+      const { cx, cushY, cs } = homeStage();
+      if (Math.hypot((x - cx) / (.52 * cs), (y - cushY) / (.25 * cs)) < 1) beanReact(b, "mat", x < cx ? -1 : 1);
+    }
+    return;
+  }
   beanPointer = { id: e.pointerId, b, zone: hit.zone };
   b.held = true;
   b.finger.outside = b.finger.returned = null;
@@ -808,11 +888,53 @@ function cushionSink(hop, land) {
   const impulse = land > 0 && land < .55 ? .135 * Math.exp(-12 * land) * Math.sin(20 * land) : 0;
   return .032 * (1 - catEase(hop, 3.8)) + impulse;
 }
-function homeSupport(cx, y, s, hop, land) {
-  const sink = cushionSink(hop, land), drop = s * .256 * sink;
+// Three claw grooves for every pull. They follow the mitten in, then the
+// springy cover slowly closes over them again.
+function matCloth(s, q, t) {
   ctx.save();
-  ctx.translate(cx, y + drop); ctx.scale(1 + .3 * sink, 1 - sink);
+  oval(0, 0, s * .448, s * .20); ctx.clip();
+  ctx.lineCap = "round";
+  for (let k = 0; k < 7; k++) {
+    const d = k % 2 ? 1 : -1, age = t - MAT_START - k / (MAT_RATE * 2), pull = catSine(age * MAT_RATE / MAT_PULL);
+    const left = q.scratch ? 1 - catEase(age - .42, .95) : 0;
+    if (age <= 0 || !left) continue;
+    const drift = (k % 3 - 1) * s * .022, x0 = d * s * .235 + drift, x1 = d * s * lerp(.235, .085, pull) + drift * .5;
+    const y0 = s * .125, y1 = s * lerp(.125, -.045, pull);
+    for (let layer = 0; layer < 2; layer++) {
+      ctx.globalAlpha = Math.min(1, q.scratch * 1.6) * left;
+      ctx.strokeStyle = layer ? "#FFF7FA" : "#D9688A"; ctx.lineWidth = s * (layer ? .006 : .0135);
+      const o = layer * s * .009;
+      ctx.beginPath();
+      for (let i = -1; i <= 1; i++) {
+        ctx.moveTo(x0 + i * s * .036 + o, y0 + s * .012 * (1 - Math.abs(i)));
+        ctx.quadraticCurveTo(x0 + i * s * .034 + o, lerp(y0, y1, .6), x1 + i * s * .027 + o, y1);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+// Fluff works loose near the end of each pull and drifts down beside her.
+function matFluff(b, cx, y, s) {
+  const r = b.reaction, a = b.action, since = r?.zone === "mat" ? r.at : a?.name === "scratch" ? a.at : null;
+  if (since == null || S.calm) return;
+  const t = b.now - since, last = Math.floor((t - MAT_START) * MAT_RATE * 2);
+  for (let k = Math.max(0, last - 3); k <= Math.min(6, last); k++) {
+    const side = k % 2 ? 1 : -1, age = t - MAT_START - k / (MAT_RATE * 2) - .13, u = age / .92;
+    if (u <= 0 || u >= 1) continue;
+    const out = .29 + .23 * catSine(u) + .02 * (k % 3), high = .23 * catArc(u, 1.25) - .06 + .02 * (k % 2);
+    particle("puff", cx + side * s * out, y - s * high, s * (.15 + .035 * (k % 3)), .1 + .9 * u, k % 3 ? 2 : 1);
+  }
+}
+function homeSupport(cx, y, s, hop, land, b) {
+  const q = b && beanOffsets(b);
+  const sink = cushionSink(hop, land), drop = s * .256 * sink;
+  // Her weight moves from paw to paw, and the stuffing follows it.
+  const tug = S.calm || !q ? 0 : 1.25 * q.scratch * (q.rakeL - q.rakeR) + .8 * q.knead;
+  ctx.save();
+  ctx.translate(cx + tug * s * .02, y + drop); ctx.rotate(-.034 * tug); ctx.scale(1 + .3 * sink, 1 - sink);
   cushion(0, 0, s * .8, PINK_BED);
+  if (q?.scratch && !S.calm) matCloth(s, q, b.now - (b.reaction?.zone === "mat" || !b.action ? b.reaction?.at ?? b.now : b.action.at));
   ctx.restore();
   contactShadow(cx, y + drop - .018 * s, .35 * s, .058 * s, hop / 7);
   return drop;
@@ -855,10 +977,11 @@ function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
   if (supportY != null) {
     const r = h.life?.reaction;
     const land = r?.zone === "surprised" ? h.life.now - r.at - .40 : tap - .52;
-    cy += homeSupport(cx, supportY, s, pose.hop, land);
+    cy += homeSupport(cx, supportY, s, pose.hop, land, h.life);
   }
   if (h.life) {
     beanDraw(h.life, cx, cy, s, S.hero, pose);
+    if (supportY != null) matFluff(h.life, cx, supportY, s);
     if (h.fx.length) {
       const root = ctx.getTransform(), top = (h.life.bounds.top * h.life.bounds.ratio - root.f) / root.d;
       const { stageTop, stageH, cx, cs } = homeStage();
@@ -1763,9 +1886,9 @@ function buyPowerup(id) {
 // Shop entries refer to the original items. Prices and ownership are read again on each
 // purchase, so a gift or a piece bought in Decorate always counts towards a collection.
 const COLLECTIONS = [
-  { id: "first_nap", price: 180, ids: ["bow", "b_box", "y_yarn"] },
-  { id: "rainy_afternoon", price: 650, ids: ["cap", "b_rain", "c_round"] },
-  { id: "little_royalty", price: 1200, ids: ["crown", "bowtie", "d_gold"] },
+  { id: "first_nap", price: 75, ids: ["bow", "b_box", "y_yarn"] },
+  { id: "rainy_afternoon", price: 210, ids: ["cap", "b_rain", "c_round"] },
+  { id: "little_royalty", price: 420, ids: ["crown", "bowtie", "d_gold"] },
 ];
 const shopWear = q => q.kind === "hat" || q.kind === "neck";
 const shopDecor = q => q.kind === "room" || q.kind === "style";
