@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --mat [baseline git ref]
 // node tools/check-catanim.js --fixanim [baseline git ref]
 // node tools/check-catanim.js --animfix [baseline git ref]
 // node tools/check-catanim.js --polish [baseline git ref]
@@ -417,7 +418,9 @@ function harness() {
     const mittens = [], paw = catPaw;
     catPaw = (C, paint, x, y) => {
       const { a, b, c, d, e, f } = ctx.getTransform();
-      mittens.push({ x: e + x * a + y * c, y: f + x * b + y * d });
+      // Bottom of the toe curve including the half stroke, in room units.
+      mittens.push({ x: e + x * a + y * c, y: f + x * b + y * d,
+        toe: f + x * b + y * d + 5.75 * d + 1.107 * Math.hypot(b,d) });
     };
     const metrics = {};
     function check(kind, error, limit) {
@@ -427,6 +430,20 @@ function harness() {
     }
     const distance = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
     function contact(m) {
+      if (m.bow===1 && m.matTime>=0 && m.matTime<pet.at.plan.pulls*.32) {
+        assert.equal(mittens.length,2);
+        const stroke=Math.floor(m.matTime/.32), u=m.matTime-stroke*.32;
+        const unit=m.s*catFit(CAT_SHAPES[S.hero],S.hat,1)/100;
+        for (let j=0;j<2;j++) {
+          const paw=mittens[j], moving=j===stroke%2;
+          const print=Math.min(RH-4,pet.fy+unit*(j?8:.5));
+          if (!moving || u<=.14) check("mat toe",Math.abs(paw.toe-print),.25);
+          if (moving && u>=.2 && u<=.26) assert(print-paw.toe>6*unit,"flat return "+time);
+          const dx=(paw.x-pet.x)/unit;
+          if (!moving) check("braced paw",Math.abs(dx-(j?25:48)),.01);
+          else if (u>.122 && u<.15) assert(dx<(j?10:34),"short mat pull");
+        }
+      }
       if (m.scratch === 1) {
         assert.equal(mittens.length, 2);
         const half = gesture === "o_cactus" ? 12 : 8;
@@ -540,6 +557,11 @@ function harness() {
         pet.pawSide = side;
         pet.feather = { weight: 1, x: side > 0 ? 360 : 0, y: 0 };
         sample("tapPaw", 1, t => { pet.paw = catPulse(t, 1); pet.feather.y = t * 440; });
+      }
+      for (const sp of ["rug","krug"]) {
+        reset(key,hat,neck); visit(sp,sp==="rug"?"u_paw":"kru_fish");
+        pet.at.plan=petPlan(pet.at,{random:()=>.2});
+        sample(sp,3.4);
       }
       reset(key, hat, neck); pet.stretch = 0; sample("stretch", 1.4);
       reset(key, hat, neck); pet.smile = 1; sample("knead", 1);
@@ -2963,7 +2985,7 @@ function roomBFixture() {
     }
   }
   function paint() {
-    buttons = []; ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
+    particlesDrawn=0; buttons = []; ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
     return {cv, ...roomAt, x:pet.x, y:pet.fy};
   }
   function advance(t,hz=96) {
@@ -3128,9 +3150,204 @@ function roomBFixture() {
       }
     }
   }
-  return {setup,paint,advance,run,tail,guard};
+  function scene(view,sp,id,hero="k",walk=false) {
+    setup(view,12345);
+    S.hero=hero; S.neck=hero==="k" && id ? "sweater" : "";
+    if (id) S.room.put[sp]=id;
+    if (sp==="floor") { S.room.put={}; pet=newPet(); }
+    const to=sp==="floor" ? {...petHome(),sp,pose:"mat"} : petDestination(sp);
+    to.plan=petPlan(to,{random:()=>sp==="gtoy" ? .9 : .2});
+    if (walk) {
+      to.plan=petPlan(to,{random:()=>.6});
+      petGo(pet,to);
+      return pet.move.dur-pet.move.t;
+    }
+    petArrive(pet,to); pet.rest=0;
+  }
+  function matGuard(raster) {
+    const rugs = ROOM_ITEMS.filter(q=>q.spot==="rug" || q.spot==="krug");
+    let spread=0, interruptions=0, peak=0;
+    const sample = m => {
+      const contact=petContact(pet,m);
+      const fields=[m.x,m.y,m.sx,m.sy,m.head,m.haunch,m.angle,m.shift,m.bow,m.press,m.flip,
+        m.rake,m.postAngle,m.scratch,m.smile,m.roll,m.tailWag(.12)];
+      for (const d of [-1,1]) {
+        const pt=contact?.[d];
+        fields.push(pt?.amount || 0,pt?.x ?? 0,pt?.y ?? 0);
+      }
+      return fields;
+    };
+    const surface = () => {
+      ctx.clearRect(0,0,W,H);
+      drawThing(pet.at.sp,pet.at.id,petMotion(pet));
+      return ctx.getImageData(0,0,W,H).data;
+    };
+    for (const {spot:sp,id} of rugs) {
+      scene(Number(sp==="krug"),sp,id);
+      const pristine=raster && surface();
+      const m=advance(.94);
+      assert(m.bow===1 && m.press>.96 && m.flip>.96);
+      if (raster) assert.notDeepEqual(surface(),pristine);
+      advance(3.78);
+      assert(!m.press && !m.flip && !m.bow);
+      if (raster) assert.deepEqual(surface(),pristine);
+      for (const u of [.2,.6,.9]) {
+        const plan=petPlan(pet.at,{random:()=>u});
+        assert.equal(plan.pulls,u<.75?6:0);
+        assert.equal(!!plan.hold,u>.48);
+        pet.at.plan=plan; pet.since=time-plan.rollAt-1;
+        assert.equal(petMotion(pet).roll,u>.48?1:0);
+      }
+    }
+    for (const sp of ["rug","krug","floor","post"]) {
+      const view=Number(sp==="krug");
+      let trace;
+      for (const hz of [30,60,120]) {
+        scene(view,sp);
+        const run=[];
+        for (let i=1;i<=hz*(sp==="floor"?2.8:sp==="post"?3.3:3.9);i++) {
+          const m=advance(i/hz,hz);
+          if (i%(hz/30)) continue;
+          run.push(...sample(m));
+          if (raster && i%(hz/10)===0) {
+            paint();
+            assert(particlesDrawn<=24);
+            const h=pet.life.bounds;
+            run.push(h.hx,h.hy,...h.plume);
+          }
+        }
+        trace ||= run;
+        assert.equal(run.length,trace.length);
+        run.forEach((v,i)=>spread=Math.max(spread,Math.abs(v-trace[i])));
+        assert(spread<1e-7,sp+" rate spread "+spread);
+      }
+      scene(view,sp);
+      advance(1.02);
+      if (raster) {
+        paint();
+        if (sp!=="floor") assert(particlesDrawn>0 && particlesDrawn<=24);
+      }
+      S.calm=true;
+      for (const t of [1.03,1.24,1.47,2.1,2.62]) {
+        const m=advance(t,30);
+        if (raster) paint();
+        assert(!m.bow && !m.press && !m.matWeight && !m.flip && !m.postAngle &&
+          !m.scratch && !m.tailWag(.12) && !petContact(pet,m) && !particlesDrawn, "Calm "+sp);
+      }
+
+      scene(view,sp);
+      paint();
+      const dest=pet.at;
+      // Exercise each exit on every 60 Hz sample, including the second
+      // post bout and the transition from the bow to a roll.
+      dest.plan=petPlan(dest,{random:()=>sp==="post" ? .9 : .6});
+      for (let frame=0;frame<dest.plan.duration*60;frame++) {
+        for (const exit of ["tap","feather","leave","decorate"]) {
+          roomFx.length=0; decorating=false; roomPaused=null;
+          time=0; pet.tapT=pet.purred=-9; pet.feather=null; pet.aside=false; petArrive(pet,dest);
+          time=pet.clock=frame/60;
+          const before=sample(petMotion(pet));
+          if (exit==="tap") { pet.pets=0; petCat(true); }
+          if (exit==="feather") dragFeather(pet,180,280);
+          if (exit==="leave") roomLeave();
+          if (exit==="decorate") { decorating=true; petPlace(pet); }
+          const after=sample(petMotion(pet));
+          before.forEach((x,i)=>assert(Math.abs(x-after[i])<1e-7,sp+" snapped on "+exit+" "+frame+" field "+i));
+          let prev=pet.motion.bow+pet.motion.scratch;
+          for (let j=1;j<=22;j++) {
+            time=(frame+j)/60;
+            const m=petMotion(pet), weight=m.bow+m.scratch;
+            peak=Math.max(peak,Math.abs(weight-prev));
+            assert(weight<=prev+1e-8 && peak<.071);
+            prev=weight;
+          }
+          assert(!prev && !pet.motion.roll && !pet.motion.press && !pet.motion.flip && !pet.motion.postAngle);
+          interruptions++;
+        }
+      }
+      // Follow the painted paw beyond the release. A smooth outgoing
+      // weight alone can hide a one-frame switch to a raised wrist.
+      for (const feather of [true,false]) for (const t of [.46,.93,1.25,1.68,2.05]) {
+        decorating=false; roomPaused=null;
+        scene(view,sp); roomAt=roomLayout(0); advance(t,60);
+        const track = () => {
+          particlesDrawn=0;
+          drawPetBody(pet,petMotion(pet));
+          const h=pet.life.bounds, points=[];
+          for (const d of [-1,1]) {
+            const pt=h.mittens[d];
+            points.push(h.x+h.a*pt.x+h.c*pt.y,h.y+h.b*pt.x+h.d*pt.y);
+          }
+          return points;
+        };
+        let prev=track();
+        if (feather) dragFeather(pet,240,200);
+        else { beanReact(pet.life,"paw",1); petCat(true); }
+        for (let i=1;i<=38;i++) {
+          advance(t+i/60,60);
+          const xy=track();
+          for (const j of [0,2]) {
+            const delta=Math.hypot(xy[j]-prev[j],xy[j+1]-prev[j+1]);
+            assert(delta<(sp==="post"?9:6),sp+" wrist jump "+delta+" at "+t+" + "+i);
+          }
+          prev=xy;
+        }
+      }
+      decorating=false; roomPaused=null;
+    }
+    setup(0,12345); S.room.put={}; pet=newPet(); pet.life.random=()=>0;
+    petIdle(pet); assert.equal(pet.at.sp,"floor");
+    S.room.own=["kru_fish"]; pet=newPet(); pet.life.random=()=>0;
+    petIdle(pet); assert.notEqual(pet.at?.sp,"floor");
+    console.log(rugs.length,"rugs restored,",interruptions,"scratch exits, peak weight step",peak,"rate spread",spread);
+  }
+  return {setup,paint,advance,run,tail,guard,scene,matGuard};
+}
+// Full-width crops of the actual 375 px room. Use the same clock and
+// furnishings on both sides of each comparison.
+function matSheet(ref) {
+  const old = roomBGame(ref), live = roomBGame();
+  const mat = [0,.27,.57,.78,.92,1.01,1.24,1.33,2.52,2.82,3.33,3.77];
+  const post = [.12,.48,.78,.98,1.07,1.3,1.40,1.62,1.94,2.32,2.78,3.18];
+  const watch = [0,.28,.54,.8,1.08,1.33,1.61,1.95,2.27,2.58,2.99,3.64];
+  const chase = [1.7,1.89,2.09,2.3,2.46,2.78,2.95,3.08,3.21,3.34,3.52,3.75];
+  const rows = [];
+  for (const [v,sp,id,name] of [[0,"rug","u_stripe","Bedroom   /   Striped rug"],
+    [0,"rug","u_paw","Bedroom   /   Paw rug"],[1,"krug","kru_fish","Kitchen   /   Fish mat"]]) {
+    for (const [hero,title] of [["k","Bean in sweater"],["f","Frieda"],["g","Meowsy"]])
+      rows.push([live,name+"   /   "+title,v,sp,mat,hero,id]);
+  }
+  rows.push([live,"Bedroom   /   Step on, scratch, then roll",0,"rug",
+    [-1.3,-.86,-.44,.26,.78,1.24,2.52,3.33,4.12,4.49,5.62,7.64],"k","u_round"]);
+  rows.push([live,"Bare floor   /   Bean",0,"floor",[0,.27,.55,.78,.92,1.01,1.24,1.33,1.56,1.83,2.4,2.8]]);
+  for (const [v,sp,times,name] of [[0,"post",post,"Rope post"],[2,"gtoy",chase,"Ball   /   Pounce and return"],
+    [2,"gpond",watch,"Pond   /   Peer down"],[1,"kcounter",watch,"Kitchen   /   Look up at the counter"]]) {
+    for (const g of [old,live]) rows.push([g,(g===old?"Before":"After")+"   /   "+name,v,sp,times]);
+  }
+  const w=375, h=216, stride=h+56, sheet=createCanvas(12*w,rows.length*stride);
+  const c=sheet.getContext("2d");
+  rows.forEach(([g,name,v,sp,times,hero,id],i)=>{
+    const y=i*stride;
+    c.fillStyle=g===old?"#57485c":"#203f50"; c.fillRect(0,y,sheet.width,stride);
+    c.fillStyle="#fff6e2"; c.font="bold 19px Helvetica";
+    c.fillText(name,12,y+23);
+    const arrival=g.scene(v,sp,id,hero,times[0]<0) || 0;
+    times.forEach((t,j)=>{
+      g.advance(arrival+t,120);
+      const {cv,oy,k}=g.paint();
+      const top=Math.round(oy+k*(sp==="post"?142:v===1?154:229));
+      c.drawImage(cv,0,top,w,h,j*w,y+32,w,h);
+      c.fillStyle="#fff6e2"; c.font="15px Helvetica"; c.fillText(t.toFixed(2)+" s",j*w+14,y+stride-7);
+    });
+  });
+  fs.writeFileSync("review-mat.png",sheet.toBuffer("image/png"));
+}
+if(process.argv[2]==="--mat") {
+  matSheet(process.argv[3] || "HEAD");
+  return;
 }
 roomBGame().guard();
+roomBGame().matGuard(createCanvas !== poseCanvas);
 function roomBGame(ref=null) { return companionGame(ref,12345,roomBFixture); }
 // ----- END ROOM-B -----
 
