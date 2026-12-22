@@ -1,5 +1,5 @@
 {
-  "release": "drop-the-bean-v41",
+  "release": "drop-the-bean-v42",
   "entries": {
     "./": {
       "size": 3431,
@@ -30,8 +30,8 @@
       "sha256": "ed900d966d1a5e0489b6674cefb306e29ff6223b6498f854f6161ac3fbcc5ba2"
     },
     "js/room.js": {
-      "size": 187872,
-      "sha256": "8297ac2578642a9f8d90a499eb90f0fd54c509fdc05b1f2bd7f845b2070b3d36"
+      "size": 197859,
+      "sha256": "23900463bc7ae24816cad824cbda225db8186faca11450fdc040906ff5459363"
     },
     "js/kitchen.js": {
       "size": 9413,
