@@ -3306,20 +3306,20 @@ const giftDay = () => 1 + (S.gift.day + 7 - S.gift.waiting % 7) % 7;
 const giftCatKey = () => S.hero;                              // her own cat brings it
 const pickOne = list => list[Math.floor(Math.random() * list.length)];
 // What is in the box. Days 1 to 6: usually coins (20 to 60), sometimes a powerup (22 in 100),
-// rarely a thing for a room she has opened and does not own yet, up to 1500 coins (8 in 100;
+// rarely a thing for a room she has opened and does not own yet, up to 520 coins (8 in 100;
 // never a style piece: those come as a whole Style).
-// Day 7: 150 coins and a powerup, and 3 times in 10 also a room thing up to 3000 coins.
+// Day 7: 150 coins and a powerup, and 3 times in 10 also a room thing up to 1000 coins.
 function rollGift(day) {
   const out = { coins: 0, pu: "", item: "" };
   const pus = POWERUPS.filter(p => puOpen(p.id)).map(p => p.id);
   const items = cap => ROOM_ITEMS.filter(it => it.price > 0 && !it.secret && it.price <= cap && !isPiece(it.spot) && !S.room.own.includes(it.id) && roomOpen(roomOfSpot(it.spot)));
   if (day === 7) {
     out.coins = 150; out.pu = pickOne(pus);
-    if (Math.random() < 0.3) { const list = items(3000); if (list.length) out.item = pickOne(list).id; }
+    if (Math.random() < 0.3) { const list = items(1000); if (list.length) out.item = pickOne(list).id; }
     return out;
   }
   const r = Math.random();
-  if (r < 0.08) { const list = items(1500); if (list.length) { out.item = pickOne(list).id; return out; } }
+  if (r < 0.08) { const list = items(520); if (list.length) { out.item = pickOne(list).id; return out; } }
   if (r < 0.3) { out.pu = pickOne(pus); return out; }
   out.coins = 20 + 5 * Math.floor(Math.random() * 9);
   return out;
