@@ -75,3 +75,10 @@ The cat is a round, soft body carried by two tiny alternating mittens. Four feet
 - **Scratching**: side or strong three-quarter view. The post is taller than the standing cat (about 110 to 115%). Hind feet planted beside it, body stretched tall and leaning in, both forepaws high and together, then alternate long downward pulls (about 26 units, about 320 ms each, 200 ms pull and 120 ms return) while the other paw stays high. Tail low behind the hips for balance. Far arm behind the post edge, near paw in front. Nothing (hat pom-pom included) covers the paws.
 - **Jumps**: about 320 ms crouch and measure, 500 to 750 ms flight, land front paws first, hind 80 to 110 ms later, 220 ms recovery.
 - **Kneading** 2.0 to 2.4 presses per second. **Grooming**: lick paw, wipe cheek, pause, blink.
+
+## Soft beds (2026-12-23)
+
+- Bed art is sculpted once per shape, color and screen size (`bedArt` in js/art.js): a height map lit from the upper left, cached as one picture plus one feathered shadow. Never light it per frame.
+- A bed leans and stretches with its speed on a damped spring (`wobble` in js/play.js), then squashes and settles in about 0.4 seconds. The lean never exceeds 0.2 of a square and never changes the puzzle.
+- Stopping against something nudges it (`jostle`): the next bed wobbles, the next sleeping cat rocks and flicks an ear. Picking up a bed makes its own cats' ears flick.
+- Calm mode has none of this.

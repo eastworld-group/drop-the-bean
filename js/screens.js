@@ -2348,10 +2348,14 @@ function drawFloorCat(r, c, cat, sc, wake) {
     // exactly one, so the cached sleeping head remains pixel-aligned.
     const press = Math.max(0, sc - 1);
     const stir = S.calm ? 0 : 4 * wake * (1 - wake);
-    drawCat(cx, cy + cell * 0.35 * press, cell * 0.95, key, {
+    // A nudge rocks her. When her own bed is picked up, she hears it: one ear, then the other.
+    const jolt = S.calm ? 9 : time - (cat.joltT ?? -9), rock = catPulse(jolt, 0.2) - 0.5 * catPulse(jolt - 0.16, 0.2);
+    const mine = !S.calm && drag && drag.bed.color === cat.color ? (time - (drag.bed.popT ?? time) - cat.seed * 0.37 % 0.22) % 2.3 : 9;
+    const hear = catPulse(mine, 0.16) + 0.8 * catPulse(mine - 0.2, 0.18), hop = 0.05 * catPulse(mine - 0.02, 0.3);
+    drawCat(cx + rock * (cat.joltX || 0) * cell * 0.055, cy + rock * (cat.joltY || 0) * cell * 0.055 + cell * (0.35 * press + 0.3 * (0.05 * Math.max(0, rock) - hop)), cell * 0.95, key, {
       seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      nap: true, wake, wag: 0, breath: 1, sy: 1 - press, sx: 1 + 0.33 * press,
-      tilt: 0.085 * stir, earL: 0.58 * stir, earR: 0.28 * stir,
+      nap: true, wake, wag: 0, breath: 1, sy: 1 - press - 0.05 * Math.max(0, rock) + hop, sx: 1 + 0.33 * press + 0.04 * Math.max(0, rock) - hop * 0.5,
+      tilt: 0.085 * stir + 0.07 * rock * (cat.joltX || 0), earL: 0.58 * stir + 0.5 * rock + 0.7 * hear, earR: 0.28 * stir + 0.3 * rock + 0.45 * catPulse(mine - 0.2, 0.2),
     });
     if (S.shapes) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
@@ -2674,6 +2678,8 @@ function drawGame() {
       drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[r * cols + c] === undefined ? -9 : holeT[r * cols + c])) / 0.25));
     } else {
       rr(x + 1.5, y + 1.5, cell - 3, cell - 3, cell * 0.16);
+      ctx.fillStyle = TH.trayDark; ctx.globalAlpha *= 0.34; ctx.fill(); ctx.globalAlpha /= 0.34;    // the tray's lip shades each square
+      rr(x + 1.5, y + 1.5 + cell * 0.035, cell - 3, cell - 3 - cell * 0.035, cell * 0.15);
       ctx.fillStyle = TH.tiles[(r + c) % 2]; ctx.fill();
       const rug = rugs[r * cols + c];
       if (rug) drawRug(x + cell / 2, y + cell / 2, cell, skin(rug));
