@@ -2477,7 +2477,7 @@ function drawFloorCat(r, c, cat, sc, wake) {
     const hear = catPulse(mine, 0.16) + 0.8 * catPulse(mine - 0.2, 0.18), hop = 0.05 * catPulse(mine - 0.02, 0.3);
     drawCat(cx + rock * (cat.joltX || 0) * cell * 0.055, cy + rock * (cat.joltY || 0) * cell * 0.055 + cell * (0.35 * press + 0.3 * (0.05 * Math.max(0, rock) - hop)), cell * 0.95, key, {
       seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
-      nap: true, wake, wag: 0, breath: 1, sy: 1 - press - 0.05 * Math.max(0, rock) + hop, sx: 1 + 0.33 * press + 0.04 * Math.max(0, rock) - hop * 0.5,
+      nap: true, wake, wag: 0, breath: 1, breathe: S.calm ? 1 : undefined, sy: 1 - press - 0.05 * Math.max(0, rock) + hop, sx: 1 + 0.33 * press + 0.04 * Math.max(0, rock) - hop * 0.5,
       tilt: 0.085 * stir + 0.07 * rock * (cat.joltX || 0), earL: 0.58 * stir + 0.5 * rock + 0.7 * hear, earR: 0.28 * stir + 0.3 * rock + 0.45 * catPulse(mine - 0.2, 0.2),
     });
     if (S.shapes) {
@@ -2784,46 +2784,7 @@ function drawGame() {
   // board, in this chapter's colors
   const bw = cols * cell, bh = rows * cell, m = 12;
   drawPartyGlow(gx - m, gy - m, bw + m * 2, bh + m * 2 + 4);
-  rr(gx - m, gy - m + 8, bw + m * 2, bh + m * 2, 24); ctx.fillStyle = TH.trayDark; ctx.fill();
-  rr(gx - m, gy - m, bw + m * 2, bh + m * 2, 24); ctx.fillStyle = TH.tray; ctx.fill();
-  rr(gx - m + 4, gy - m + 4, bw + m * 2 - 8, 10, 6); ctx.fillStyle = "rgba(255,255,255,0.16)"; ctx.fill();
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const x = gx + c * cell, y = gy + r * cell;
-    if (walls[r][c]) {
-      rr(x + 3, y + 5, cell - 6, cell - 6, cell * 0.2); ctx.fillStyle = TH.wallDark; ctx.fill();
-      rr(x + 3, y + 1, cell - 6, cell - 6, cell * 0.2); ctx.fillStyle = TH.wall; ctx.fill();
-      rr(x + 8, y + 5, cell - 16, (cell - 6) * 0.3, cell * 0.12); ctx.fillStyle = "rgba(255,255,255,0.18)"; ctx.fill();
-    } else if (oneway[r] && oneway[r][c] >= 0) {
-      const k = r * cols + c, ft = arrowT[k] === undefined ? 9 : time - arrowT[k];
-      drawArrowTile(x, y, cell, oneway[r][c], TH, S.calm ? (ft < 0.6 ? 0.5 : 0) : clamp01(1 - ft / 0.6), r, c);
-    } else if (creaky[r] && creaky[r][c] === 1) {
-      drawPlank(x, y, cell);
-    } else if (creaky[r] && creaky[r][c] === 2) {
-      rr(x + 1.5, y + 1.5, cell - 3, cell - 3, cell * 0.16); ctx.fillStyle = TH.tiles[(r + c) % 2]; ctx.fill();
-      drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[r * cols + c] === undefined ? -9 : holeT[r * cols + c])) / 0.25));
-    } else {
-      rr(x + 1.5, y + 1.5, cell - 3, cell - 3, cell * 0.16);
-      ctx.fillStyle = TH.trayDark; ctx.globalAlpha *= 0.34; ctx.fill(); ctx.globalAlpha /= 0.34;    // the tray's lip shades each square
-      rr(x + 1.5, y + 1.5 + cell * 0.035, cell - 3, cell - 3 - cell * 0.035, cell * 0.15);
-      ctx.fillStyle = TH.tiles[(r + c) % 2]; ctx.fill();
-      const rug = rugs[r * cols + c];
-      if (rug) drawRug(x + cell / 2, y + cell / 2, cell, skin(rug));
-      // Let the picture stay behind as its cats are tucked in. These
-      // pastel prints are just floor, with no effect on a slide.
-      if (L.picture && CAST.includes(L.map[r][c])) {
-        const heart = L.picture === "heart", star = !heart && c === cols - 1;
-        ctx.fillStyle = heart ? "#FFD5E3" : star ? "#FFE9A5" : "#D7D4FF";
-        ctx.fill();
-        if (!floorCats[r][c]) {
-          ctx.save();
-          ctx.translate(x + cell / 2, y + cell / 2);
-          ctx.fillStyle = heart ? "#ED91AD" : star ? "#E3B342" : "#9B98D9";
-          drawMotif(star ? "star" : L.picture, cell * 0.23);
-          ctx.restore();
-        }
-      }
-    }
-  }
+  drawBoardSurface(TH, bw, bh);
 
   // Keep the same pose under a Snooze purchase card. After the clock
   // resumes, curl back up from precisely the pose on the loss card.
@@ -2857,7 +2818,12 @@ function drawGame() {
   for (const b of leaving) bedShine(b);
   for (const b of leaving) drawBed(b, false);                          // under the others, so nothing hides a live bed
   const keyBed = !aim && !drag && !overlay && beds.find(b => time < b.keyUntil);
-  for (const b of beds) if (b !== keyBed && b !== drag?.bed) drawBed(b, false, bedIn(b.id));
+  for (const b of beds) if (b !== keyBed && b !== drag?.bed) {
+    // Build each bitmap at its entrance cue, instead of all at once for
+    // the tiny pre-entrance pose. A press can still pick up any bed.
+    if (!S.calm && !touched && !aim && introT < .15 + b.id * .05) continue;
+    drawBed(b, false, bedIn(b.id));
+  }
   if (keyBed) {
     dimBoard();
     drawBed(keyBed, false, bedIn(keyBed.id));
@@ -3187,6 +3153,7 @@ function drawCardContents(o) {
     drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, i === middle ? o.stars : 0);
   });
   card(x, y, cw, ch);
+  if (win) winCardLight(x, y, cw, ch);
   const banner = win && (o.party || o.note >= 0);
   if (banner) {
     const elapsed = S.calm ? 2 : o.t - STAGGER, beat = rewardBeat(elapsed);

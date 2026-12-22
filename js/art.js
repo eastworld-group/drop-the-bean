@@ -66,7 +66,8 @@ function drawCoin(x, y, r) {
 }
 
 // One simple shape per color, so color is never the only clue.
-function drawShape(key, x, y, r) {
+function drawShape(key, x, y, r, target = ctx) {
+  const ctx = target;
   ctx.beginPath();
   if (key === "k" || key === "f") ctx.arc(x, y, r, 0, Math.PI * 2);
   else if (key === "g") { for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.lineTo(x + Math.cos(a) * r * 1.1, y + Math.sin(a) * r * 1.1); } ctx.closePath(); }
@@ -183,13 +184,15 @@ function downloadMark(x, y, color) {
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || EMPTY_OPTIONS;
   ctx.save();
-  const down = o.dim ? 0 : pressFeedback(x, y, w, h);
+  const held = primary && !o.dim && !press?.skip && press?.overlay === overlay && pressedIn(x, y, w, h);
+  const pulse = o.dim ? 0 : pressFeedback(x, y, w, h);
+  const down = held && !S.calm ? 4 : pulse;
   if (o.dim) ctx.globalAlpha *= 0.5;     // a button fades in with its card
   const size = Math.round(h * (o.text || 0.38)), small = size < 19;
   if (!o.quiet) {
     rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? (small ? "#903704" : "#B94D08") : "#E2C9A2"; ctx.fill();
     rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? (small ? smallPrimary : "#E5660A") : (o.fill || "#FFF8EC"); ctx.fill();
-    if (primary) { rr(x + 6, y + 4 + down, w - 12, h * 0.4, h * 0.2); ctx.fillStyle = "rgba(255,255,255,0.07)"; ctx.fill(); }
+    if (primary) primaryLight(x, y + down, w, h, held || pulse > 1);
     else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
   }
   const inset = o.download ? 18 : 0;
@@ -305,12 +308,21 @@ const MOTIF_RISES = { bubble: 1, zzz: 1, heart: 1 };
 function drawBackground() {
   const TH = look();
   const g = roomShade(0, H, TH.bg[0], TH.bg[1]);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const puzzle = screen === "game" && L && !beforeTurn;
+  ctx.fillStyle = g;
+  if (puzzle) {
+    // Skip sky completely hidden by the opaque part of the tray.
+    const y = gy + 4, h = rows * cell - 8, x = gx + 4;
+    ctx.fillRect(0, 0, W, y + 1); ctx.fillRect(0, y + h - 1, W, H - y - h + 1);
+    ctx.fillRect(0, y, x, h); ctx.fillRect(x + cols * cell - 8, y, W, h);
+    boardSky();
+  } else ctx.fillRect(0, 0, W, H);
   const kind = TH.motif, span = H + 80, dir = MOTIF_RISES[kind] ? -1.5 : 1;
   ctx.lineCap = "round"; ctx.lineJoin = "round";
   for (let i = 0; i < 10; i++) {
     const x = ((i * 137 + 20) % 100) / 100 * W + (S.calm ? 0 : Math.sin(time * 0.2 + i * 2.1) * 5);
     const y = ((((i * 71 + 30) % 100) / 100 * H + (S.calm ? 0 : time) * (1.5 + (i % 3) * 0.5) * dir) % span + span) % span - 40;
+    if (puzzle && x > gx + 28 && x < gx + cols * cell - 28 && y > gy + 28 && y < gy + rows * cell - 28) continue;
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(MOTIF_SPINS[kind] ? 0.6 + i + (S.calm || kind === "bean" ? 0 : time * 0.05 * (i % 2 ? 1 : -1)) : Math.sin(i * 1.7) * 0.35);
@@ -2120,7 +2132,7 @@ const neckFor = key => (key === S.hero ? S.neck : S.wear?.[key]?.[1]) || "";
 
 /* ---------- a cat hiding under a blanket ---------- */
 function drawBlanket(cx, cy, s, seed) {
-  const br = 1 + Math.sin((time + seed) * 2.2) * 0.02;
+  const br = S.calm ? 1 : 1 + Math.sin((time + seed) * 2.2) * 0.02;
   ctx.save(); ctx.translate(cx, cy);
   ctx.fillStyle = "rgba(30, 40, 100, 0.16)"; oval(0, s * 0.36, s * 0.38, s * 0.08); ctx.fill();
   ctx.scale(br, br);
@@ -2140,7 +2152,10 @@ function drawBlanket(cx, cy, s, seed) {
     ctx.beginPath(); ctx.moveTo(i * s * 0.16 - s * 0.3, -s * 0.5); ctx.lineTo(i * s * 0.16 + s * 0.3, s * 0.5); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(i * s * 0.16 + s * 0.3, -s * 0.5); ctx.lineTo(i * s * 0.16 - s * 0.3, s * 0.5); ctx.stroke();
   }
-  ctx.fillStyle = "#EDE6FF"; ctx.fillRect(-s * 0.5, s * 0.2, s, s * 0.2);
+  ctx.scale(s, s);
+  ctx.fillStyle = "#EDE6FF"; ctx.fillRect(-.5, .2, 1, .2);
+  ctx.fillStyle = boardDyes().folds; ctx.fillRect(-.5, -.45, 1, .9);
+  ctx.fillStyle = "#FFFFFFB0"; ctx.fillRect(-.5, .2, 1, .024);
   ctx.restore();
   shape(); ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = Math.max(1.6, s * 0.042); ctx.lineJoin = "round"; ctx.stroke();
   ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = s * 0.05;
@@ -2161,6 +2176,15 @@ function drawGate(cx, cy, s, key) {
     ctx.lineWidth = lwFrame;
     rr(x, y, wd, wd, s * 0.2); ctx.stroke();
   }
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(s, s);
+  ctx.strokeStyle = boardDyes().folds; ctx.lineWidth = .055;
+  rr(-.46, -.46, .92, .92, .2); ctx.stroke();
+  ctx.strokeStyle = "#FFFFFF80"; ctx.lineWidth = .013;
+  for (const u of [-.18, .16]) {
+    ctx.beginPath(); ctx.moveTo(u, -.45); ctx.lineTo(u, .42); ctx.stroke();
+  }
+  ctx.restore();
   // Keep the gate's badge in its own square, clear of the bed just above it.
   const r = s * 0.15, by = y + r;
   ctx.fillStyle = C.dark; oval(cx, by, r + s * 0.035, r + s * 0.035); ctx.fill();
@@ -2172,14 +2196,31 @@ function drawGate(cx, cy, s, key) {
 /* ---------- creaky boards ----------
    A creaky board is a worn wooden plank with a crack: the same warm wood in every chapter,
    so it never looks like a wall block or a floor tile. Once it breaks it is a dark hole. */
-function drawPlank(x, y, s) {
-  rr(x + 2, y + 2, s - 4, s - 4, s * 0.14); ctx.fillStyle = "#8A5A2E"; ctx.fill();
-  rr(x + 3.5, y + 3.5, s - 7, s - 8.5, s * 0.12); ctx.fillStyle = "#D9A86C"; ctx.fill();
+function drawPlank(x, y, s, target = ctx) {
+  const ctx = target;
+  boardRect(ctx, x + 2, y + 2, s - 4, s - 4, s * .14, "#85502D");
+  boardRect(ctx, x + 3.5, y + 3, s - 7, s - 8.5, s * .12, "#D9A86C");
   ctx.save(); ctx.clip();
-  ctx.strokeStyle = "#A8713F"; ctx.lineWidth = Math.max(1.5, s * 0.035); ctx.lineCap = "round";
-  for (const k of [0.36, 0.66]) { ctx.beginPath(); ctx.moveTo(x, y + s * k); ctx.lineTo(x + s, y + s * k); ctx.stroke(); }
-  ctx.fillStyle = "#B98349";                                  // nail heads
-  for (const [u, v] of [[0.18, 0.2], [0.82, 0.2], [0.18, 0.84], [0.82, 0.84]]) { oval(x + s * u, y + s * v, s * 0.035, s * 0.035); ctx.fill(); }
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = boardDyes().wood;
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.lineCap = "round";
+  for (let i = 0; i < 9; i++) {
+    const v = .12 + i * .093;
+    ctx.strokeStyle = i % 2 ? "#A55E2944" : "#FFF1AD80"; ctx.lineWidth = .013;
+    ctx.beginPath(); ctx.moveTo(.03, v);
+    ctx.bezierCurveTo(.35, v + .12, .45, v - .075, .97, v + .025); ctx.stroke();
+  }
+  for (const v of [.36, .66]) {
+    ctx.fillStyle = "#9D592F"; ctx.fillRect(0, v - .02, 1, .036);
+    ctx.fillStyle = "#FFDC9B"; ctx.fillRect(0, v + .016, 1, .023);
+  }
+  for (const u of [.18, .82]) for (const v of [.2, .8]) {
+    ctx.fillStyle = "#935630"; ctx.beginPath(); ctx.arc(u, v, .037, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = "#FFDB99"; ctx.beginPath(); ctx.arc(u - .01, v - .012, .015, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.restore();
+  ctx.save();
   ctx.strokeStyle = "#5C3A1B"; ctx.lineWidth = Math.max(1.8, s * 0.045); ctx.lineJoin = "round";
   ctx.beginPath();                                            // the crack
   ctx.moveTo(x + s * 0.2, y + s * 0.5); ctx.lineTo(x + s * 0.38, y + s * 0.44); ctx.lineTo(x + s * 0.47, y + s * 0.56);
@@ -2206,7 +2247,8 @@ function drawHole(x, y, s, open) {
    looks like a raised wall block; light, so it never looks like a hole or a wooden plank.
    "way": 0 up, 1 down, 2 left, 3 right. "flash" goes from 1 to 0 just after it refused a bed. */
 const WAY_TURN = [-Math.PI / 2, Math.PI / 2, Math.PI, 0];
-function chevron(cx, cy, s, way, fill, edge) {
+function chevron(cx, cy, s, way, fill, edge, target = ctx) {
+  const ctx = target;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(WAY_TURN[way]);
   ctx.beginPath();
   ctx.moveTo(-s * 0.5, -s * 0.72); ctx.lineTo(s * 0.42, 0); ctx.lineTo(-s * 0.5, s * 0.72);
@@ -2215,37 +2257,55 @@ function chevron(cx, cy, s, way, fill, edge) {
   ctx.strokeStyle = fill; ctx.lineWidth = Math.max(2.6, s * 0.38); ctx.stroke();
   ctx.restore();
 }
-function drawArrowTile(x, y, s, way, TH, flash, r, c) {
-  rr(x + 1.5, y + 1.5, s - 3, s - 3, s * 0.16);
-  ctx.fillStyle = mix(TH.tiles[(r + c) % 2], TH.tray, 0.14); ctx.fill();
-  if (flash > 0) { ctx.globalAlpha = flash * (0.55 + 0.45 * Math.sin(flash * 18)); ctx.fillStyle = "#FFD86B"; ctx.fill(); ctx.globalAlpha = 1; }
-  // a soft lane mark along the way it goes, then the chevron
-  ctx.save(); ctx.translate(x + s / 2, y + s / 2); ctx.rotate(WAY_TURN[way]);
-  rr(-s * 0.36, -s * 0.07, s * 0.5, s * 0.14, s * 0.07); ctx.fillStyle = mix(TH.tiles[0], TH.tray, 0.32); ctx.fill();
+function drawArrowTile(x, y, s, way, TH, flash, r, c, target = ctx) {
+  const ctx = target;
+  const felt = mix(TH.tiles[(r + c) % 2], TH.tray, .14);
+  ctx.save(); ctx.translate(x, y);
+  boardRect(ctx, 1.5, 1.5, s - 3, s - 3, s * .16, mix(felt, TH.trayDark, .38));
+  boardRect(ctx, 2, 3, s - 4, s - 4.5, s * .15, felt);
+  if (flash > 0) { ctx.globalAlpha *= flash * (.55 + .45 * Math.sin(flash * 18)); ctx.fillStyle = "#FFD86B"; ctx.fill(); ctx.globalAlpha = 1; }
+  ctx.translate(s / 2, s / 2); ctx.rotate(WAY_TURN[way]);
+  boardRect(ctx, -s * .36, -s * .07, s * .5, s * .14, s * .07, mix(TH.tiles[0], TH.tray, .32));
   ctx.restore();
-  const k = S.calm ? 1 : 1 + flash * 0.18;
-  chevron(x + s / 2 + [0, 0, -1, 1][way] * s * 0.06, y + s / 2 + [-1, 1, 0, 0][way] * s * 0.06, s * 0.26 * k, way, flash > 0 ? "#C22B3F" : TH.tray);
+  const k = S.calm ? 1 : 1 + flash * .18;
+  const cx = x + s * (.5 + [0, 0, -1, 1][way] * .06), cy = y + s * (.5 + [-1, 1, 0, 0][way] * .06);
+  chevron(cx, cy + s * .022, s * .28 * k, way, "#FFFFFF", null, ctx);
+  chevron(cx, cy, s * .28 * k, way, flash > 0 ? "#C22B3F" : TH.trayDark, null, ctx);
+  ctx.save(); ctx.setLineDash([s * .026, s * .054]);
+  ctx.strokeStyle = "#FFFFFF70"; ctx.lineWidth = s * .015;
+  ctx.beginPath(); addRR(x + s * .12, y + s * .12, s * .76, s * .76, s * .105, ctx); ctx.stroke();
+  ctx.restore();
 }
 
 // A flat, round mat with a stitched border and short fringe. Its symbol
 // matches Color shapes on the beds, and stays visible in either mode.
-function drawRug(cx, cy, s, key) {
+function drawRug(cx, cy, s, key, target = ctx) {
+  const ctx = target;
   const C = CATS[key];
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(s, s);
   ctx.lineCap = "round";
-  ctx.strokeStyle = C.dark; ctx.lineWidth = s * 0.035;
-  for (const side of [-1, 1]) for (let i = -2; i <= 2; i++) {
-    const x = i * s * 0.095, y = side * s * (0.35 - 0.014 * i * i);
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x * 1.12, y + side * s * 0.075); ctx.stroke();
+  for (const side of [-1, 1]) for (let i = -3; i <= 3; i++) {
+    const x = i * .078, y = side * (.35 - .009 * i * i);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x * 1.14, y + side * (.085 + .02 * (i & 1)));
+    ctx.strokeStyle = C.dark; ctx.lineWidth = .043; ctx.stroke();
+    ctx.strokeStyle = C.light; ctx.lineWidth = .016; ctx.stroke();
   }
-  ctx.fillStyle = C.bed;
-  oval(0, 0, s * 0.39, s * 0.36); ctx.fill(); ctx.stroke();
-  ctx.strokeStyle = "#FFFAEC"; ctx.lineWidth = s * 0.026;
-  ctx.setLineDash([s * 0.055, s * 0.052]);
-  oval(0, 0, s * 0.32, s * 0.29); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 0, .39, .36, 0, 0, 2 * Math.PI);
+  ctx.fillStyle = C.bed; ctx.fill(); ctx.strokeStyle = C.dark; ctx.lineWidth = .045; ctx.stroke();
+  ctx.save(); ctx.clip();
+  for (let i = -8; i <= 8; i++) {
+    ctx.fillStyle = "#FFFFFF26"; ctx.fillRect(-.4, i * .046, .8, .019);
+    ctx.fillStyle = C.dark + "36"; ctx.fillRect(i * .05, -.4, .015, .8);
+  }
+  ctx.restore();
+  ctx.strokeStyle = "#FFFAEC"; ctx.lineWidth = .026;
+  ctx.setLineDash([.055, .052]);
+  ctx.beginPath(); ctx.ellipse(0, 0, .32, .29, 0, 0, 2 * Math.PI); ctx.stroke();
+  ctx.fillStyle = C.bed; ctx.beginPath(); ctx.arc(0, 0, .235, 0, 2 * Math.PI); ctx.fill();
   ctx.fillStyle = contrast(C.bed, "#FFFFFF") > contrast(C.bed, INK) ? "#FFFFFF" : INK;
-  drawShape(key, 0, 0, s * (S.shapes ? 0.185 : 0.155));
+  drawShape(key, 0, 0, S.shapes ? .185 : .155, ctx);
   ctx.restore();
 }
 
@@ -2253,27 +2313,34 @@ function drawRug(cx, cy, s, key) {
    A round ball of soft rose yarn on the floor: no rim and no corners like a bed, no face like a
    cat, never raised like a wall block. Wound lines cross it, and a little loose strand trails
    on the floor. "rot" turns the wound lines as it rolls (the strand stays put). */
-const YARN = { ball: "#F6A9C0", dark: "#C9668A", line: "#DE7F9E", shine: "rgba(255, 255, 255, 0.5)" };
+const YARN = { ball: "#F6A9C0", dark: "#C9668A" };
 function drawYarn(cx, cy, s, rot) {
   const R = Math.max(3, s * 0.31);
-  ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(cx + R * 0.06, cy + R * 0.86, R * 0.92, R * 0.28); ctx.fill();   // its shadow
-  ctx.strokeStyle = YARN.dark; ctx.lineWidth = Math.max(1.4, s * 0.032); ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(cx + R * 0.55, cy + R * 0.72);                 // the loose strand
-  ctx.bezierCurveTo(cx + R * 0.95, cy + R * 1.2, cx + R * 1.3, cy + R * 0.5, cx + R * 1.48, cy + R * 0.98); ctx.stroke();
-  ctx.fillStyle = YARN.dark; oval(cx, cy + Math.max(1, s * 0.025), R, R); ctx.fill();
-  ctx.fillStyle = YARN.ball; oval(cx, cy, R, R); ctx.fill();
-  ctx.save();
-  oval(cx, cy, R * 0.97, R * 0.97); ctx.clip();
-  ctx.translate(cx, cy); ctx.rotate(rot || 0);
-  ctx.strokeStyle = YARN.line; ctx.lineWidth = Math.max(1.1, s * 0.03);
-  for (const k of [-0.62, -0.2, 0.22]) {                                      // one band of wound lines
-    ctx.beginPath(); ctx.ellipse(0, k * R, R * 1.1, R * 0.5, 0.45, Math.PI * 0.05, Math.PI * 0.95); ctx.stroke();
-  }
-  for (const k of [0.35, 0.75]) {                                             // and a second band across it
-    ctx.beginPath(); ctx.ellipse(k * R, 0, R * 0.45, R * 1.05, 0.3, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+  const dye = boardDyes();
+  ctx.save(); ctx.translate(cx, cy); ctx.scale(R, R);
+  ctx.save(); ctx.translate(.12, .86); ctx.scale(1.18, .42);
+  ctx.fillStyle = dye.contact; ctx.fillRect(-1, -1, 2, 2); ctx.restore();
+  ctx.strokeStyle = YARN.dark; ctx.lineWidth = .12; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(.55, .72);
+  ctx.bezierCurveTo(.95, 1.2, 1.3, .5, 1.48, .98); ctx.stroke();
+  ctx.fillStyle = YARN.dark; oval(0, .055, 1, 1); ctx.fill();
+  ctx.fillStyle = YARN.ball; oval(0, 0, 1, 1); ctx.fill();
+  ctx.save(); ctx.clip(); ctx.rotate(rot || 0);
+  // Each pass winds across the previous band. The light stays in world space.
+  for (let band = 0; band < 3; band++) {
+    ctx.rotate(band ? 1.86 : .48);
+    for (let i = 0; i < (band ? 4 : 10); i++) {
+      const u = i * .235 - (band ? .38 : 1.02);
+      ctx.beginPath(); ctx.moveTo(u - .28, -1.1);
+      ctx.bezierCurveTo(u + .52, -.44, u + .52, .45, u - .28, 1.1);
+      ctx.strokeStyle = YARN.dark; ctx.lineWidth = .29; ctx.stroke();
+      ctx.strokeStyle = YARN.ball; ctx.lineWidth = .19; ctx.stroke();
+      ctx.strokeStyle = "#FFDFE9"; ctx.lineWidth = .065; ctx.stroke();
+    }
   }
   ctx.restore();
-  ctx.fillStyle = YARN.shine; oval(cx - R * 0.4, cy - R * 0.42, R * 0.24, R * 0.13, -0.6); ctx.fill();
+  ctx.fillStyle = dye.yarn; oval(0, 0, 1, 1); ctx.fill();
+  ctx.restore();
 }
 
 /* ---------- beds ---------- */
@@ -2451,7 +2518,7 @@ function drawBedCat(x, y, s, key, seed, f, going, lt) {
   const bounce = cheer ? catArc(age - 0.21, 0.24) : 0;
   const squash = land - stretch + (cheer ? catPulse(age - 0.45, 0.14) * 0.045 : 0);
   drawCat(x, y + squash * s * 0.3, s * 0.84, key, {
-    seed, wake, still: true, noShadow: true, nap: !settle, breath: 1,
+    seed, wake, still: true, noShadow: true, nap: !settle, breath: 1, breathe: S.calm ? 1 : undefined,
     lean: 0.06 * rock, earL: 0.7 * rock, earR: 0.38 * rock,
     tuck: bounce * 0.55, tilt: bounce * 0.065,
     hat: hatFor(key), neck: neckFor(key), sx: 1 + squash * 0.7, sy: 1 - squash,
@@ -2472,6 +2539,10 @@ function pairBadge(x, y, r, pair, lock) {
   else poly([[-1, -.92], [1, -.92], [1, .2], [.72, .68], [0, 1.13], [-.72, .68], [-1, .2]]);
   ctx.lineWidth = .34; ctx.strokeStyle = "#FFFFFF"; ctx.stroke();
   fs(pair[0], pairInk, .19);
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = boardDyes().metal; ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+  ctx.fillStyle = "#FFFDE9"; oval(-.43, -.58, .22, .085, -.56); ctx.fill();
   ctx.strokeStyle = ctx.fillStyle = pairInk;
   ctx.lineWidth = .23;
   if (lock) {
@@ -2531,6 +2602,7 @@ function drawBed(bed, lifted, intro) {
   ctx.drawImage(art.shadow, ox - spread, oy - spread + s * 0.09 + lift * s * 0.10, art.w * s + spread * 2, art.h * s + spread * 2);
   oy -= lift * Math.min(6, s * 0.09);
   ctx.drawImage(art.face, ox, oy, art.face.width / (cv.width / W), art.face.height / (cv.width / W));
+  if (going) bedSweep(bed, ox, oy, jw, jh);
   const layer = (color, inset, radius) => { ctx.fillStyle = color; bedPath(ox, oy, bed.cells, s * inset, s * radius); ctx.fill(); };
 
   // one spot per cat this bed holds

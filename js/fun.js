@@ -197,9 +197,10 @@ function swipeWall(r, c) {
 }
 const SWIPE_HIT = .30, SWIPE_END = 1.05;
 function drawWallBlock(x, y, s, TH) {
-  rr(x + 3, y + 5, s - 6, s - 6, s * .2); fs(TH.wallDark);
-  rr(x + 3, y + 1, s - 6, s - 6, s * .2); fs(TH.wall);
-  rr(x + 8, y + 5, s - 16, (s - 6) * .3, s * .12); fs("rgba(255,255,255,.18)");
+  // One loose cushion, lit like the walls painted in board-art.js.
+  const warm = mix(TH.wall, "#FFFAE9", .68), at = (inset, dy, color) => { rr(x + s * inset, y + s * (inset + dy), s * (1 - inset * 2), s * (1 - inset * 2), s * (.25 - inset)); fs(color); };
+  at(.035, .04, mix(TH.wallDark, INK, .34)); at(.035, .014, TH.wallDark);
+  at(.052, -.03, TH.soft); at(.073, -.035, warm); at(.096, -.01, mix(TH.wall, warm, .3)); at(.107, 0, TH.wall);
 }
 // Her own cat reaches in from the nearer side, winds up, and bats the block away.
 function drawSwipe() {
@@ -248,7 +249,7 @@ function drawSwipeTargets(beat) {
     if (!walls[r][c]) continue;
     const x = gx + c * cell, y = gy + r * cell;
     drawWallBlock(x, y, cell, look());
-    rr(x + 3, y + 1, cell - 6, cell - 6, cell * .2); fs(`rgba(255,255,255,${.10 + .18 * beat})`, "#FFFFFF", 2.5);
+    rr(x + 3, y + 1, cell - 6, cell - 6, cell * .22); fs(`rgba(255,255,255,${.10 + .18 * beat})`, "#FFFFFF", 2.5);
     pawIcon(x + cell / 2, y + cell * .47, cell / 62, "#FFFFFF");
     buttons.push({ x, y, w: cell, h: cell, onTap: () => swipeWall(r, c) });
   }

@@ -6,7 +6,7 @@ const CACHE = "drop-the-bean-v42";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
-const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
+const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
   "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/main.js",
   "manifest.webmanifest", "icon-bean-180.png", "icon-bean-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
