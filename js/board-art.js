@@ -182,7 +182,7 @@ function paintWalls(g, th, s, w, h) {
       g.moveTo((x(a) + x(b)) / 2, (y(a) + y(b)) / 2);
       for (let i = 0; i < loop.length; i++) {
         const p = loop[i], q = loop[(i + 1) % loop.length];
-        g.arcTo(x(p), y(p), x(q), y(q), p.convex ? s * .25 - inset : s * .035 + inset);
+        g.arcTo(x(p), y(p), x(q), y(q), p.convex ? s * .25 - inset : Math.max(0, s * .035 + inset));   // real browsers refuse a negative radius
       }
       g.closePath();
     }
