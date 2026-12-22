@@ -6,6 +6,7 @@
 =================================================================== */
 
 Object.assign(WORDS.en, {
+  ri_gy_bubbles: "Bubbles", ri_gm_nest: "Swing nest", ri_gpt_berry: "Berry pot",
   rs_gsky: "Sky", rs_gground: "Ground", rs_gfence: "Fence", rs_glamp: "Lights", rs_gtree: "Tree", rs_gbird: "Bird house",
   rs_gflower: "Flower bed", rs_gbench: "Bench", rs_gpond: "Pond", rs_ghammock: "Hammock", rs_gpot: "Plant pot", rs_gtoy: "Toy",
   ri_gs_day: "Sunny sky", ri_gs_sunset: "Sunset", ri_gs_night: "Starry night", ri_gs_rainbow: "Rainbow",

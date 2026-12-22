@@ -17,6 +17,7 @@
 =================================================================== */
 
 Object.assign(WORDS.en, {
+  ri_y_plume: "Tickler", ri_c_sun: "Sun puff", ri_m_moon: "Moon lamp",
   xmas_title: "A Christmas gift!", xmas_set: "A Santa hat and a cozy sweater",
   xmas_saved: "Yours to keep in My cat", xmas_wear: "Wear it",
   ri_p_photo: "My photo", ri_p_bean: "The real Bean", found_bean: "You found the real Bean! She is on your wall now.",
@@ -506,6 +507,54 @@ const THINGS = {
     ctx.restore();
     oval(0, -35, 10, 3); fs("#E2F2FA", "#6FA3CF", 2);
   },
+  m_moon: () => {
+    contactShadow(0, 0, 23, 4, 0);
+    oval(0, -4, 18, 5); fs("#AAA0ED", "#65539E", 2.6);
+    rr(-3, -80, 6, 75, 3); fs("#F6DEAC", "#A07045", 2.2);
+    glow(0, -94, 48, "rgba(255,219,113,.53)");
+    ctx.beginPath(); ctx.moveTo(10, -119);
+    ctx.bezierCurveTo(-31, -138, -43, -63, 3, -68);
+    ctx.quadraticCurveTo(18, -69, 24, -84);
+    ctx.bezierCurveTo(-4, -72, -15, -107, 10, -119);
+    fs(roomShade(-121, 53, "#FFFBC0", "#FFC155"), "#C88229", 2.6);
+    ctx.beginPath(); ctx.moveTo(-19, -95); ctx.quadraticCurveTo(-17, -91, -13, -95); fs(null, "#754340", 2);
+    oval(-16, -89, 4, 2); fs("#FF9E7F");
+    starPath(12, -100, 10, .57); fs("#FFDF61", "#C88229", 2);
+  },
+  c_sun: (press = 0) => {
+    contactShadow(0, 0, 32, 5, 0);
+    ctx.save(); ctx.translate(0, -12); ctx.scale(1, .45);
+    ctx.beginPath();
+    for (let i = 0; i < 20; i++) {
+      const a = i * Math.PI / 10, r = i % 2 ? 26 : 35;
+      ctx.lineTo(r * Math.cos(a), r * Math.sin(a));
+    }
+    ctx.closePath(); fs("#FFBB49", "#B5662D", 3);
+    ctx.restore();
+    oval(0, -12, 25, 12); fs(roomShade(-23, 22, "#FFF6AC", "#FFCC51"), "#DA8837", 2);
+    for (let d = -1; d <= 1; d += 2) {
+      ctx.beginPath(); ctx.moveTo(d * 6, -13); ctx.quadraticCurveTo(d * 9, -9, d * 12, -13); fs(null, "#814739", 1.8);
+      oval(d * 15, -10, 3, 1.6); fs("#FF9877");
+      if (d * press > 0) {
+        ctx.save(); ctx.globalAlpha *= d * press;
+        glow(d * 24, -12, 23, "rgba(255,220,91,.9)");
+        ctx.fillStyle = "#FFF8BB"; twinkle(d * 32, -19 - d * press * 6, 5); ctx.restore();
+      }
+    }
+  },
+  y_plume: (toy) => {
+    const x = toy?.flex || 0;
+    contactShadow(-5, 0, 17, 3, 0);
+    oval(-5, -4, 15, 5); fs("#88DFCC", "#32837A", 2);
+    ctx.beginPath(); ctx.moveTo(-5, -5);
+    ctx.bezierCurveTo(-15, -13, 6, -9, -5, -15);
+    ctx.quadraticCurveTo(-10 + x, -19, 2 + x, -24); fs(null, "#5D497F", 2);
+    ctx.save(); ctx.translate(2 + x, -24); ctx.rotate(x * .036);
+    oval(-5, -2, 5, 10, -.78); fs("#FFBC55", "#C36339", 1.8);
+    oval(4, -4, 6, 13, .6); fs(roomShade(-15, 22, "#FFB9CB", "#EF6893"), "#B23666", 2);
+    line([[0, 2], [8, -10]], "#FFF2D9", 1.6);
+    oval(0, 3, 4, 4); fs("#FFDF69", "#A8632D", 1.6); ctx.restore();
+  },
   m_round: () => {
     glow(0, -96, 58, "rgba(255, 228, 140, 0.5)");
     oval(0, -3, 18, 5); fs("#9AA6D6", "#4A5596", 2.6);
@@ -684,8 +733,18 @@ const THINGS = {
     ctx.globalAlpha = 1;
   },
   c_round: () => { oval(0, -8, 33, 11); fs("#FFB37A", "#C27236", 2.8); oval(0, -10, 26, 7); fs("#FFD0A6"); oval(0, -10, 3, 2); fs("#C27236"); },
-  c_heart: () => { ctx.save(); ctx.translate(0, -10); ctx.scale(1, 0.5); heartPath(0, 6, 64); fs("#F7A3C0", "#C25A82", 4); ctx.restore(); },
-  c_star: () => { ctx.save(); ctx.translate(0, -10); ctx.scale(1, 0.5); starPath(0, 0, 36, 0.55); fs("#FFDB7A", "#C9A23A", 4.5); ctx.restore(); },
+  c_heart: () => {
+    contactShadow(0, 0, 21, 4.5, 0);
+    ctx.save(); ctx.translate(0, -10); ctx.scale(1, .5);
+    heartPath(0, 6, 64); fs(roomShade(-19, 44, "#FFD2DE", "#F084A5"), "#C25A82", 4);
+    oval(-9, -11, 5.5, 3.3, -.38); fs("#FFEAF0"); ctx.restore();
+  },
+  c_star: () => {
+    contactShadow(0, 0, 26, 5, 0);
+    ctx.save(); ctx.translate(0, -10); ctx.scale(1, .5);
+    starPath(0, 0, 36, .55); fs(roomShade(-34, 64, "#FFF2AC", "#FFBE57"), "#C9A23A", 4.5);
+    oval(-12, -6, 7, 2.6, -.25); fs("#FFF9D3"); ctx.restore();
+  },
   c_bean: () => {
     ctx.beginPath(); ctx.moveTo(-36, 0); ctx.bezierCurveTo(-42, -30, -18, -40, 0, -34); ctx.bezierCurveTo(20, -42, 42, -30, 36, 0); ctx.closePath();
     fs("#8FD4B4", "#3E8C6C", 2.8);
@@ -699,9 +758,11 @@ const THINGS = {
     ctx.restore();
     ctx.beginPath(); ctx.moveTo(9, -4); ctx.quadraticCurveTo(18, 2, 24, -3); fs(null, "#C25A82", 2);
   },
-  y_mouse: () => {
+  y_mouse: (angle) => {
+    toyShadow(16, angle);
     ctx.beginPath(); ctx.moveTo(12, -6); ctx.quadraticCurveTo(24, -2, 22, -12); fs(null, "#6B7089", 2);
-    ctx.beginPath(); ctx.ellipse(0, -8, 14, 8, 0, 0, Math.PI * 2); fs("#B8BCCB", "#6B7089", 2.6);
+    ctx.beginPath(); ctx.ellipse(0, -8, 14, 8, 0, 0, Math.PI * 2); fs(roomShade(-16, 16, "#DFE4F4", "#999FB8"), "#6B7089", 2.6);
+    oval(1, -12, 4, 1.6); fs("#F2F4FD");
     oval(-8, -15, 4.5, 4.5); fs("#FFB3C6", "#6B7089", 2);
     ctx.fillStyle = INK; oval(-11, -9, 1.6, 1.6); ctx.fill();
     ctx.fillStyle = "#FF6F8E"; oval(-14.5, -7, 2, 2); ctx.fill();
@@ -953,7 +1014,7 @@ function drawRoomBase(m) {
 
 // One placed thing, drawn at its spot (with a pop when it was just placed).
 let roomPop = null;
-function drawThing(spot, id, m) {
+function drawThing(spot, id, m, toy) {
   const at = SPOT_AT[spot], fn = THINGS[id];
   if (!fn) return;
   ctx.save(); ctx.translate(at.x, at.y);
@@ -979,7 +1040,12 @@ function drawThing(spot, id, m) {
   if (spot === "ktable") ctx.translate(0, -PET_TABLE_INSET * (1 - petEase(roomFit)));
   if (PET_BEDS[id] && spot !== "ghammock") bedSquash(m, id);
   if (spot === "ghammock") hammock.drop = m.sling;
-  if (id === "y_track") fn(m.toy?.spin || 0, m.bat);
+  if (id === "gm_nest") fn(m.sling, m.swing);
+  else if (id === "c_sun") fn(m.sunPress);
+  else if (id === "kb_duck") fn(m.duck, m.dip);
+  else if (id === "y_plume" || id === "gy_bubbles") fn(toy);
+  else if (id === "y_mouse" || id === "gy_ball") fn(toy?.angle);
+  else if (id === "y_track") fn(m.toy?.spin || 0, m.bat);
   else if (spot === "post") fn(m.postAngle);
   else if ((spot === "rug" || spot === "krug") && (m.press || m.flip > 0) && pet.at?.id === id) drawBunchedMat(fn, id, m);
   else fn();
@@ -992,7 +1058,9 @@ function bedSquash(m, id) {
   ctx.scale(width * (1 + sink * .3), 1 - sink);
 }
 // Some things are much smaller than their spot: they get a closer frame in the picker.
-const PREVIEW_BOX = { r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
+const PREVIEW_BOX = { y_plume: [-23, -44, 46, 48], c_sun: [-38, -31, 76, 38], m_moon: [-32, -126, 64, 132],
+  kb_duck: [-31, -36, 62, 40], gy_bubbles: [-30, -42, 50, 46], gpt_berry: [-27, -62, 54, 66],
+  r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
   s_trophy: [-30, -54, 60, 58], u_round: [-100, -50, 200, 100], u_stripe: [-110, -50, 220, 100], u_paw: [-100, -50, 200, 100], u_rainbow: [-104, -52, 208, 104] };
 // A small picture of a thing, fitted into a square of "size" pixels around cx, cy (screen units).
 function drawThingPreview(spot, id, cx, cy, size) {
@@ -1071,6 +1139,7 @@ const petFloor = y => 128 + .31 * (y - 330);
 const PET_BEDS = { b_box: [31, 122, 1.34], b_basket: [26, 124, 1.23], b_round: [14, 124, 1.18],
   b_cave: [3, 120, 1.26], b_cloud: [18, 124, 1.17], c_round: [9, 138, 1.42],
   c_heart: [8, 138, 1.42], c_star: [9, 138, 1.32], c_bean: [12, 138, 1.27],
+  c_sun: [11, 138, 1.37], gm_nest: [37, 140, 1],
   gm_rope: [37, 140, 1], gm_stripe: [37, 140, 1], gm_rainbow: [37, 140, 1] };
 function petSpots(spots = []) {
   const room = curRoom();
@@ -1144,7 +1213,7 @@ function petSeat(sp) {
     }
     case "eat": {
       const twin = id === "d_double" || id === "kb_twin" || id === "kb_stand";
-      const food = twin ? -15 : id === "kb_fountain" ? -12 : 0;
+      const food = twin ? -15 : petWater(id) ? -12 : 0;
       const dy = -6;
       return seat(food - (sp === "kbowl" ? 34 : 45), dy, petFloor(at.y + dy));
     }
@@ -1537,7 +1606,7 @@ function petPlan(to, b, rest) {
     // out, hook it back instead of driving it through the next prop.
     const origin = loose && rest?.id === to.id ? rest.offset : 0;
     const distance = loose ? (origin > 17 ? 6 * u : Math.min(36, origin + 12 + u * 24)) : 0;
-    const outcome = !loose ? (to.id === "gy_butterfly" ? "spring" : "inspect") :
+    const outcome = !loose ? (petSpringToy(to.id) ? "spring" : "inspect") :
       distance < 17 ? "leave" : distance < 28 ? "chase" : "pounce";
     return { origin, distance, outcome, duration: (outcome === "leave" ? 3.3 : 4.5) + b.random() };
   }
@@ -1748,7 +1817,7 @@ function petVisitClock(p, dt) {
     p.sleep = clamp01((t - settle - .12) / .65) * clamp01((p.homeAt - time) / .55);
   } else p.sleep = clamp01(p.sleep + (p.pose === "nap" ? dt / .8 : -dt / PET_BLEND));
   p.wake = 1 - petEase(p.sleep);
-  if (!S.calm && p.pose === "eat" && at.id !== "kb_fountain")
+  if (!S.calm && p.pose === "eat" && !petWater(at.id))
     for (const hit of PET_BITES) if (t >= hit && t - dt < hit) sfx.slide();
 }
 
@@ -1819,7 +1888,7 @@ function roomUpdate(dt) {
 function roomLeave() {
   beanCancelVisit();
   decorating = false; roomTry = null; roomFocus = null; strokeAt = null;
-  if (pet && (pet.pose === "mat" || pet.pose === "scratch")) { petSit(pet); pet.homeAt = time + 3.5; }
+  if (pet && (pet.pose === "mat" || pet.pose === "scratch" || PET_PLAYTHINGS.has(pet.at?.id))) { petSit(pet); pet.homeAt = time + 3.5; }
   if (pet && roomPaused === null) { roomPaused = time; resetFollow(pet.follow); pet.rub = 0; pet.feather = null; }
 }
 // A held gesture, with separate times to reach and relax.
@@ -1861,8 +1930,14 @@ function petRake(t) {
     (u < PET_PULL ? petEase(u / PET_PULL) : petEase((PET_RAKE - u) / (PET_RAKE - PET_PULL)));
 }
 
+// These visits also unload on leaving the room. Keep their last sample
+// through PET_BLEND, before giving a new gesture control of the wrists.
+const PET_PLAYTHINGS = new Set(["c_sun", "gm_nest", "y_plume", "gy_bubbles", "kb_duck"]);
+const petWater = id => id === "kb_fountain" || id === "kb_duck";
+const petSpringToy = id => id === "gy_butterfly" || id === "y_plume";
 // The edge of the food or water, in the same coordinates as THINGS.
 const PET_MEAL = {
+  kb_duck: [-17, -17],
   d_basic: [0, -21], d_double: [-14, -18], d_gold: [2, -26],
   kb_fish: [0, -16], kb_twin: [-14, -18], kb_stand: [-14, -26], kb_fountain: [-13, -14],
 };
@@ -1900,18 +1975,17 @@ function petToy(p, t, amt) {
   const distance = plan?.distance ?? (ball ? 26 : id === "y_mouse" ? 21 : 0);
   const toy = p.toyPose || (p.toyPose = { pivot: {}, point: {} });
   toy.distance = distance;
-  toy.outcome = plan?.outcome || (distance ? "chase" : id === "gy_butterfly" ? "spring" : "inspect");
+  toy.outcome = plan?.outcome || (distance ? "chase" : petSpringToy(id) ? "spring" : "inspect");
   const free = clamp01((t - PET_BAT) / .67);
   // Coast to a stop, then wait for the second contact. The staked toy
   // bends about the foot of its wand and springs back in .28 seconds.
-  const spring = toy.outcome === "spring";
   const roll = amt * (1 - (1 - free) ** 2);
   const dx = p.face * distance * roll, spin = roll * 1.4;
   const pivot = toy.pivot;
   pivot.x = a.x + dx; pivot.y = a.y - 10 - Math.abs(dx) * .24;
-  const angle = spring ? amt * (.26 * catPulse(t - PET_BAT, .28) + .13 * catPulse(t - 1.68, .28)) :
+  const angle = id === "gy_butterfly" ? amt * (.26 * catPulse(t - PET_BAT, .28) + .13 * catPulse(t - 1.68, .28)) :
     dx * (ball ? .085 : .016);
-  if (spring) {
+  if (id === "gy_butterfly") {
     pivot.x = a.x + 14 * (Math.cos(angle) - 1) + 10 * Math.sin(angle);
     pivot.y = a.y + 14 * Math.sin(angle) - 10 * Math.cos(angle);
   }
@@ -1921,6 +1995,19 @@ function petToy(p, t, amt) {
     case "y_track": {
       const track = petTrack(spin);
       x = track.x + 3; y = track.y - 3; break;
+    }
+    case "y_plume": {
+      // Bend only the wire. Share the deflected tip with the planted paw.
+      const a = t - PET_BAT, b = t - 1.68;
+      toy.flex = amt * (-13 * catPulse(a, .32) + 5 * catPulse(a - .32, .28) -
+        2 * catPulse(a - .60, .24) - 9 * catPulse(b, .32) + 3 * catPulse(b - .32, .30));
+      x = 2 + toy.flex; y = -24; break;
+    }
+    case "gy_bubbles": {
+      const age = t - PET_BAT;
+      toy.pop = amt * petBeat(age, 0, .075, .64, 1.18);
+      toy.burst = amt * petBeat(age, 0, .045, .10, .39);
+      x = 11; y = -28; break;
     }
     case "gy_butterfly": x = 6; y = petButterfly(); break;
     case "gy_tunnel": x = -26; y = -19; break;
@@ -1963,7 +2050,7 @@ function petLead(m, start, energy, delay) {
 }
 // Her eyes can follow a new invitation immediately. The wrists have
 // to finish unloading before a feather swipe or high five takes over.
-const petFreePaws = (p, use) => use === "mat" || use === "scratch" ?
+const petFreePaws = (p, use) => use === "mat" || use === "scratch" || PET_PLAYTHINGS.has(p.at?.id) ?
   petEase((time - p.stop - PET_BLEND) / .22) : 1;
 
 // Activity pass. Sample once per pose, before applying travel or support.
@@ -1985,7 +2072,7 @@ function petActivity(p, t, amt, out) {
   out.scratch = out.bout = out.rake = out.postAngle = out.watch = out.nudge = 0;
   out.toy = out.visitor = out.shelf = out.focus = null;
   out.bow = out.press = out.flip = out.matTime = out.matWeight = out.peek = 0;
-  out.guard = 0;
+  out.guard = out.sunPress = out.swing = out.duck = 0;
   out.hitAge = Infinity;
   const wash = beanOffsets(p.life);
   out.groom = S.calm ? 0 : wash.wash * petEase(p.life.weight || 0);
@@ -2049,6 +2136,20 @@ function petActivity(p, t, amt, out) {
     out.wrap = action * petEase((t - start - .31) / .52) * (1 - petEase(waking / .56));
     out.tip = action * catPulse(t - start - .15, .58);
     out.flick = action * beanTwitch(waking);
+    if (at.id === "c_sun") {
+      // Alternate the lit rays under the loaded mitten, then a long sigh.
+      out.sunPress = out.knead;
+      const sigh = action * petBeat(t, 1.21, 1.53, 1.69, 2.17);
+      out.head -= 5 * sigh;
+      out.sy += .072 * sigh;
+      out.blink = Math.max(out.blink, sigh);
+      out.tip += 1.4 * action * catPulse(t - 1.45, .74);
+    } else if (at.id === "gm_nest") {
+      // Counterbalance the basket as it swings back under her weight.
+      out.swing = -10 * action * Math.sin(6.6 * t) * petEase((2.62 - t) / 2.4);
+      out.tilt -= .012 * out.swing;
+      out.shift -= .26 * out.swing;
+    }
   } else out.flick = 0;
   if (use === "scratch") {
     const end = petScratchEnd(plan);
@@ -2255,14 +2356,21 @@ function petBatPose(p, t, action, a) {
     a.ears += .62 * load;
     a.angle -= .13 * back;
   }
+  if (p.at.id === "gy_bubbles") {
+    const flinch = action * catPulse(t - PET_BAT, .41);
+    a.blink = flinch; a.ears += flinch;
+    a.head -= 6 * flinch; a.sy += .066 * flinch;
+    a.tilt -= .18 * action * catPulse(t - 1.29, .94);
+  }
   a.shadowX = a.lean;
 }
 function petMealPose(p, t, action, a) {
-  const water = p.at.id === "kb_fountain";
+  const water = petWater(p.at.id);
   let age = Infinity;
   for (const hit of water ? PET_LAPS : PET_BITES) {
     const d = t - hit;
     if (d >= 0) age = d;
+    if (p.at.id === "kb_duck") a.duck += action * (catPulse(d, .27) - .47 * catPulse(d - .27, .28));
     if (water) a.lap += action * petBeat(d, -.12, 0, .032, .155);
     else a.bite += action * petBeat(d, -.1, .015, .08, .25);
     a.guard = Math.max(a.guard, petBeat(d, -.29, -.2, .15, .24));
@@ -2352,7 +2460,13 @@ function petActivityHand(p, m, out) {
   hand.side = m.trap && m.toy.outcome !== "spring" ? p.face : -p.face;
   const pt = (m.nudge ? m.shelf : m.toy).point;
   hand.x = pt.x; hand.y = pt.y - .11 * m.s * (1 - amount);
-  if (m.bat) hand.y -= .095 * m.s * catPulse(m.t - .26, PET_BAT - .26);
+  if (m.bat) {
+    const wind = catPulse(m.t - .26, PET_BAT - .26);
+    hand.y -= .095 * m.s * wind;
+    // Fold back first, so the mitten only meets the bubble at the pop.
+    if (p.at.id === "gy_bubbles" || p.at.id === "y_plume")
+      hand.x += .19 * m.s * petBeat(m.t, .29, .48, .56, PET_BAT);
+  }
   return petLocal(m, hand, hand);
 }
 
@@ -2585,12 +2699,13 @@ function petMotion(p) {
   const sink = !bed ? 0 : caught ? sag / bed[0] : S.calm ? (p.pose === "nap" ? .08 : .052) :
     unload * catEase(age, .13) * (.052 + amt * (.028 + energy * (.045 * catPulse(t - .08, .49) - breath * .55)));
   const drop = sink ? sink * bed[0] : 0;
-  let x = p.x + p.face * s * lean;
-  if (bat || nudge) {
+  let x = p.x + p.face * s * lean + out.swing;
+  const second = p.at?.id === "y_plume" && out.trap;
+  if (bat || nudge || second) {
     // Carry the shoulder into range before unfolding the short foreleg.
-    const point = (bat ? toy : shelf).point;
+    const point = (nudge ? shelf : toy).point;
     const unit = s * sx * catFit(CAT_SHAPES[S.hero], S.hat, wake);
-    x = lerp(x, point.x - p.face * unit * 0.25, bat || nudge);
+    x = lerp(x, point.x - p.face * unit * 0.25, bat || nudge || second);
   }
   const y = p.fy - s * (0.37 * sy + rise) + drop;
   const smile = S.calm ? 0 : Math.max(petEase(p.smile), out.smile);
@@ -2850,7 +2965,7 @@ function petMuzzle(p, m) {
   const pt = petLocal(m, petMeal(p.at)), w = m.wake;
   // Lap from just above the surface. Only the tip comes down on the
   // intervening beats, with a small lift between successive laps.
-  const lift = p.at.id === "kb_fountain" ? 5 * (1 - (m.lap ?? 1)) : 0;
+  const lift = petWater(p.at.id) ? 5 * (1 - (m.lap ?? 1)) : 0;
   const lip = (CATS[S.hero].mark === "bean" ? 15 : 12.5) * lerp(0.92, 1, w);
   const angle = -0.1 * (1 - w) - m.tilt;
   return {
@@ -2892,7 +3007,7 @@ function petShadow(p, m, hop) {
     return;
   }
   const ledge = p.at && !p.at.ground && (p.at.sp === "sill" || p.at.sp === "shelf");
-  const x = m.scratch || m.bat || m.nudge ? m.x : p.x + m.shadowX * p.face * s;
+  const x = m.scratch || m.bat || m.nudge || (m.trap && p.at.id === "y_plume") ? m.x : p.x + m.shadowX * p.face * s + m.swing;
   const y = ledge ? SPOT_AT[p.at.sp].y + 3 : trip?.jump ?
     lerp(trip.feet, trip.to.feet, catSine((trip.t - trip.launch) / trip.air)) : p.fy;
   const drop = m.drop;
@@ -2929,7 +3044,7 @@ function drawPetBody(p, m) {
   pose.earL = m.ears + m.look * 0.26 + (p.ear < 0 ? m.flick : 0);
   pose.earR = m.ears - m.look * 0.26 + (p.ear > 0 ? m.flick : 0); pose.breathe = 1 + m.breath;
   pose.shift = m.shift; pose.haunch = m.haunch; pose.stretch = m.stretch + .78 * m.bow; pose.tailWag = m.tailWag;
-  pose.sway = m.sway; pose.tailCurl = m.tailCurl; pose.swish = m.swish; pose.wrap = m.wrap;
+  pose.sway = m.sway; pose.tailCurl = m.tailCurl; pose.swish = m.swish; pose.wrap = m.wrap; pose.roll = m.roll;
   pose.tailSide = m.tailSide; pose.pivot = m.pivot; pose.pivotFrom = m.pivotFrom; pose.twist = m.twist;
   pose.perch = m.perch; pose.energy = p.energy; pose.direction = m.gait ? -trip.face : -p.face; pose.stride = m.gait;
   pose.turnStep = trip?.turn && trip.paws && trip.t < 0 ? petBeat(trip.t + trip.prep, .21, .29, .36, .49) : 0;
@@ -3005,6 +3120,11 @@ function drawPostEdge(id, m) {
 function drawPetRim(at, m) {
   const { sp, id } = at, a = SPOT_AT[sp];
   if (sp === "cush" && id !== "c_bean") return;
+  if (id === "gm_nest") {
+    // The mask already protects the basket. Only the piping crosses her paws.
+    ctx.save(); ctx.translate(a.x, a.y); nestEdge(m.sling, m.swing); ctx.restore();
+    return;
+  }
   if (sp === "ghammock") {
     drawThing(sp, id, m);
     return;
@@ -3106,7 +3226,7 @@ function drawPetPlay(p, m) {
   const { id } = p.at;
   ctx.save();
   if (dip && !S.calm) {
-    const water = id === "kb_fountain", pt = petMeal(p.at);
+    const water = petWater(id), pt = petMeal(p.at);
     const f = clamp01((m.hitAge ?? Infinity) / (water ? .28 : .42));
     if (water && m.lap) {
       oval(pt.x, pt.y - 3 * (1 - m.lap) + .8, 2.65 * m.lap, 3.45 * m.lap); fs("#FF92AD", "#AC395F", .85);
@@ -3122,6 +3242,13 @@ function drawPetPlay(p, m) {
   ctx.restore();
 }
 const petFront = sp => PET_USES[sp] === "bat" || PET_USES[sp] === "eat";
+// Keep the footprint level as the ball or mouse rolls around (0, -10).
+function toyShadow(width, angle) {
+  ctx.save();
+  if (angle) { ctx.translate(0, -10); ctx.rotate(-angle); ctx.translate(0, 10); }
+  contactShadow(0, 0, width, 2.7, 0);
+  ctx.restore();
+}
 function petToyTransform({ pivot, angle }) {
   ctx.translate(pivot.x, pivot.y);
   ctx.rotate(angle); ctx.translate(0, 10);
@@ -3151,7 +3278,7 @@ function drawPetFront(sp, p, m) {
       const u = S.calm ? .4 : (time * .8 + i / 3) % 1;
       ctx.globalAlpha = alpha * (1 - u); oval((i - 1) * 3, -32 - u * 8, 2.4, 2.4); fs("#8CC4FF");
     }
-  } else drawThing(sp, id, m);
+  } else drawThing(sp, id, m, toy);
   ctx.restore();
 }
 function clipRoom() {
@@ -3173,7 +3300,8 @@ function drawRoomPet(p, order, m) {
     ctx.save();
     const a = SPOT_AT.ghammock;
     ctx.translate(a.x, a.y);
-    hammock(null, null, null, m.sling);
+    if (support.id === "gm_nest") nestEdge(m.sling, m.swing, true);
+    else hammock(null, null, null, m.sling);
     ctx.clip();
     ctx.translate(-a.x, -a.y);
   }
@@ -3231,6 +3359,8 @@ function petFrontInk(sp, x, y) {
   const toy = petVisibleToy(pet, sp);
   const dx = (x - ox) / k - (toy ? toy.pivot.x : at.x);
   const dy = (y - oy) / k - (toy ? toy.pivot.y + 10 : at.y);
+  if (id === "gy_bubbles" || id === "y_plume") return Math.abs(dx) < 24 && dy > -41 && dy < 2;
+  if (id === "kb_duck") return Math.abs(dx) < 29 && dy >= -21 && dy < 2 || Math.abs(dx - 21) < 10 && dy >= -31 && dy < -16;
   if (id === "gy_ball" || id === "y_yarn") return Math.hypot(dx, dy + 10) < 12;
   if (id === "kb_fountain") return Math.abs(dx) < 25 && dy >= -19 && dy < 1 ||
     Math.abs(dx - 20) < 6 && dy >= -34 && dy < -14;
@@ -3240,10 +3370,12 @@ function petFrontInk(sp, x, y) {
 function visitButton(sp, p) {
   const { k, ox, oy } = roomAt, site = sp === "fir" ? firSite(p.room) : null;
   let box = visitBoxes[sp];
-  if (!box || box.k !== k || box.ox !== ox || box.oy !== oy || box.site !== site) {
+  const bounds = petFront(sp) && ITEM_BOX[roomShow(sp)];
+  if (!box || box.k !== k || box.ox !== ox || box.oy !== oy || box.site !== site || box.bounds !== bounds) {
     const [x, y, w, h] = sp === "sun" ? [BEAM_X - 60, BEAM_Y - 26, 120, 52] :
       site ? firRect(site) : sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
-    box = visitBoxes[sp] = { ...tapBox(ox + x * k, oy + y * k, w * k, h * k),
+    const extra = bounds ? SPOT_AT[sp].box[1] - bounds[1] : 0;
+    box = visitBoxes[sp] = { bounds, ...tapBox(ox + x * k, oy + (y - extra) * k, w * k, (h + extra) * k),
       k, ox, oy, site, visit: sp, onTap: () => petVisit(sp) };
   }
   if (petFront(sp)) {
@@ -3400,7 +3532,8 @@ function roomLayout(side = 0) {
   return { k, ox: (W - RW * k) / 2, oy: top + Math.max(0, (availH - RH * k) * 0.5) };
 }
 // The part of a thing to outline or light up: most fill their spot's box; a few are much smaller.
-const ITEM_BOX = { r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], gh_box: [-24, -136, 48, 140], gh_bath: [-30, -66, 60, 70] };
+const ITEM_BOX = { y_plume: [-26, -42, 52, 46], gy_bubbles: [-28, -42, 56, 46], kb_duck: [-34, -34, 68, 38],
+  r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], gh_box: [-24, -136, 48, 140], gh_bath: [-30, -66, 60, 70] };
 const boxFor = (spot, id) => (id && ITEM_BOX[id]) || (!id && SPOT_AT[spot].gbox) || SPOT_AT[spot].box;
 // Decorate already sends her to petAside via petGo. Let that trip finish,
 // including any pivot or jump, even if the picker changes halfway there.

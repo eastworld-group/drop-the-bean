@@ -86,11 +86,14 @@ const HATS = [
   { id: "party", price: 65 }, { id: "beanie", price: 80 }, { id: "crown", price: 100 },
   { id: "tophat", price: 140 }, { id: "wizard", price: 200 },
   { id: "santa", price: 50, season: "xmas" },
+  { id: "frog", price: 150 }, { id: "bee", price: 85 }, { id: "berry", price: 120 },
+  { id: "mask", price: 95 }, { id: "egg", price: 60 },
 ];
 // A second thing to wear, at the neck.
 const NECKS = [
   { id: "collar", price: 30 }, { id: "bowtie", price: 60 }, { id: "scarf", price: 95 },
   { id: "sweater", price: 80, season: "xmas" },
+  { id: "cape", price: 130 }, { id: "daisy", price: 80 }, { id: "bib", price: 55 }, { id: "pearl", price: 110 },
 ];
 const POWERUPS = [
   { id: "hint", price: 15 }, { id: "snooze", price: 10 }, { id: "treat", price: 20 }, { id: "peek", price: 5 },
@@ -174,6 +177,10 @@ ROOM_ITEMS.push(
   { n: 144, id: "p_photo", spot: "pic", price: 0 },
   // A secret: the real Bean in a frame. Never sold or gifted; found by petting her cat (js/room.js).
   { n: 145, id: "p_bean", spot: "pic", price: 1, secret: true },
+  { n: 146, id: "y_plume", spot: "toy", price: 145 }, { n: 147, id: "c_sun", spot: "cush", price: 195 },
+  { n: 148, id: "m_moon", spot: "lamp", price: 225 }, { n: 149, id: "kb_duck", spot: "kbowl", price: 155 },
+  { n: 150, id: "kk_toast", spot: "kclock", price: 115 }, { n: 151, id: "gy_bubbles", spot: "gtoy", price: 260 },
+  { n: 152, id: "gm_nest", spot: "ghammock", price: 380 }, { n: 153, id: "gpt_berry", spot: "gpot", price: 135 },
 );
 const ALL_SPOTS = ROOM_SPOTS.concat(KITCHEN_SPOTS, GARDEN_SPOTS);
 // A room opens once she has passed this level (counted from 1): the Bedroom at once,
@@ -1242,6 +1249,8 @@ const WORDS = {
     hat_bow: "Bow", hat_cap: "Nightcap", hat_flower: "Flower", hat_party: "Party hat", hat_crown: "Crown",
     hat_beanie: "Beanie", hat_tophat: "Top hat", hat_wizard: "Wizard hat", hat_santa: "Santa hat",
     neck_collar: "Bell collar", neck_bowtie: "Bow tie", neck_scarf: "Scarf", neck_sweater: "Christmas sweater",
+    hat_frog: "Frog hat", hat_bee: "Bee tips", hat_berry: "Berry", hat_mask: "Eye mask", hat_egg: "Fried egg",
+    neck_cape: "Star cape", neck_daisy: "Daisies", neck_bib: "Paw bib", neck_pearl: "Pearls",
     backup: "Name and saving", your_name: "Your name", your_code: "Your backup code", copy: "Copy code",
     copied: "Copied! Send it to yourself to keep it safe.", code_note: "It holds your stars, coins, cats, outfits and room.",
     code_note2: "Copy a fresh one now and then.", have_code: "New phone? Paste your code here", restore: "Restore",

@@ -599,7 +599,7 @@ function harness() {
     // Measure the actual lip in the full face transform. Independent
     // landmarks come from the kibble, rim or water ellipse in each drawing.
     const surfaces = { d_basic: [0,-21], d_double: [-14,-18], d_gold: [2,-26],
-      kb_fish: [0,-16], kb_twin: [-14,-18], kb_stand: [-14,-26], kb_fountain: [-13,-14] };
+      kb_fish: [0,-16], kb_twin: [-14,-18], kb_stand: [-14,-26], kb_fountain: [-13,-14], kb_duck: [-17,-17] };
     const face = catFace;
     let lip;
     catFace = (ctx, C) => {
@@ -1607,6 +1607,45 @@ function companionChecks() {
     beanInput(b); beanReact(b,"head",1); beanAdvance(b,.7); assert.equal(b.sleep,0);
     hits(); roomIdle();
     if (ctx.getImageData) pickerVisibility();
+    itemExits();
+  }
+  // Interrupt each responsive prop at maximum load, including during a
+  // room pause. Both the prop and the pose should ease out of that sample.
+  function itemExits() {
+    const cases = [
+      ["y_plume", .86, m => m.toy?.flex || 0],
+      ["gy_bubbles", .79, m => m.toy?.pop || 0],
+      ["c_sun", .81, m => m.sunPress],
+      ["kb_duck", .83, m => m.duck],
+      ["gm_nest", .69, m => m.swing],
+    ];
+    for (const [id,age,load] of cases) for (const exit of ["tap","feather","leave","decorate","calm"]) {
+      decorating = false; roomFit = 0;
+      init("room");
+      const {spot} = roomItem(id);
+      S.stars[249] = S.stars[699] = 3;
+      S.roomView = roomOfSpot(spot);
+      S.room.put[spot] = id;
+      pet = newPet(); pet.rest = 0;
+      petArrive(pet, petSeat(spot));
+      step(time + age); render();
+      const before = load(petMotion(pet)), info = id + " " + exit;
+      assert(Math.abs(before) > .5, info + " missing contact");
+      if (exit === "tap") petCat();
+      if (exit === "feather") dragFeather(pet, 140, 180);
+      if (exit === "leave") { roomLeave(); time += 12; roomUpdate(0); }
+      if (exit === "decorate") { decorating = true; petPlace(pet); }
+      if (exit === "calm") S.calm = true;
+      else {
+        assert(Math.abs(load(petMotion(pet)) - before) < 1e-7, info + " snapped");
+        step(time + PET_BLEND / 2);
+        assert(Math.abs(load(petMotion(pet)) / before - .5) < .001, info + " did not ease");
+      }
+      step(time + .4); render();
+      const m = petMotion(pet);
+      assert(!load(m) && !m.bat && !m.trap && !m.lap && !m.knead, info + " stuck");
+    }
+    console.log("Five room interactions release on tap, feather, leave, decorate and Calm");
   }
   // ----- Room picker visibility (audit 11) -----
   function pickerVisibility() {
