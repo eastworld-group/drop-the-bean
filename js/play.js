@@ -121,13 +121,15 @@ const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
    Each twist has a card she sees once, the first time she opens the level that brings it in
    (its "hint" words, and a small picture). The order is fixed: S.twists and the backup code
    keep these numbers, so only add new twists at the end. */
-const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"]];
+const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"],
+  ["h_jar", "jar"], ["h_swipe", "swipe"], ["h_bell", "bell"]];      // the last three introduce the helpers in fun.js
 function closeTwist() {
   const o = overlay;
   if (!o || o.kind !== "twist") return;
   if (!S.twists.includes(o.tw)) { S.twists.push(o.tw); save(); }
   overlay = null;
   if (o.peekGift) toast(t("peek_free"));
+  if (o.free) toast(t("fun_free", t("pu_" + o.free)));
 }
 
 /* ---------- starting a level ---------- */
@@ -173,6 +175,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
       if (floorCats[r][c]) catsLeft++;
     }
   }
+  resetFun(catsLeft);
   for (const [r, c] of L.blankets || []) if (floorCats[r][c]) floorCats[r][c].hidden = true;
   for (const [r, c, color] of L.gates || []) if (floorCats[r][c]) floorCats[r][c].gate = color;
   beds = L.beds.map((b, id) => makeBed(id, b.r, b.c, b.need));
@@ -194,6 +197,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
     if (overlay) overlay.peekGift = true;
     else toast(t("peek_free"));
   }
+  if (!resume) introduceFun(i);
 }
 
 /* ---------- the finger demo (teaching levels and hints) ---------- */
@@ -261,6 +265,7 @@ function restoreBoard(s) {
   floorCats = s.cats; catsLeft = s.catsLeft; slides = s.slides;
   creaky = s.boards;
   balls = s.balls.map(([r, c]) => newBall(r, c));
+  dropGates();                                          // a rung bell stays rung
   if (L.hint === "h_oneway" && learning()) {
     arrowLesson = -1;
     updateArrowLesson();
@@ -291,7 +296,7 @@ function saveProgress() {
     if (assist) cancelAssist();  // pagehide: never persist a half-played, half-paid gesture
     S[spotKey(isDaily)] = {
       level: levelIndex, version: spotVersion(levelIndex), daily: isDaily, day: isDaily ? todayKey() : undefined,
-      timer: attemptTimer, timeLeft, snoozed, usedPowerup,
+      timer: attemptTimer, timeLeft, snoozed, usedPowerup, ...funState(),
       board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
       safe: lastSafe, pending: pendingSteps.slice(-SPOT_UNDO),
       guideIdx, requestedGuide: freeGuideActive(), hint: guideRuns.length ? guideRuns : null, teaching: !hinting && guideRuns.length > 0,
@@ -309,6 +314,7 @@ function resumeBoard(p) {
   delete S[spotKey(p.daily)];
   attemptTimer = p.snoozed || (p.timer ?? S.timer);
   lastSafe = p.safe || lastSafe; pendingSteps = p.pending || [];
+  applyFun(p);
   restoreBoard(p.board);
   undoStack = p.undo;
   timeLeft = p.timeLeft; snoozed = p.snoozed; usedPowerup = p.usedPowerup;
@@ -328,10 +334,10 @@ function bedAtCell(r, c, except) {
   return null;
 }
 // A locked bed waits until its key bed is full and gone.
-const isLocked = bed => bed.lock !== undefined && beds.some(b => b.id === bed.lock);
+const isLocked = bed => !freed && bed.lock !== undefined && beds.some(b => b.id === bed.lock);
 const pairOf = id => { const n = L.beds.filter(b => b.lock !== undefined).findIndex(b => b === L.beds[id]); return PAIR[Math.max(0, n) % PAIR.length]; };
 // A gate stays shut until the bed of the gate's color is full and gone.
-const gateShut = cat => !!cat.gate && beds.some(b => b.color === cat.gate);
+const gateShut = cat => !freed && !!cat.gate && beds.some(b => b.color === cat.gate);
 
 // One-way floor: the way a slide goes, as an arrow number (0 up "^", 1 down "v", 2 left "<", 3 right ">").
 const wayOf = (dr, dc) => (dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3);
@@ -500,7 +506,7 @@ function completeBed(bed) {
   sfx.done(VOICE[skin(bed.color)]);                       // every full bed gets a meow, in that cat's own voice
   sfx.tuckIn();                                             // and a quiet happy purr as they wake
   let opened = false;
-  for (const b of beds) if (b.lock === bed.id) {            // this bed was a key: its lock pops open
+  for (const b of beds) if (!freed && b.lock === bed.id) {            // this bed was a key: its lock pops open
     burst(gx + (b.c + 0.5) * cell, gy + (b.r + 0.5) * cell, "spark", pairOf(b.id)[0], 12);
     opened = true;
   }
@@ -512,16 +518,17 @@ function completeBed(bed) {
     }
   }
   if (opened) sfx.unlock();
+  napStep(bed);
 }
 
 /* ---------- combos ----------
    Count cats, including several under one leading edge. The window starts
    at the last pluck of that slide. No timer on screen and no reward changes. */
-const COMBO_WINDOW = 1.8, TUCK_GAP = .09;
-const COMBO_WORDS = { 3: "Mew!", 5: "Purrfect!", 7: "Pawsome!", 10: "Meowvelous!" };
+const COMBO_WINDOW = 2.4, TUCK_GAP = .09;
+const COMBO_WORDS = { 3: "Mew!", 5: "Purrfect!", 7: "Pawsome!", 10: "Meowvelous!", 14: "Cat-tastic!", 18: "Nap legend!" };
 function cancelCombo() {
   combo = nextTuckT = comboUntil = 0;
-  lastTuckT = -9; comboBed = null; popups.length = 0;
+  lastTuckT = lastNapT = -9; napRun = 0; comboBed = null; popups.length = 0;
   stopBells();
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) cancelCombo(); });
@@ -560,6 +567,7 @@ function comboStep(bed, count) {
   }
   if (combo >= 3) popups = [{ bed, count: combo, from: Math.max(3, from + 1), word, t: 0, life: .9 }];
   if (combo >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
+  partyStep(bed, from, combo);
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
 // A damped spring in fixed steps, so a bed feels as soft at 30 frames a second as at 120.
@@ -660,6 +668,7 @@ function finish(kind, delay) {
   if (kind === "lose" && attemptTimer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; }   // offered once: play without the clock
   if (kind !== "win") { cancelCombo(); save(); return; }
   overlay.newChain = newChain;
+  overlay.purr = collectPurrs();
   endCombo(true);
   const previous = S.stars[levelIndex] || 0, first = !previous, before = totalStars();
   const chapterEnd = (levelIndex + 1) % CHAPTER_SIZE === 0;
@@ -997,17 +1006,17 @@ function boardForSearch(only, whole, cap, state) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const cat = catsNow[r][c], k = r * cols + c;
     cats += walls[r][c] || boards[r][c] === 2 ? "#" : cat ? cat.color : boards[r][c] === 1 ? "~" : yarn.some(([y, x]) => y === r && x === c) ? "y" : ".";
-    if (cat && cat.gate) gate[k] = colors.indexOf(cat.gate);
+    if (cat && cat.gate && !freed) gate[k] = colors.indexOf(cat.gate);
     ow[k] = oneway[r][c];
   }
   const live = id => (state ? state.beds : beds).find(b => b.id === id);
   return { rows, cols, colors, cats, gate, ow, rugs, only, whole, cap,
-    shapes: L.beds.map(b => b.cells), axis: L.beds.map(b => b.axis || ""), lock: L.beds.map(b => b.lock === undefined ? -1 : b.lock),
+    shapes: L.beds.map(b => b.cells), axis: L.beds.map(b => b.axis || ""), lock: L.beds.map(b => freed || b.lock === undefined ? -1 : b.lock),
     pos: L.beds.map((_, i) => { const b = live(i); return b ? b.r * cols + b.c : -1; }) };
 }
 const HINT_CAP = 300000, HINT_BED_CAP = 150000, SLICE_MS = 5, THINK_MAX = 8000, PAW_STEP = 0.18;
 const upToCat = path => path.slice(0, path.findIndex(m => m[3]) + 1 || path.length);
-const boardStamp = () => JSON.stringify([levelIndex, isDaily, attemptTimer, snapshot()]);
+const boardStamp = () => JSON.stringify([levelIndex, isDaily, attemptTimer, openedWalls.length, freed, snapshot()]);
 const routePrice = id => S.pu[id] > 0 ? 0 : POWERUPS.find(p => p.id === id).price;
 
 // First try to keep the stars and her choice of bed, then keep the stars
@@ -1152,9 +1161,9 @@ function recoveryTick() {
 function goBackSafe() {
   if (!stuck || recovery) return;
   if (!lastSafe) {
-    const flags = { attemptTimer, snoozed, usedPowerup, timeLeft };
+    const flags = { attemptTimer, snoozed, usedPowerup, timeLeft }, fun = funState();
     startLevel(levelIndex, isDaily);
-    ({ attemptTimer, snoozed, usedPowerup, timeLeft } = flags);
+    ({ attemptTimer, snoozed, usedPowerup, timeLeft } = flags); applyFun(fun);
     saveProgress();
     return;
   }
@@ -1231,6 +1240,7 @@ function useHint() {
 }
 function useTreat() { aimRoute("treat"); }
 function hintBed(bed) {
+  if (aim === "swipe") return;
   const id = aim || "hint";
   aim = null;
   if (overlay || finished || assist || thinking || !beds.includes(bed) || (id === "hint" && freeGuideActive())) return;

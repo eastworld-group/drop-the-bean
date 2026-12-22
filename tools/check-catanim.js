@@ -3363,6 +3363,7 @@ function comboChecks() {
       for (const calm of [false,true]) {
         S = freshSave();
         Object.assign(S,{setup:true, sound:false, music:false, calm});
+        S.twists = FUN_CARDS.map(cardOf);
         startLevel(24);
         const advance = frames => {
           for (let i = 0; i < frames; i++) { time += 1/60; update(1/60); }
@@ -3390,12 +3391,12 @@ function comboChecks() {
           advance(10);
           if (before !== catsLeft && combo >= 3) {
             inspect();
-            if (popups[0].word) seen.push(combo);
+            if (popups[0].word && !popups[0].nap) seen.push(combo);
           }
           if (combo === 10) break;
         }
         assert.deepEqual(seen, [3,5,7,10]);
-        advance(115);
+        advance(Math.ceil((COMBO_WINDOW + .12) * 60));
         assert(popups[0].finale);
         inspect();
       }

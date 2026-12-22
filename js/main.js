@@ -306,8 +306,9 @@ function update(dt) {
         overlay.rang = true;
         if (overlay.kind === "win") {
           if (overlay.party || overlay.golden) sfx.win();
+          else if (!overlay.chain) sfx.finish(0.06);          // a chain already ends on its own run of bells
           effectDt = dt - wait;
-          if (overlay.party) throwConfetti(); else softSparkle();
+          if (overlay.party || overlay.perfect || overlay.purr?.gifts.length) throwConfetti(); else softSparkle();
         } else sfx.lose();
       }
       overlay.t += dt - wait;

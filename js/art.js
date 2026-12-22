@@ -2563,7 +2563,7 @@ function drawBed(bed, lifted, intro) {
   if (!going) {
     // Even a single square has four spots: rail and key above, floor arrow and count below.
     const [r0, c0] = bed.cells[0];
-    const locked = isLocked(bed), child = beds.find(b => b.lock === bed.id);
+    const locked = isLocked(bed), child = !freed && beds.find(b => b.lock === bed.id);
     if (locked) layer("rgba(24, 30, 90, 0.38)", 0.05, 0.26);
     if (bed.axis) {                        // rails: arrows show the only way this bed slides
       const vertical = bed.axis === "v", q = s * 0.103;

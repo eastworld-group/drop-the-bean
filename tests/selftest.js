@@ -389,7 +389,7 @@
       stuck = false; stuckJob = null; hinting = false; chapDrag = null; chapVel = 0; page = -1; fade = 0;
       opening = discovery = purchase = exitFrame = tapPulse = null; uiUntil = stickerEnd = 0; stickerAt.clear(); indicators.clear(); screen = "home"; layout();
     },
-    emptySave() { return JSON.stringify(freshSave()); },
+    emptySave() { return JSON.stringify({ ...freshSave(), twists: FUN_CARDS.map(cardOf) }); },   // the helper cards have their own check
     friedaCheck() {
       this.reset(this.emptySave());
       if (CAST.includes("f") || CAT_STARS.f !== 0 || !catOpen("f") || nextCat() !== "o") return "unlock order";
@@ -536,10 +536,10 @@
         for (const special of ["plain", "party", "golden"]) {
           overlay = { kind: "win", stars: 3, coins: 30, delay: 0, t: 0, [special]: true };
           update(2); update(1);
-          expect(special, (special === "plain" ? "" : "win ") + "star star star");
+          expect(special, (special === "plain" ? "finish " : "win ") + "star star star");
         }
         for (const hz of [30, 60, 120]) {
-          overlay = { kind: "win", stars: 3, delay: 0.15, t: 0 };
+          overlay = { kind: "win", stars: 3, delay: 0.15, t: 0, chain: 4 };
           for (let frame = 1; frame <= hz; frame++) {
             update(1 / hz);
             const elapsed = frame / hz - 0.15;
@@ -1494,7 +1494,7 @@
           for (const [id, dr, dc] of solutions[24]) {
             check(doStep(beds.find(b => b.id === id), dr, dc), "illegal combo replay");
             const word = popups[0]?.word;
-            if (word && !words.includes(word)) words.push(word);
+            if (word && !popups[0].nap && !words.includes(word)) words.push(word);
             tick(.2);
           }
           tick(2);
@@ -1504,11 +1504,11 @@
           check(readCode(makeCode()).stats.bestChain === 11, "record lost from backup");
           startLevel(24);
           runs.length = 0;
-          comboStep(beds[0], 2); tick(1.8);
-          comboStep(beds[0], 2); tick(1.8);
+          comboStep(beds[0], 2); tick(COMBO_WINDOW);
+          comboStep(beds[0], 2); tick(COMBO_WINDOW);
           check(combo === 4 && !runs.length, "multi-cat grace");
           tick(.1); check(!combo && popups[0]?.finale && runs.join() === "4", "gap finale");
-          comboStep(beds[0], 3); tick(2);
+          comboStep(beds[0], 3); tick(COMBO_WINDOW + .2);
           check(runs.length === 1, "short chain played a run");
           for (const stop of ["undo", "restart", "pause"]) {
             startLevel(24);
@@ -1517,7 +1517,7 @@
             if (stop === "undo") undo();
             if (stop === "restart") requestRestart();
             if (stop === "pause") { paused = true; overlay = {kind: "pause", t: 0, delay: 0}; }
-            tick(2.2);
+            tick(COMBO_WINDOW + .4);
             check(!combo && !popups.length && runs.length === 1, stop + " left a pending combo");
           }
         }
@@ -1867,7 +1867,7 @@
           createGain: () => ({ connect() {}, gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }),
           createOscillator: () => ({ frequency: {}, start() {}, stop() {}, connect() {} }) };
         musicTick();
-        if (songId !== 0 || songBus.gain.value !== .35 || loadSave().track !== 5) return "fallback lost Quiet or the selected track";
+        if (songId !== 0 || Math.abs(songBus.gain.value - songGain(0) * .35) > 1e-5 || loadSave().track !== 5) return "fallback lost Quiet or the selected track";
         recordedMusic(true); players[5].paused = false; play();
         if (songBus || synthTrack() !== -1 || !musicLabel().includes(t("m_5"))) return "no touch retry";
         fail();
@@ -1890,7 +1890,7 @@
         downloadedMusic.add(6); render();
         if (!marked.includes(t("m_5")) || marked.includes(t("m_6"))) return "first download markers";
         buttons.find(b => b.onTap === toggleMusicLevel).onTap();
-        if (gain.value >= SONGS[11].mix || players[5].volume >= trackVol(5) || S.sound !== sound || !loadSave().quietMusic) return "music level";
+        if (gain.value >= songGain(11) || players[5].volume >= trackVol(5) || S.sound !== sound || !loadSave().quietMusic) return "music level";
       } finally {
         pillButton = original; songBus = null; songId = -1;
         delete players[5]; downloadedMusic.delete(6); S.quietMusic = false; applyMusicLevel();
@@ -2182,6 +2182,95 @@
       if (all.some(it => it.price < 0 || it.price % 5)) return "odd price";
       if (POWERUPS.some(p => p.price > 20)) return "help costs more than one good level";
       for (const q of shopList("sets")) if (q.item.price >= q.parts.reduce((n, p) => n + shopRetail(p), 0)) return q.id + " saves nothing";
+    },
+    helpersLast() {
+      const want = (ok, msg) => { if (!ok) throw Error(msg); };
+      const calm = S.calm;
+      try {
+        const i = LEVELS.findIndex((l, n) => n > 300 && l.beds.some(b => b.lock !== undefined) && l.gates?.length && l.map.join("").includes("#") && !l.hint);
+        for (S.calm of [false, true]) {
+          S.pu.swipe = S.pu.bell = 2; S.coins = 0;
+          startLevel(i, false, false, true); overlay = null; this.frames(4);
+          const [id, dr, dc] = hintPath()[0];
+          undoStack.push(snapshot()); want(doStep(beds.find(b => b.id === id), dr, dc), "first slide");
+          let r = 0, c = 0;
+          for (let k = 0; k < rows * cols; k++) if (walls[k / cols | 0][k % cols]) { r = k / cols | 0; c = k % cols; }
+          useSwipe(); this.frames(1);
+          want(aim === "swipe" && buttons.some(b => b.x === gx + c * cell && b.y === gy + r * cell), "no target on the block");
+          cancelAim(); want(S.pu.swipe === 2, "cancel spent a Swipe");
+          useSwipe(); swipeWall(r, c); swipeWall(r, c);
+          want(!walls[r][c] && S.pu.swipe === 1 && openedWalls.length === 1 && usedPowerup && !aim, "Swipe");
+          this.frames(80); want(!swipeFx, "the paw never left");
+          want(anythingShut(), "nothing to open"); useBell(); useBell();
+          want(!anythingShut() && S.pu.bell === 1 && beds.every(b => !isLocked(b)), "Bell " + [i, S.calm, overlay?.kind, !!thinking, stuck, finished, !!assist, !!beforeTurn, S.pu.bell, freed]);
+          want(boardForSearch().gate.every(g => g < 0) && boardForSearch().lock.every(k => k < 0), "Hint still sees locks");
+          undo(); want(!walls[r][c] && !anythingShut(), "Undo took a helper back");
+          want(hintPath(), "no way to finish");
+          saveProgress();
+          const loaded = loadSave().spot;
+          want(loaded && loaded.opened.length === 1 && loaded.freed, "Continue lost a helper");
+          for (const bad of [[[r, c + 99]], [["0", 0]], [[...LEVELS[i].map].map((row, y) => [y, row.indexOf(".")]).find(a => a[1] >= 0)]])
+            want(cleanSpot({ ...JSON.parse(JSON.stringify(loaded)), opened: bad }) === null, "accepted a bad board");
+          go("home"); resumeSpot(); overlay = null;
+          want(!walls[r][c] && !anythingShut() && usedPowerup, "Continue brought a block back");
+          for (const [bed, y, x] of (() => { const th = routeSearch(undefined, "hint"); let got; while (!got) got = hintStep(th, Infinity); return got.path; })())
+            want(doStep(beds.find(b => b.id === bed), y, x), "route after Continue");
+          want(overlay?.kind === "win" && !overlay.perfect && !S.spot, "win with helpers");
+          startLevel(i, false, false, true); want(walls[r][c] && anythingShut(), "a new try starts fresh");
+        }
+      } finally { S.calm = calm; overlay = null; }
+    },
+    goalsAhead() {
+      const at = (n, more) => { this.reset(this.emptySave()); for (let i = 0; i < n; i++) S.stars[i] = 3; S.purr = 0; Object.assign(S, more); isDaily = false; return nextGoal(); };
+      if (at(19) !== "Next level brings a gift!") return "gift " + at(19);
+      if (!at(74).includes("One more level finishes")) return "chapter " + at(74);
+      if (at(3, { purr: 85 }) !== t("goal_jar")) return "jar " + at(3, { purr: 85 });
+      if (!at(9).includes("3 more stars")) return "cat " + at(9);
+      if (at(LEVELS.length)) return "goal after the last level";
+      for (let n = 1; n < LEVELS.length; n += 7) { const words = at(n); if (/\{|undefined/.test(words)) return n + words; }
+    },
+    purrJar() {
+      const want = (ok, msg) => { if (!ok) throw Error(msg); };
+      S.twists = TWISTS.map((_, i) => i);
+      startLevel(24, false, false, true); overlay = null;
+      const cats = levelCats;
+      want(attemptPurrs() === 0, "starts empty");
+      for (let k = 0; k < 40; k++) comboStep(beds[0], 5);
+      want(attemptPurrs() === 0, "combos without cats");
+      catsLeft = 0; want(attemptPurrs() === 2 * cats, "a level pays at most double");
+      for (let n = 0; n < 8; n++) {
+        const before = { ...S.pu }; S.purr = n * JAR_SIZE + JAR_SIZE - 1;
+        const got = collectPurrs();
+        want(got.gifts.join() === JAR_GIFTS[n % 4] && S.pu[got.gifts[0]] === before[got.gifts[0]] + 1, "present " + n);
+      }
+      S.purr = 0; want(!collectPurrs().gifts.length || 2 * cats >= JAR_SIZE, "early present");
+      S.purr = 1234; S.pu.swipe = 3; S.pu.bell = 4;
+      const back = readCode(makeCode());
+      want(back.purr === 1234 && back.pu.swipe === 3 && back.pu.bell === 4, "backup");
+      const data = JSON.parse(new TextDecoder().decode(unb64(findCode(makeCode())))); delete data.pr; data.u.length = 5;
+      const body = b64(new TextEncoder().encode(JSON.stringify(data))), old = readCode("BEAN-" + body + "-" + codeSum(body));
+      want(old.purr === 0 && old.pu.swipe === 0 && old.pu.bell === 0, "older backup");
+      const legacy = freshSave(); delete legacy.purr; delete legacy.pu.swipe; delete legacy.pu.bell;
+      const up = unpackSave(legacy, null); want(up.purr === 0 && up.pu.swipe === 0 && up.pu.bell === 0, "older save");
+      // A nap run needs beds close together, and Pause ends it.
+      startLevel(24, false, false, true); overlay = null;
+      napStep(beds[0]); time += 1; napStep(beds[0]); want(napRun === 2 && popups[0].word === "Double nap!", "double nap");
+      cancelCombo(); napStep(beds[0]); want(napRun === 1, "pause kept a nap run");
+      time += NAP_WINDOW + 1; napStep(beds[0]); want(napRun === 1, "slow naps");
+    },
+    helperCards() {
+      const want = (ok, msg) => { if (!ok) throw Error(msg); };
+      for (let i = 0; i < 1000; i++) S.stars[i] = 3;
+      S.twists = [0, 1, 2, 3, 4, 5, 6, 7]; S.pu.swipe = S.pu.bell = 0;
+      want(!puOpen("swipe") && !shopList("help").some(q => q.id === "bell"), "helpers too early");
+      const seen = [];
+      for (let i = 899; i < 960; i++) {
+        startLevel(i, false, false, true);
+        if (overlay?.kind === "twist" && FUN_CARDS.includes(TWISTS[overlay.tw][1])) { seen.push(TWISTS[overlay.tw][1]); this.frames(2); closeTwist(); }
+        overlay = null;
+      }
+      want(seen.join() === "jar,swipe,bell", "cards " + seen);
+      want(S.pu.swipe === 2 && S.pu.bell === 2 && shopList("help").some(q => q.id === "bell"), "presents");
     },
     matScratch() {
       const was = S.calm;

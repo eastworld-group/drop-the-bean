@@ -1877,7 +1877,7 @@ function peekIcon(cx, cy, k, col) {
   ctx.fillStyle = "#FFFFFF"; oval(1.6, -1.8, 1.6, 1.6); ctx.fill();
   ctx.restore();
 }
-const PU_ICON = { hint: ["bulb", "#F2A900"], snooze: ["clock", "#3B8BEF"], treat: [pawIcon, "#E44976"], peek: [peekIcon, "#7662CE"] };
+const PU_ICON = { hint: ["bulb", "#F2A900"], snooze: ["clock", "#3B8BEF"], treat: [pawIcon, "#E44976"], peek: [peekIcon, "#7662CE"], swipe: [swipeIcon, "#EE7A33"], bell: [bellIcon, "#E0A008"] };
 function buyPowerup(id) {
   const name = t("pu_" + id), price = POWERUPS.find(q => q.id === id).price;
   askBuy({ name, price, pic: ["pu", id] }, () => { S.pu[id] = (S.pu[id] || 0) + 1; });
@@ -2587,8 +2587,8 @@ function comboLane(p, inset = safeArea().b) {
 
   // Prefer the nearby gap, then a wider strip elsewhere on the board.
   // On boxed-in boards try a slim label before dropping the word.
-  const tier = p.count >= 10 ? 3 : p.count >= 7 ? 2 : p.count >= 5 ? 1 : 0;
-  const wordW = p.word ? [51, 80, 91, 115][tier] : 0;
+  const tier = p.nap ? Math.min(3, p.count - 1) : p.count >= 10 ? 3 : p.count >= 7 ? 2 : p.count >= 5 ? 1 : 0;
+  const wordW = p.nap ? 108 : p.word ? [51, 80, 91, 115][tier] : 0;
   let fallback = null;
   for (let mode = 0; mode <= (wordW ? 3 : 2); mode++) {
     const mini = mode === 2 && wordW && tier === 0;
@@ -2763,6 +2763,7 @@ function drawGame() {
     cancelCombo();
     paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
   });
+  drawJarButton(W - 60, topY + 6, 44);
   if (H - topY >= 540) ctx.globalAlpha = 1;
   if (overlay && overlay.kind === "route" && overlay.warn) {
     fitLabel(t(starsNow() === 3 ? "route_short" : "route_warn"), W / 2, topY + 28, 16, W - 134, INK, 900);
@@ -2782,6 +2783,7 @@ function drawGame() {
 
   // board, in this chapter's colors
   const bw = cols * cell, bh = rows * cell, m = 12;
+  drawPartyGlow(gx - m, gy - m, bw + m * 2, bh + m * 2 + 4);
   rr(gx - m, gy - m + 8, bw + m * 2, bh + m * 2, 24); ctx.fillStyle = TH.trayDark; ctx.fill();
   rr(gx - m, gy - m, bw + m * 2, bh + m * 2, 24); ctx.fillStyle = TH.tray; ctx.fill();
   rr(gx - m + 4, gy - m + 4, bw + m * 2 - 8, 10, 6); ctx.fillStyle = "rgba(255,255,255,0.16)"; ctx.fill();
@@ -2879,18 +2881,22 @@ function drawGame() {
     ctx.globalAlpha = 1;
   }
 
-  if (aim) {                                                           // every bed glows and can be tapped
+  if (aim === "swipe") drawSwipeTargets(beat);
+  else if (aim) {                                                      // every bed glows and can be tapped
     for (const b of beds) {
       ctx.fillStyle = `rgba(255, 255, 255, ${0.12 + 0.2 * beat})`;
       bedPath(gx + b.x * cell, gy + b.y * cell, b.cells, cell * 0.05, cell * 0.26); ctx.fill();
       for (const [dr, dc] of b.cells) buttons.push({ x: gx + (b.c + dc) * cell, y: gy + (b.r + dr) * cell, w: cell, h: cell, onTap: () => hintBed(b) });
     }
   }
+  drawSwipe();
+  drawBellRing();
   drawPopups(s.b);
   for (const f of effects) {
     const d = f.type === "puff" ? 22 : f.type === "splinter" ? cell * 0.18 : cell * 0.29;
     particle(f.type, f.x, f.y, d, 1 - f.life / f.max, f.tint, f.type === "heart" ? 0 : f.rot, true);
   }
+  drawJarHearts(W - 38, topY + 28);
   if (!keyBed) drawGuide();
 
   // Keep Peek next to Hint only as long as there is a blanket.
@@ -2902,7 +2908,10 @@ function drawGame() {
   }
   const free = learning() || freeGuideActive() || thinking?.id === "guide";
   const pus = hasBlanket() ? ["hint", "peek", "treat"] : ["hint", "treat"];
-  const use = { hint: useHint, treat: useTreat, peek: usePeek };
+  // These two keep their seats for the whole level, so no button moves under her finger.
+  if (puOpen("swipe") && L.map.some(row => row.includes("#"))) pus.push("swipe");
+  if (puOpen("bell") && levelShuts()) pus.push("bell");
+  const use = { hint: useHint, treat: useTreat, peek: usePeek, swipe: useSwipe, bell: useBell };
   const step = Math.min(free ? 112 : 92, (W - 18) / pus.length);
   pus.forEach((id, i) => {
     const x = W / 2 + (i - (pus.length - 1) / 2) * step - 27, count = S.pu[id];
@@ -2911,7 +2920,7 @@ function drawGame() {
     if (aim === id || think || active) {                                       // the one being aimed (or thinking) wears a ring
       ctx.fillStyle = PU_ICON[id][1]; ctx.globalAlpha = 0.3 + 0.25 * beat; oval(x + 27, by + 29, 35, 35); ctx.fill(); ctx.globalAlpha = 1;
     }
-    const disabled = active || (guide && (freeGuideActive() || think));
+    const disabled = active || (id === "bell" && !anythingShut()) || (id === "swipe" && !hasWalls()) || (guide && (freeGuideActive() || think));
     roundButton(x, by, 54, PU_ICON[id][0], use[id],
       { color: PU_ICON[id][1], badge: think || guide ? undefined : active ? Math.ceil((peekUntil - performance.now()) / 1000) : count > 0 ? count : "+", dim: disabled });
     if (!disabled) {
@@ -2926,7 +2935,7 @@ function drawGame() {
         ctx.fillStyle = "#FFFFFF"; oval(bx - 8 + k * 8, bdy - hop, 2.6, 2.6); ctx.fill();
       }
     }
-    fitLabel(guide && freeGuideActive() ? "Guiding" : t(think ? "thinking" : guide ? "guide_again" : "pu_" + id), x + 27, by + 70, 14, step - 4, INK, 800);
+    fitLabel(guide && freeGuideActive() ? "Guiding" : t(think ? "thinking" : guide ? "guide_again" : (pus.length > 2 && id !== "hint" && id !== "peek" ? "pu_short_" : "pu_") + id), x + 27, by + 70, 14, step - 4, INK, 800);
   });
 
   if (rugLesson() && !slides && !overlay && gy + bh + 36 < by) {
@@ -2950,6 +2959,9 @@ function drawTwistPic(kind, cx, cy, s) {
   else if (kind === "oneway") drawArrowTile(x, y, s, 3, TH, 0, 0, 0);
   else if (kind === "rug") drawRug(cx, cy, s, skin("p"));
   else if (kind === "yarn") drawYarn(cx, cy - s * 0.04, s, 0.5);
+  else if (kind === "jar") drawJar(cx, cy, s * .84, .62);
+  else if (kind === "swipe") { drawWallBlock(x + s * .02, y + s * .02, s * .96, TH); swipeIcon(cx, cy, s / 44, "#FFFFFF"); }
+  else if (kind === "bell") bellIcon(cx, cy, s / 34, "#F0AE1C");
   else if (kind === "blanket") drawBlanket(cx, cy, s * 0.95, 1);
   else if (kind === "gate") { drawCat(cx, cy, s * 0.9, "o", { still: true, noShadow: true, seed: 1 }); drawGate(cx, cy, s, "b"); }
   else {                                                    // a little bed: rails (arrows) or a padlock with its key
@@ -2974,7 +2986,7 @@ function drawTwistCard() {
   const lines = wrapLines(words[0], cw - 40, 17, 800).concat(wrapLines(words[1], cw - 40, 14, 700));
   const ch = 214 + lines.length * 22 + 66, y = Math.max(topY + 4, (H - ch) / 2);
   card(x, y, cw, ch);
-  label(t("twist_new"), W / 2, y + 36, 22, INK, 900);
+  label(t(tw[1] === "jar" ? "h_jar_title" : FUN_CARDS.includes(tw[1]) ? "helper_new" : "twist_new"), W / 2, y + 36, 22, INK, 900);
   drawTwistPic(tw[1], W / 2, y + 120, 96);
   const first = wrapLines(words[0], cw - 40, 17, 800).length;
   lines.forEach((line, i) => fitLabel(line, W / 2, y + 196 + i * 22, i < first ? 17 : 14, cw - 30, i < first ? INK : SOFT, i < first ? 800 : 700));
@@ -3006,11 +3018,13 @@ function winNews(o) {
   const news = [];
   if (o.unlocked) news.push(t("new_cat", CATS[o.unlocked].name));
   if (o.room) news.push(t("new_room", t("room_" + o.room)));
+  for (const id of o.purr?.gifts || []) news.push(t("jar_full", t("pu_" + id)));
   if (o.gift) news.push(t("gift", t("pu_" + o.gift)));
   if (o.chest) news.push(t("chest_ready"));
   if (o.roll) news.push(t("on_roll"));                                  // three or more perfect levels in a row
   if (o.daily) news.push(t("streak_days", dailyStreak()));
   if (o.newChain) news.splice(1, 0, "New best chain: x" + o.newChain + "!");
+  if (!news.length) { const next = nextGoal(); if (next) news.push(next); }
   return news.slice(0, 2);
 }
 // Keep the board visible while she checks the single bed that will move.
@@ -3110,6 +3124,7 @@ function winRewards(o, y, news) {
   const n = coinCount(o), land = age - lastCoin(o);
   const paid = n ? Math.round(o.coins * clamp01((1 + Math.floor((age - 0.66) / STAGGER + 1e-8)) / n)) : 0;
   coinPill(px, py, S.coins - o.coins + paid, n ? catPulse(land, 0.20) : 0);
+  if (!compact && o.purr) drawJarPill(W - 16 - 96, py, o);
   if (S.calm) return;
   for (let j = 0; j < n; j++) {
     const t0 = age - j * STAGGER, u = easeInOutSine((t0 - 0.19) / 0.47);

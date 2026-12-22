@@ -94,9 +94,10 @@ const NECKS = [
 ];
 const POWERUPS = [
   { id: "hint", price: 15 }, { id: "snooze", price: 10 }, { id: "treat", price: 20 }, { id: "peek", price: 5 },
+  { id: "swipe", price: 20 }, { id: "bell", price: 15 },
 ];
 // With the clock off, keep her Snoozes but leave them out of gifts and the Shop.
-const puOpen = id => id === "hint" || id === "treat" || (id === "peek" && S.peekGift) || (id === "snooze" && !!S.timer);
+const puOpen = id => id === "hint" || id === "treat" || (id === "peek" && S.peekGift) || ((id === "swipe" || id === "bell") && seenCard(id)) || (id === "snooze" && !!S.timer);
 /* ---------- the cat room ----------
    One room with 16 spots. Each spot takes one thing from its own list. The spot id is also
    the name of its list. Wallpaper, floor and window view start with a free choice; every
@@ -392,7 +393,7 @@ function cleanShop(shop = {}) {
 }
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function freshSave() {
-  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0 }, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
+  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
     neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, shapes: false, calm: false,
     daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
@@ -479,6 +480,14 @@ function cleanSpot(p) {
   const l = LEVELS[p.level], yarn = l.map.join("").split("y").length - 1;
   const grid = a => Array.isArray(a) && a.length === l.rows && a.every(row => Array.isArray(row) && row.length === l.cols);
   const inside = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < l.rows && c >= 0 && c < l.cols;
+  // Blocks she knocked away with Paw Swipe are floor for the rest of the attempt.
+  const opened = Array.isArray(p.opened) ? p.opened : [], gone = new Set();
+  for (const a of opened) {
+    if (!Array.isArray(a) || a.length !== 2 || !inside(a[0], a[1]) || l.map[a[0]][a[1]] !== "#") return null;
+    gone.add(a[0] * l.cols + a[1]);
+  }
+  p.opened = opened; p.freed = p.freed === true;
+  p.purrs = Number.isSafeInteger(p.purrs) && p.purrs > 0 && p.purrs < 1000 ? p.purrs : 0;
   function valid(s) {
     if (!s || !Number.isSafeInteger(s.slides) || s.slides < 0 || !grid(s.cats) || !grid(s.boards) ||
         !Array.isArray(s.beds) || !s.beds.length || s.beds.length > l.beds.length ||
@@ -499,7 +508,7 @@ function cleanSpot(p) {
       const k = r * l.cols + c;
       const rug = rugColor(l.map[r][c]);
       if (rug && rug !== color) return false;
-      if (taken.has(k) || l.map[r][c] === "#" || s.cats[r][c] || s.boards[r][c] === 2) return false;
+      if (taken.has(k) || (l.map[r][c] === "#" && !gone.has(k)) || s.cats[r][c] || s.boards[r][c] === 2) return false;
       taken.add(k);
       return true;
     }
@@ -615,6 +624,7 @@ function loadSave() {
   }
   return unpackSave(got, raw);
 }
+const cleanPurr = n => Number.isSafeInteger(n) && n > 0 && n <= 1e8 ? n : 0;
 const cleanChain = n => Number.isSafeInteger(n) && n > 0 && n <= 999 ? n : 0;
 function unpackSave(got, raw) {
   const base = freshSave();
@@ -626,6 +636,7 @@ function unpackSave(got, raw) {
     base.legacyChapterStickers = chapterBadges(got.legacyChapterStickers, got.stars);
   }
   base.peekGift = base.peekGift === true;
+  base.purr = cleanPurr(base.purr);
   base.favorites = cleanFavorites(base.favorites);
   base.shop = cleanShop(base.shop);
   base.track = fixTrack(base.track);
@@ -965,7 +976,7 @@ function makeCode() {
   for (let i = 0; i < n; i++) stars[i >> 2] |= (S.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
   for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek], pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
+  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek, S.pu.swipe, S.pu.bell], pr: S.purr, pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
     h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
     x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0, S.quietMusic ? 1 : 0] };
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
@@ -1035,7 +1046,8 @@ function readCode(text) {
   out.coins = count(d.c, 999999);
   const u = Array.isArray(d.u) ? d.u : [];
   // The fourth slot and hg keep codes readable both ways, even on an older phone.
-  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999), peek: count(u[4], 999) };
+  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999), peek: count(u[4], 999), swipe: count(u[5], 999), bell: count(u[6], 999) };
+  out.purr = cleanPurr(d.pr);                         // older codes have no jar yet: it starts empty
   out.peekGift = d.pg === 1;
   out.hammerGot = d.hg === 1;
   refundHammers(out);
@@ -1172,7 +1184,10 @@ const WORDS = {
     s_shapes: "Color shapes: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
     next_cat: "Next cat: {0} at {1} stars", all_cats: "All cats are yours!", cat_locked: "{0} joins you at {1} stars",
     stars_of: "{0} of {1} stars",
-    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Helping Paw", pu_peek: "Peek",
+    pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Helping Paw", pu_peek: "Peek", pu_swipe: "Paw Swipe", pu_bell: "Jingle Bell", pu_short_treat: "Paw", pu_short_swipe: "Swipe", pu_short_bell: "Bell",
+    pu_swipe_d: "Knocks one block off the board", pu_bell_d: "Opens every lock and gate",
+    goal_gift: "{0} more levels to a gift!", goal_gift1: "Next level brings a gift!", goal_chapter: "{0} more levels to finish {1}", goal_chapter1: "One more level finishes {1}!", goal_cat: "{0} more stars and {1} joins you!", goal_jar: "The purr jar is almost full!",
+    jar_tip: "{0} of {1} purrs. A full jar gives 1 {2}.", fun_free: "You got 2 free: {0}!", jar_full: "Purr jar full: 1 {0}!", helper_new: "A new helper!", h_jar_title: "Something new!",
     pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
     peek_free: "2 free Peeks! Tap the eye to see under blankets.",
     move_goal: "{0} moves for 3 stars", move_count: "{0} / {1} moves", move_done: "Solved in {0} moves",
@@ -1185,7 +1200,7 @@ const WORDS = {
     refund_one: "Your Hammer became {0} coins", refund_many: "Your Hammers became {0} coins",
     bought: "Bought 1 {0}", bought_item: "It's yours: {0}!", need_coins: "You need {0} more coins",
     buy_q: "Buy {0}?", buy_yes: "Buy", buy_no: "Not now", buy_have: "You have {0} coins",
-    aim_treat: "Tap a bed to see its path", aim_hint: "Tap a bed to see its next move", aim_cancel: "Tap anywhere else to cancel",
+    aim_treat: "Tap a bed to see its path", aim_hint: "Tap a bed to see its next move", aim_swipe: "Tap a block to knock it away", aim_cancel: "Tap anywhere else to cancel",
     bed_wait: "This bed has to wait. Try this first.", no_hint: "No hint right now",
     thinking: "Thinking", hint_lost: "Try undo or restart",
     pick_cat: "Pick your cat", name_cat: "Tap the name to change it", no_hat: "None",
@@ -1232,6 +1247,9 @@ const WORDS = {
     h_creaky: ["New: creaky boards break after a bed crosses them.", "Plan your path. A broken board is a hole."],
     h_oneway: ["New: arrow tiles go one way.", "A bed on an arrow can only move the way it points."],
     h_rug: ["Matching rugs", "Only a bed of the same color can cross. Yarn stays off rugs."],
+    h_jar: ["The purr jar", "Every cat you tuck in adds a purr. Combos add more. A full jar gives you a free helper."],
+    h_swipe: ["Paw Swipe", "Tap the paw, then tap a block. Bonk! It is gone."],
+    h_bell: ["Jingle Bell", "One ring opens every lock and gate on the board."],
     rug_hint: "Slide the matching bed over the rug.",
     h_yarn: ["New: yarn balls.", "A bed pushes a ball one square. A ball in a corner stays stuck."],
     t_levels: "Levels", t_home: "Home", t_room: "Room", chapter_line: "Chapter {0}, {1} · {2} of {3}",
@@ -1478,15 +1496,17 @@ const sfx = {
   purrTone: () => { for (let i = 0; i < 12; i++) tone(52 + (i % 2) * 6, 0.05, { type: "sawtooth", vol: 0.045, delay: 0.15 + i * 0.045 }); },
   meow:   (d, pitch) => meow(d, pitch),
   win:    () => { duckMusic(0.35, 2.4); playRec("win") || sfx.winTone(); },
+  // every win: four warm kalimba notes, in tune with the climbing tuck notes
+  finish: (delay = 0) => { [0, 4, 7, 12].forEach((step, i) => playRec("tuck2", { rate: 2 ** (step / 12), delay: delay + i * 0.1, vol: 0.5 + i * 0.1 }) || tone(523 * 2 ** (step / 12), 0.24, { vol: 0.1, type: "triangle", delay: delay + i * 0.1 })); },
   winTone: () => { [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.26, { vol: 0.14, delay: 0.1 + i * 0.11, type: "triangle" }); tone(f * 1.5, 0.2, { vol: 0.04, delay: 0.1 + i * 0.11 }); }); },
   lose:   () => { duckMusic(0.5, 1); [523, 392].forEach((f, i) => tone(f, 0.42, { vol: 0.08, delay: i * 0.2, attack: 0.03 })); },
   bump:   () => { if (time - lastBump > 0.25) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
   tap:    () => playRec("tap") || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
-  undo:   () => tone(500, 0.1, { to: 300, vol: 0.1, type: "triangle" }),
-  unlock: () => { tone(659, 0.14, { vol: 0.04, type: "triangle", delay: 0.2 }); tone(988, 0.2, { vol: 0.035, type: "triangle", delay: 0.28 }); },
+  undo:   () => tone(500, 0.12, { to: 300, vol: 0.17, type: "triangle" }),
+  unlock: () => { tone(659, 0.16, { vol: 0.085, type: "triangle", delay: 0.2 }); tone(988, 0.26, { vol: 0.075, type: "triangle", delay: 0.28 }); },
   coin:   () => playRec("coin") || sfx.coinTone(),
   coinTone: () => { tone(1319, 0.07, { vol: 0.1 }); tone(1760, 0.16, { vol: 0.1, delay: 0.06 }); },
-  peek:   () => tone(600, 0.1, { to: 1000, vol: 0.08, type: "triangle" }),
+  peek:   () => tone(600, 0.12, { to: 1000, vol: 0.13, type: "triangle" }),
   magic:  () => [880, 1109, 1319, 1760].forEach((f, i) => tone(f, 0.18, { vol: 0.08, delay: i * 0.05 })),
   no:     () => tone(200, 0.12, { to: 150, vol: 0.08, type: "triangle" }),
   // picking a bed up and putting it down
@@ -1514,6 +1534,12 @@ const sfx = {
   chorus: pitch => { meow(0.05, pitch, { vol: 0.42 }); meow(0.09, pitch, { vol: 0.34, rate: 1.26 }); },
   // a full bed's cover is pulled over its cats: a quiet purr under the chime and meow
   tuckIn: () => playRec("purr", { vol: 0.32, delay: 0.12 }) || tone(90, 0.3, { vol: 0.03, delay: 0.12, attack: 0.08 }),
+  // Paw Swipe: a whoosh, then a soft wooden bonk as the paw lands
+  swipe:  (hit = 0) => { if (hit) tone(240, 0.16, { to: 720, vol: 0.09, type: "triangle", delay: hit - 0.15, attack: 0.05 }); tone(330, 0.17, { to: 130, vol: 0.34, type: "triangle", delay: hit }); tone(820, 0.07, { to: 430, vol: 0.16, type: "triangle", delay: hit }); },
+  // Jingle Bell: two bright rings
+  jingle: () => { for (const [d, k] of [[0, 1], [0.17, 1.26], [0.34, 1], [0.51, 1.5]]) { tone(1568 * k, 0.38, { vol: 0.085, delay: d }); tone(3136 * k, 0.16, { vol: 0.03, delay: d }); } },
+  // beds finished one after another: a warm little chord that climbs
+  nap:    n => { const k = 2 ** (Math.min(n, 5) * 2 / 12); [523, 659, 784].forEach((f, i) => tone(f * k / 1.12, 0.42, { vol: 0.09, delay: 0.16 + i * 0.07, type: "triangle" })); },
   place:  () => { tone(392, 0.08, { vol: 0.07, type: "triangle" }); tone(587, 0.12, { vol: 0.06, type: "triangle", delay: 0.07 }); },
 };
 
@@ -1778,11 +1804,15 @@ const TRACK_VOL = {
 };
 const trackVol = id => TRACK_VOL[id] ?? 0.67;
 const players = {}, recordingGains = {};
+// The made-in-code songs measured about 10 dB under the recordings. This brings them up to
+// just below, so changing songs no longer changes how loud the game is.
+const SYNTH_GAIN = 2.4;
+const songGain = id => SYNTH_GAIN * (SONGS[id].mix || (id === 2 ? 1.15 : 1));
 const musicLevel = () => S.quietMusic ? 0.35 : 1;
 let appliedLevel = 1;
 function applyMusicLevel() {
   appliedLevel = musicLevel();
-  if (songBus) songBus.gain.value = (SONGS[songId].mix || 1) * appliedLevel;
+  if (songBus) songBus.gain.value = songGain(songId) * appliedLevel;
   for (const id in players) {
     const volume = trackVol(id) * appliedLevel;
     if (recordingGains[id]) recordingGains[id].gain.value = volume;
@@ -1884,7 +1914,7 @@ function musicTick() {
     if (songId !== id) songStep = 0;
     songId = id;
     songBus = actx.createGain();
-    songBus.gain.value = (song.mix || 1) * musicLevel();
+    songBus.gain.value = songGain(id) * musicLevel();
     songBus.connect(musicOut());
     songAt = now + .04;
   }
