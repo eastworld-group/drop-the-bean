@@ -5,6 +5,8 @@
 // node tools/check-catanim.js --life [baseline git ref]
 // node tools/check-catanim.js --review [baseline git ref]
 // node tools/check-catanim.js --review2 [baseline git ref]
+// node tools/check-catanim.js --light [baseline git ref]
+// node tools/check-catanim.js --light-bench [baseline git ref]
 // node tools/check-catanim.js --rig [baseline git ref]
 // node tools/check-catanim.js --catwalk [baseline git ref]
 // Headless render test only. Supply @napi-rs/canvas on NODE_PATH for pixel
@@ -17,9 +19,9 @@ const phaseTwo = process.argv[2] === "--review2";
 const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
 const polish = process.argv[2] === "--polish";
-const review = process.argv[2] === "--fixanim" || process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
-let createCanvas = poseCanvas;
-try { createCanvas = require("@napi-rs/canvas").createCanvas; }
+const review = process.argv[2] === "--light" || process.argv[2] === "--light-bench" || process.argv[2] === "--fixanim" || process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
+let createCanvas = poseCanvas, Path2D;
+try { ({createCanvas, Path2D} = require("@napi-rs/canvas")); }
 catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
 process.chdir(require("node:path").resolve(__dirname, ".."));
 
@@ -71,7 +73,7 @@ function game(ref, canvas = createCanvas(400, 400)) {
   let seed = 12345;
   math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   return Function("document", "window", "localStorage", "assert", "Math", source + clock + "return (" + harness + ")()")(
-    document, { crypto: fixtureCrypto }, { getItem: () => null }, assert, math);
+    document, { crypto: fixtureCrypto, Path2D }, { getItem: () => null }, assert, math);
 }
 
 function harness() {
@@ -321,14 +323,59 @@ function harness() {
     console.log("Frieda: stable clipped patches at 36 sizes, turns and wake samples");
   }
   function pixels(hash, keys = HEROES) {
+    // Compare the actual path commands, transforms, layer order and stroke
+    // widths, including the offscreen nap heads. Only the new interior
+    // hairs and contact washes are extra. Both still face the RGBA checks.
+    let trace = [], decoration = false;
+    const restore = [];
+    function observe(g) {
+      for (const name of ["beginPath","closePath","moveTo","lineTo","quadraticCurveTo","bezierCurveTo",
+        "arc","arcTo","ellipse","rect","clip","stroke","fill","fillRect","drawImage",
+        "save","restore","scale","translate","rotate","transform","setTransform"]) {
+        const original = g[name];
+        g[name] = function (...args) {
+          if (!decoration) {
+            trace.push(name, ...args.slice(name === "drawImage" ? 1 : 0));
+            if (name === "stroke") trace.push(g.lineWidth,g.lineCap,g.lineJoin);
+          }
+          return original.apply(this,args);
+        };
+        restore.push(()=>{ g[name] = original; });
+      }
+    }
+    observe(ctx);
+    const create = document.createElement;
+    document.createElement = tag => {
+      const element = create(tag);
+      if (tag === "canvas") observe(element.getContext("2d"));
+      return element;
+    };
+    function interior(paint) {
+      return (...args) => {
+        decoration = true;
+        try { paint(...args); } finally { decoration = false; }
+      };
+    }
+    if (typeof catFurTicks === "function") {
+      const ticks = catFurTicks;
+      catFurTicks = interior(ticks);
+      restore.push(()=>{ catFurTicks = ticks; });
+    }
+    if (typeof catContactShade === "function") {
+      const shade = catContactShade;
+      catContactShade = interior(shade);
+      restore.push(()=>{ catContactShade = shade; });
+    }
     const result = {};
     let hits = 0;
     const nap = drawNapHead;
     drawNapHead = (...args) => { hits++; nap(...args); };
-    function capture(id, draw) {
+    function capture(id, draw, framed = false) {
       ctx.clearRect(0, 0, cv.width, cv.height);
-      ctx.save(); ctx.scale(2, 2); draw(); ctx.restore();
-      result[id] = hash(ctx.getImageData(0, 0, cv.width, cv.height).data, id);
+      if (framed) draw();
+      else { ctx.save(); ctx.scale(2, 2); draw(); ctx.restore(); }
+      result[id] = hash(ctx.getImageData(0, 0, cv.width, cv.height).data, id, JSON.stringify(trace));
+      trace = [];
     }
     for (const key of keys) assert(HEROES.includes(key), "removed hero " + key);
     for (const key of keys) for (const [hat, neck] of [["", ""], ["party", "scarf"], ["santa", "sweater"]]) {
@@ -350,6 +397,12 @@ function harness() {
         capture(id + "/bed/" + tick, () => drawBedCat(80, 80, cell, key, 0, { t: 9 }, false, 0));
       }
     }
+    for (const kind of ["walk","roll"]) for (const key of keys) {
+      rigStart(kind,"","",key);
+      capture(key+"/"+kind,()=>rigFrame(kind,kind === "walk" ? 1.04 : 1.6,2.8,0,0),true);
+    }
+    for (const undo of restore) undo();
+    document.createElement = create;
     drawNapHead = nap;
     assert(hits > 0);
     return { result, hits, keys };
@@ -1210,7 +1263,29 @@ function harness() {
     assert(spread<1e-7,"joint spread "+spread);
     console.log("Interrupted paw, nose and tip peak",peak.toFixed(3),"units per 60 Hz frame, spread",spread);
   }
-  return { friedaGuard, jointGuard, rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
+  function lighting(show) {
+    for (const key of "kgfowbpmacz") {
+      reset(key,"","");
+      show(CATS[key].name, frame(()=>drawCat(0,0,332,key,{wake:1,still:true}),6,0,1));
+    }
+    reset("k","","");
+    show("Bean  /  mirrored",frame(()=>{
+      ctx.scale(-1,1);
+      drawCat(0,0,332,"k",{wake:1,still:true,mirrored:true});
+    },-6,0,1));
+    show("Bean  /  nap",frame(()=>drawCat(0,0,354,"k",{still:true}),0,0,1));
+    rigStart("walk");
+    show("Bean  /  walk right",rigFrame("walk",1.04,3.25,0,0));
+    rigStart("roll");
+    show("Bean  /  side lie",rigFrame("roll",1.6,2.8,0,0));
+    for (const [key,hat,neck] of [["k","santa","sweater"],["f","beanie","collar"],["g","wizard","scarf"]]) {
+      reset(key,hat,neck);
+      show(CATS[key].name+"  /  "+hat+" + "+neck,frame(()=>drawCat(0,0,334,key,{wake:1,still:true,hat,neck}),0,-6,1));
+    }
+    route("left");
+    show("Bean  /  walk left",rigFrame("walk",1.04,3.25,0,0));
+  }
+  return { lighting, friedaGuard, jointGuard, rigRows, rigInk, followGuard, film, visibility, walkGuard, cadence, poses, phaseTwo, guard, timing, pixels };
 }
 
 // Assemble strips at native pixel size, with one clock per row.
@@ -1309,7 +1384,7 @@ function companionGame(ref, seed = 34, suite = companionChecks) {
   const element = () => ({style:{},dataset:{},addEventListener(){}});
   const doc = { body:{appendChild(){}}, addEventListener:cv.addEventListener, getElementById:id => id==="game" ? cv : element(),
     createElement:tag => tag==="canvas" ? createCanvas(1,1) : element() };
-  const win = {crypto:fixtureCrypto, addEventListener:cv.addEventListener};
+  const win = {crypto:fixtureCrypto, Path2D, addEventListener:cv.addEventListener};
   const data = new Map();
   const storage = {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
   Function("window", read("levels-data.js"))(win);
@@ -2380,6 +2455,14 @@ function polishChecks(init, step, tap) {
     petGo(pet,petSeat(sp));
   }
   function workload(i) {
+    if (i === 9) {
+      init("home",375,667);
+      startLevel(297);
+      step(time+3);
+      render();
+      assert.equal(floorCats.flat().filter(c=>c && !c.hidden).length,17);
+      return {draw:render,ctx,cv};
+    }
     scene(i < 3 || i === 7 ? "home" : "room");
     if (i >= 7) return {draw:render,ctx};
     const hats = ["","","santa","wizard","santa","party","beanie"];
@@ -2660,6 +2743,93 @@ function isolatedAllocation(ref,i) {
 }
 if (process.argv[2]==="--allocation") {
   allocation(process.argv[4],Number(process.argv[3])).then(n=>console.log(n));
+  return;
+}
+if (process.argv[2]==="--light") {
+  const sheet = createCanvas(1920,2870), c = sheet.getContext("2d");
+  c.fillStyle="#292440"; c.fillRect(0,0,sheet.width,sheet.height);
+  function label(s,x,y,size=22,colour="#fff7eb") {
+    c.fillStyle=colour; c.font="bold "+size+"px Helvetica"; c.fillText(s,x,y);
+  }
+  label("Drop the Bean     /     Storybook lighting",26,53,34);
+  label("11 coats     /     Canvas 2D",1580,51,22,"#a3ebd8");
+  label("Level 298    /    375 px",20,2150,25);
+  label("At phone size",865,2150,25);
+  for (const column of [0,1]) {
+    const ref = column ? null : process.argv[3] || "HEAD";
+    let i=0;
+    const phone = [0,1,2,3,4,5,18,13,15];
+    game(ref).lighting((name,frame)=>{
+      const x=640*(i%3), y=80+338*Math.floor(i/3);
+      if (i < 18) {
+        if (!column) label(name,x+20,y+30);
+        const left = x+8+312*column;
+        c.fillStyle="#fff9f1"; c.fillRect(left,y+44,312,286);
+        c.drawImage(frame,left+13,y+44,286,286);
+        label(column?"AFTER":"BEFORE",left+12,y+66,13,column?"#247467":"#8c6753");
+      }
+      const j=phone.indexOf(i);
+      if (j >= 0) {
+        const u=865+348*(j%3)+column*168, v=2210+213*Math.floor(j/3);
+        c.fillStyle="#fff9f1"; c.fillRect(u,v,168,185);
+        c.drawImage(frame,u,v+8,168,168);
+      }
+      i++;
+    });
+    const x=20+column*395;
+    label(column?"AFTER":"BEFORE",x,2182,16,column?"#a3ebd8":"#fad1aa");
+    c.drawImage(companionGame(ref).workload(9).cv,x,2192);
+  }
+  fs.writeFileSync("review-light.png",sheet.toBuffer("image/png"));
+  return;
+}
+if (process.argv[2]==="--light-bench") {
+  const ref = process.argv[3] || "HEAD";
+  const canvas = createCanvas(400,400), ctx = canvas.getContext("2d");
+  let gradients = 0;
+  for (const name of ["createLinearGradient","createRadialGradient"]) {
+    const make = ctx[name];
+    ctx[name] = function (...args) { gradients++; return make.apply(this,args); };
+  }
+  const cats = game(null,canvas);
+  cats.lighting(name=>{
+    if (name === "Bean" || name === "Bean  /  mirrored") {
+      const red = x => ctx.getImageData(x,120,1,1).data[0];
+      assert(red(150) > red(250)+15,name+" needs light on world left");
+    }
+  });
+  const cold = gradients;
+  cats.lighting(()=>{});
+  assert.equal(gradients,cold,"warm cat gradients");
+  console.log(cold+" initial gradients, none on repeat");
+
+  // Alternate the order of the two revisions over the same warmed scenes
+  // to share any load or clock-speed changes. Readback forces raster work.
+  for (const i of [7,8,9]) {
+    const pair = [ref,null].map(version=>companionGame(version).workload(i));
+    const rows = [{},{}];
+    for (const key of ["submit","raster"]) {
+      const samples = [new Float64Array(600),new Float64Array(600)];
+      for (let j=-150; j<600; j++) for (let k=0; k<2; k++) {
+        const side = (j&1)^k, {draw,ctx} = pair[side];
+        const start = process.hrtime.bigint();
+        draw();
+        if (key === "raster") ctx.getImageData(0,0,1,1);
+        const elapsed = Number(process.hrtime.bigint()-start)/1e6;
+        if (j>=0) samples[side][j] = elapsed;
+        if (key === "submit" && j%32===0) ctx.getImageData(0,0,1,1);
+      }
+      samples.forEach((times,side)=>{
+        times.sort();
+        rows[side][key] = times[300];
+        rows[side][key+"95"] = times[570];
+      });
+    }
+    rows[0].KiB = isolatedAllocation(ref,i);
+    rows[1].KiB = isolatedAllocation(null,i);
+    console.log(workloads[i] || "Level 298", {before:rows[0],after:rows[1]});
+    for (const key of ["submit","raster"]) assert(rows[1][key] <= rows[0][key]*1.25, key+" over budget");
+  }
   return;
 }
 function polishGuard(ref,review) {
@@ -3095,27 +3265,65 @@ let baseline;
 for (const before of [true, false]) {
   const g = game(before ? process.argv[3] || "HEAD" : null);
   const digest = data => require("node:crypto").createHash("sha256").update(data).digest("hex");
-  // Compare every hero in the baseline, including their cached draws.
-  const pixels = g.pixels((data,id) => {
-    const full = digest(data);
-    // Only the lower fit area of these specific dressed poses can change.
-    // Keep exact whole-frame hashes for every sleeper and bare sample.
-    if (/^.[/]party[/]scarf[/](portrait[/][01]|home|room)$|^.[/]santa[/]sweater[/](home|room)$/.test(id))
-      for (let y=215; y<330; y++) data.fill(0,(400*y+95)*4,(400*y+305)*4);
-    return { full, protected: digest(data) };
+  // Exact silhouette, even on antialiased edges. Bound colour on
+  // premultiplied RGB so near-transparent pixels cannot amplify rounding.
+  const { deflateSync, inflateSync } = require("node:zlib");
+  let maxChannel = 0, maxMean = 0;
+  const boardColours = [];
+  function average(data) {
+    const rgb = [0,0,0];
+    let n = 0;
+    for (let i=0; i<data.length; i+=4) if (data[i+3] === 255) {
+      n++;
+      for (let c=0; c<3; c++) rgb[c] += data[i+c];
+    }
+    assert(n > 0);
+    return rgb.map(v=>v/n);
+  }
+  const distance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+  const pixels = g.pixels((data,id,trace) => {
+    const geometry = digest(trace);
+    if (before) return { geometry, rgba: deflateSync(data,{level:1}) };
+    const expected = baseline.result[id];
+    assert.equal(geometry,expected.geometry,id+" drawing geometry");
+    const base = inflateSync(expected.rgba);
+    assert.equal(data.length,base.length);
+    // Compare whole, opaque sleepers at the cached board size. A bounded
+    // per-pixel change alone would still permit desaturating all the coats.
+    if ("kgobwpm".includes(id[0]) && id.endsWith("///floor/3")) {
+      const old = average(base), now = average(data);
+      for (const other of boardColours) {
+        assert(distance(now,other.now) >= distance(old,other.old), id+" lost contrast with "+other.id);
+      }
+      boardColours.push({old,now,id});
+    }
+    let sum = 0, weight = 0, peak = 0;
+    for (let i=0; i<data.length; i+=4) {
+      const a = data[i+3];
+      if (a !== base[i+3]) assert.fail(id+" alpha at pixel "+i/4);
+      if (!a) continue;
+      weight += a;
+      for (let c=0; c<3; c++) {
+        const delta = Math.abs(data[i+c]-base[i+c])*a;
+        sum += delta;
+        peak = Math.max(peak,delta/255);
+      }
+    }
+    const mean = sum/(3*weight);
+    assert(peak <= 80 && mean <= 12, id+" colour drift, peak "+peak+", mean "+mean);
+    maxChannel = Math.max(maxChannel,peak);
+    maxMean = Math.max(maxMean,mean);
+    return geometry;
   }, baseline?.keys);
   if (before) baseline = pixels;
   else {
+    assert.equal(boardColours.length,7);
     assert.equal(pixels.hits,baseline.hits);
     assert.deepEqual(Object.keys(pixels.result),Object.keys(baseline.result));
-    let identical = 0;
-    for (const [id,sample] of Object.entries(pixels.result)) {
-      assert.equal(sample.protected,baseline.result[id].protected,id);
-      if (sample.full === baseline.result[id].full) identical++;
-    }
-    console.log(identical+" identical renders, "+(Object.keys(pixels.result).length-identical)+
-      " dressed fit changes, "+pixels.hits+" cached head draws");
+    console.log(Object.keys(pixels.result).length+" exact alpha and geometry matches, "+
+      pixels.hits+" cached head draws, max RGB delta "+maxChannel.toFixed(2)+", worst mean "+maxMean.toFixed(2));
   }
+  if (process.argv.includes("--no-sheet")) continue;
   if (phaseTwo && before) continue;
   (phaseTwo ? g.phaseTwo : g.poses)((label, times, render) => {
     const strip = createCanvas(2000, 242), c = strip.getContext("2d");
@@ -3132,6 +3340,7 @@ for (const before of [true, false]) {
     rows.push(strip);
   }, before);
 }
+if (process.argv.includes("--no-sheet")) return;
 const sheet = createCanvas(2000, rows.length * 242);
 rows.forEach((strip, i) => sheet.getContext("2d").drawImage(strip, 0, i * 242));
 fs.writeFileSync(phaseTwo ? "review-catanim2.png" : "review-catanim.png", sheet.toBuffer("image/png"));
