@@ -2094,6 +2094,62 @@
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 
+  /* ----- SOFTBEDS: star room, plush beds and soft motion ----- */
+  const softBedChecks = {
+    starRoom() {
+      for (const l of LEVELS) {
+        const [three, two] = starMarks(l.best);
+        if (three < l.best + 4 || two < three + 4) return "stars too close together at " + l.best;
+        if (starsFor(l.best, l.best) !== 3 || starsFor(three + 1, l.best) !== 2 || starsFor(two + 1, l.best) !== 1) return "wrong stars at " + l.best;
+      }
+    },
+    bedPictures() {
+      const shapes = new Map();
+      for (const l of LEVELS) for (const b of l.beds) shapes.set(b.cells.join("|"), b.cells);
+      const wasCell = cell;
+      try {
+        cell = 60;
+        for (const cells of shapes.values()) {
+          const art = bedArt("b", cells), g = art.face.getContext("2d"), k = cv.width / W * 60;
+          for (const [r, c] of cells) if (g.getImageData(Math.round((c + .5) * k), Math.round((r + .5) * k), 1, 1).data[3] !== 255) return "hole in bed " + cells.join("|");
+          if (g.getImageData(Math.round(k * (cells[0][1] + .01)), Math.round(k * (cells[0][0] + .01)), 1, 1).data[3] > 8) return "square corner on " + cells.join("|");
+          if (bedArt("b", cells) !== art) return "bed is painted more than once";
+        }
+        for (let n = 0; n < 200; n++) { cell = 30 + n / 10; bedArt("k", [[0, 0]]); }
+        if (bedArtwork.size > 49) return "old bed pictures pile up";
+      } finally { cell = wasCell; bedArtwork.clear(); }
+    },
+    softMotion() {
+      const run = hz => {
+        const b = { wx: 0, wy: 0, ux: 0, uy: 0, goX: 0, goY: 0 };
+        let peak = 0, back = 0;
+        for (let i = 0; i < hz * 1.5; i++) {
+          wobble(b, i / hz < 0.1 ? 14 : 0, 0, 1 / hz);
+          peak = Math.max(peak, b.wx); back = Math.min(back, b.wx);
+        }
+        return { peak, back, end: Math.abs(b.wx) };
+      };
+      const was = S.calm;
+      try {
+        S.calm = false;
+        const all = [30, 60, 120].map(run);
+        for (const q of all) if (q.end > 0.002 || q.peak > 0.2001 || q.peak < 0.1 || q.back > -0.03) return "bed does not lean, spring back and settle " + JSON.stringify(q);
+        if (Math.abs(all[0].peak - all[2].peak) > 0.03) return "softness depends on frame rate";
+        S.calm = true;
+        if (run(60).peak) return "Calm bed wobbles";
+      } finally { S.calm = was; }
+    },
+    nudgesAreOnlyForShow() {
+      startLevel(24, false, false, true); overlay = null;
+      const before = JSON.stringify(snapshot());
+      for (const b of beds) for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { jostle(b, x, y, 1); this.frames(2); }
+      this.frames(40);
+      if (JSON.stringify(snapshot()) !== before) return "a nudge changed the puzzle";
+    },
+  };
+  Object.assign(LIB, softBedChecks);
+  /* ----- end SOFTBEDS ----- */
+
   /* ==================================================================
      THE RUN
   =================================================================== */
@@ -2176,7 +2232,7 @@
     const picks = pickLevels(LEVELS, CAST, g);
     const screenTests = planScreens(screens, kinds);
     const combos = SIZES.length * 2 * 2;
-    const playNames = Object.keys(playChecks), saveNames = Object.keys(saveFixChecks);
+    const playNames = Object.keys(playChecks).concat(Object.keys(softBedChecks)), saveNames = Object.keys(saveFixChecks);
     const screenCount = combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1)
       + 4 * SIZES.filter(([w]) => [320, 375, 430].includes(w)).length;
     planned = N + LEVELS.filter(l => l.hint).length + 13 /* data */ + 21 /* codes */ + saveNames.length

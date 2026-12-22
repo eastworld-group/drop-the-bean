@@ -136,7 +136,8 @@ function makeBed(id, r, c, need) {
   const fills = [];
   for (let i = 0; i < src.need - need; i++) fills.push({ t: 9, fr: r, fc: c });
   return { id, color: src.color, need, total: src.need, cells: src.cells, axis: src.axis, lock: src.lock,
-    r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0 };
+    r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0,
+    wx: 0, wy: 0, ux: 0, uy: 0, goX: 0, goY: 0 };              // how the soft stuffing leans, and which way it last slid
 }
 
 // A star is the durable lesson record. Old phone-local flags could mean only a detour.
@@ -561,6 +562,30 @@ function comboStep(bed, count) {
   if (combo >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
+// A damped spring in fixed steps, so a bed feels as soft at 30 frames a second as at 120.
+function wobble(b, vx, vy, dt) {
+  if (S.calm) { b.wx = b.wy = b.ux = b.uy = 0; return; }
+  if (Math.abs(vx) > 0.6) { b.goX = Math.sign(vx); if (Math.abs(vy) < 0.6) b.goY = 0; }
+  if (Math.abs(vy) > 0.6) { b.goY = Math.sign(vy); if (Math.abs(vx) < 0.6) b.goX = 0; }
+  const cap = v => Math.max(-0.17, Math.min(0.17, v * 0.016)), tx = cap(vx), ty = cap(vy);
+  if (!tx && !ty && Math.abs(b.wx) + Math.abs(b.wy) < 0.0008 && Math.abs(b.ux) + Math.abs(b.uy) < 0.02) { b.wx = b.wy = b.ux = b.uy = 0; return; }
+  for (let left = Math.min(dt, 0.1); left > 1e-6; left -= 1 / 120) {
+    const h = Math.min(left, 1 / 120);
+    b.ux += ((tx - b.wx) * 620 - b.ux * 10) * h; b.uy += ((ty - b.wy) * 620 - b.uy * 10) * h;
+    b.wx = Math.max(-0.2, Math.min(0.2, b.wx + b.ux * h)); b.wy = Math.max(-0.2, Math.min(0.2, b.wy + b.uy * h));
+  }
+  animateUntil(time + 0.1);
+}
+// A bed comes to rest or leans on something: whatever it touches on that side feels it.
+function jostle(bed, dx, dy, force) {
+  if (S.calm || (!dx && !dy)) return;
+  for (const [sr, sc] of bed.cells) {
+    const r = bed.r + sr + dy, c = bed.c + sc + dx, other = bedAtCell(r, c, bed);
+    if (other && other.joltAt !== time) { other.joltAt = time; other.ux += dx * 2.6 * force; other.uy += dy * 2.6 * force; other.goX = dx; other.goY = dy; }
+    const cat = floorCats[r]?.[c];
+    if (cat && !cat.hidden) { cat.joltT = time; cat.joltX = dx; cat.joltY = dy; animateUntil(time + 0.5); }
+  }
+}
 function playExtras(dt, ease) {
   if (assist && !overlay && !beforeTurn && !document.hidden) {
     assist.wait -= dt;
@@ -572,6 +597,7 @@ function playExtras(dt, ease) {
     }
     if (b.arriving && Math.abs(b.x - b.c) + Math.abs(b.y - b.r) < 0.075) {
       b.arriving = false; b.stopT = time;
+      jostle(b, b.goX, b.goY, 1);
     }
   }
   for (const b of balls) {
@@ -611,7 +637,8 @@ function peekAround(quiet) {
    3 stars with half the time or more left, 2 stars with a fifth or more, else 1.
    A Snooze gives more time, so a level that used one gives at most 2 stars.
    In relaxed mode (no clock) stars quietly come from how few slides she used. */
-const starMarks = best => [best + Math.max(2, Math.ceil(best * 0.05)), Math.max(best + 6, Math.ceil(best * 1.5))];
+// Three stars leave room for a few detours: a quarter more than the shortest way.
+const starMarks = best => [best + Math.max(4, Math.ceil(best * 0.25)), best + Math.max(8, Math.ceil(best * 0.75))];
 const starsFor = (n, best) => { const [three, two] = starMarks(best); return n <= three ? 3 : n <= two ? 2 : 1; };
 function starsNow(remaining = timeLeft) {
   if (!attemptTimer) return starsFor(slides, L.best);
@@ -1280,6 +1307,7 @@ function dragTo(px, py) {
       }
       if (time - lastBump > 0.25) {                         // and a short, gentle shake of this bed alone
         bed.shakeT = time; bed.shakeX = across ? 1 : 0; bed.shakeY = across ? 0 : 1;
+        jostle(bed, across ? Math.sign(dc) : 0, across ? 0 : Math.sign(dr), 1);
       }
       // an arrow that says no flashes, so she can see why
       for (const [ddr, ddc] of [[Math.abs(dr) > 0.55 ? Math.sign(dr) : 0, 0], [0, Math.abs(dc) > 0.55 ? Math.sign(dc) : 0]]) {

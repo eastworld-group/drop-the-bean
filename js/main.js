@@ -284,7 +284,9 @@ function update(dt) {
   }
   const ease = 1 - Math.exp(-SLIDE_RATE * dt), nudge = Math.exp(-NUDGE_RATE * dt);
   for (const b of beds.concat(leaving)) {
+    const x0 = b.x, y0 = b.y;
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
+    if (dt > 0) wobble(b, (b.x - x0) / dt, (b.y - y0) / dt, dt);
     b.nx *= nudge; b.ny *= nudge;
     b.squash = Math.max(0, b.squash - dt * 5);
     for (const f of b.fills) f.t = Math.min(9, f.t + dt * 4);

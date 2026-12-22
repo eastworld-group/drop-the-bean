@@ -4,14 +4,14 @@
 =================================================================== */
 
 /* ---------- small shapes ---------- */
-function addRR(x, y, w, h, r) {
+function addRR(x, y, w, h, r, target = ctx) {
   r = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  target.moveTo(x + r, y);
+  target.arcTo(x + w, y, x + w, y + h, r);
+  target.arcTo(x + w, y + h, x, y + h, r);
+  target.arcTo(x, y + h, x, y, r);
+  target.arcTo(x, y, x + w, y, r);
+  target.closePath();
 }
 function rr(x, y, w, h, r) { ctx.beginPath(); addRR(x, y, w, h, r); }
 function oval(x, y, rx, ry, rot) { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0, rx), Math.max(0, ry), rot || 0, 0, Math.PI * 2); }
@@ -2185,20 +2185,153 @@ for (const [key, C] of Object.entries(CATS)) {
   bedding[key] = {
     inside, shine: mix(C.bed, "#FFFFFF", 0.46), seam: mix(C.bed, C.dark, 0.55),
     shade: mix(inside, C.dark, 0.21), print: mix(mix(inside, C.bed, 0.25), INK, 0.42),
+    stitch: mix(inside, C.dark, 0.42),
   };
 }
 
-function bedPath(ox, oy, cells, inset, radius) {
-  const s = cell, has = (r, c) => cells.some(([a, b]) => a === r && b === c);
-  ctx.beginPath();
+function bedPath(ox, oy, cells, inset, radius, s = cell, target = ctx) {
+  const has = (r, c) => cells.some(([a, b]) => a === r && b === c);
+  target.beginPath();
   for (const [r, c] of cells) {
     const x = ox + c * s, y = oy + r * s;
-    addRR(x + inset, y + inset, s - inset * 2, s - inset * 2, radius);
+    addRR(x + inset, y + inset, s - inset * 2, s - inset * 2, radius, target);
     const right = has(r, c + 1), down = has(r + 1, c);
-    if (right) ctx.rect(x + s / 2, y + inset, s, s - inset * 2);
-    if (down) ctx.rect(x + inset, y + s / 2, s - inset * 2, s);
-    if (right && down && has(r + 1, c + 1)) ctx.rect(x + s / 2, y + s / 2, s, s);
+    if (right) target.rect(x + s / 2, y + inset, s, s - inset * 2);
+    if (down) target.rect(x + inset, y + s / 2, s - inset * 2, s);
+    if (right && down && has(r + 1, c + 1)) target.rect(x + s / 2, y + s / 2, s, s);
   }
+}
+
+/* ---------- plush beds ----------
+   A tiny software shader. Each bed is sculpted once as a height map: a round
+   bolster, a stitched groove, then a puffy cushion over every square. One lamp
+   at the upper left lights it. The finished picture is kept, so sliding a bed
+   costs two image copies however soft it looks. All lengths are in squares. */
+const BED_EDGE = 0.05, BED_ROUND = 0.26, BED_ROLL = 0.165, BED_PAD = 0.16;
+// How far inside the bed's rounded outline is this point of one square?
+function bedDepth(has, r, c, u, v) {
+  const side = Math.min(has(r, c - 1) ? 9 : u, has(r, c + 1) ? 9 : 1 - u) - BED_EDGE;
+  const end = Math.min(has(r - 1, c) ? 9 : v, has(r + 1, c) ? 9 : 1 - v) - BED_EDGE;
+  let d = side < BED_ROUND && end < BED_ROUND ? BED_ROUND - Math.hypot(BED_ROUND - side, BED_ROUND - end) : Math.min(side, end);
+  for (const a of [-1, 1]) for (const b of [-1, 1]) if (has(r, c + b) && has(r + a, c) && !has(r + a, c + b))
+    d = Math.min(d, Math.hypot(b < 0 ? u : 1 - u, a < 0 ? v : 1 - v) - BED_EDGE);
+  return d;
+}
+function bedLight(cells, w, h, q, dark) {
+  const [dr, dg, db] = hexRGB(dark);
+  const grid = new Set(cells.map(([r, c]) => r * 16 + c)), has = (r, c) => c >= 0 && grid.has(r * 16 + c);
+  const pw = Math.ceil(w * q), ph = Math.ceil(h * q), high = new Float32Array(pw * ph), deep = new Float32Array(pw * ph).fill(-1);
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    const px = (x + 0.5) / q, py = (y + 0.5) / q, c = Math.floor(px), r = Math.floor(py);
+    if (!has(r, c)) continue;
+    const u = px - c, v = py - r, d = bedDepth(has, r, c, u, v), i = y * pw + x;
+    deep[i] = d;
+    if (d <= 0) continue;
+    const t = d / BED_ROLL * 2 - 1, k = d - BED_ROLL;
+    high[i] = k < 0 ? 0.095 * Math.sqrt(Math.max(0, 1 - t * t))
+      : 0.085 * (1 - Math.exp(-k / 0.07)) + 0.036 * Math.pow(Math.sin(Math.PI * u) * Math.sin(Math.PI * v), 2);
+  }
+  // Stuffing has no hard creases. Smooth the cushion, but keep the roll crisp.
+  const reach = Math.max(1, Math.round(q * 0.035)), soft = high.slice();
+  for (let y = reach; y < ph - reach; y++) for (let x = reach; x < pw - reach; x++) {
+    const i = y * pw + x;
+    if (deep[i] < BED_ROLL + 0.035) continue;
+    let sum = 0;
+    for (let b = -reach; b <= reach; b++) for (let a = -reach; a <= reach; a++) sum += high[i + b * pw + a];
+    soft[i] = sum / ((reach * 2 + 1) * (reach * 2 + 1));
+  }
+  const sheet = document.createElement("canvas");
+  sheet.width = pw; sheet.height = ph;
+  const g = sheet.getContext("2d"), image = g.createImageData(pw, ph), out = image.data;
+  const at = (x, y) => soft[Math.max(0, Math.min(ph - 1, y)) * pw + Math.max(0, Math.min(pw - 1, x))];
+  const lx = -0.46, ly = -0.66, lz = 0.595;
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    const i = y * pw + x, d = deep[i];
+    if (d < 0) continue;
+    const dx = (at(x + 1, y) - at(x - 1, y)) * q / 2, dy = (at(x, y + 1) - at(x, y - 1)) * q / 2;
+    const n = 1 / Math.sqrt(dx * dx + dy * dy + 1), lit = (-dx * lx - dy * ly + lz) * n;
+    const groove = Math.exp(-Math.pow((d - BED_ROLL) / 0.024, 2));
+    const shine = Math.pow(Math.max(0, (-dx * lx * 0.56 - dy * ly * 0.56 + 0.893) * n), 26) * (d < BED_ROLL ? 0.34 : 0.10);
+    const tone = (lit - lz) * (d < BED_ROLL ? 0.72 : 0.62) - groove * 0.20 + shine;
+    const j = i * 4, up = tone > 0;
+    out[j] = up ? 255 : dr; out[j + 1] = up ? 252 : dg; out[j + 2] = up ? 240 : db;
+    out[j + 3] = 255 * Math.min(up ? 0.62 : 0.46, Math.abs(tone));
+  }
+  g.putImageData(image, 0, 0);
+  return sheet;
+}
+// Feathered, so a lifted bed throws a softer and wider shadow.
+function bedShade(cells, w, h, q) {
+  const sheet = document.createElement("canvas"), pw = Math.ceil((w + BED_PAD * 2) * q), ph = Math.ceil((h + BED_PAD * 2) * q);
+  sheet.width = pw; sheet.height = ph;
+  const g = sheet.getContext("2d"), image = g.createImageData(pw, ph);
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+    const px = (x + 0.5) / q - BED_PAD, py = (y + 0.5) / q - BED_PAD;
+    let far = 9;
+    for (const [r, c] of cells) far = Math.min(far, Math.hypot(Math.max(c + 0.17 - px, 0, px - c - 0.83), Math.max(r + 0.17 - py, 0, py - r - 0.83)));
+    // Squares of one bed meet without a pale gap between them.
+    for (const [r, c] of cells) for (const [a, b] of cells) if (Math.abs(a - r) + Math.abs(b - c) === 1 && a >= r && b >= c)
+      far = Math.min(far, Math.hypot(Math.max(c + 0.17 - px, 0, px - b - 0.83), Math.max(r + 0.17 - py, 0, py - a - 0.83)));
+    const j = (y * pw + x) * 4;
+    image.data[j] = 20; image.data[j + 1] = 22; image.data[j + 2] = 78;
+    image.data[j + 3] = 255 * 0.42 * (1 - catSine(far / 0.30));
+  }
+  g.putImageData(image, 0, 0);
+  return sheet;
+}
+// The one outline around all the squares, moved inward, for the row of stitches.
+function bedOutline(cells, inset, radius, s, g) {
+  const has = (r, c) => cells.some(([a, b]) => a === r && b === c), next = new Map();
+  for (const [r, c] of cells) {
+    if (!has(r - 1, c)) next.set(r + "," + c + ",0", [r, c + 1]);
+    if (!has(r, c + 1)) next.set(r + "," + (c + 1) + ",1", [r + 1, c + 1]);
+    if (!has(r + 1, c)) next.set((r + 1) + "," + (c + 1) + ",2", [r + 1, c]);
+    if (!has(r, c - 1)) next.set((r + 1) + "," + c + ",3", [r, c]);
+  }
+  const start = next.keys().next().value, first = start.split(",").map(Number), corners = [];
+  let [r, c, way] = first;
+  for (let guard = 0; guard < 99; guard++) {
+    [r, c] = next.get(r + "," + c + "," + way);
+    const turn = [way, (way + 1) % 4, (way + 3) % 4].find(d => next.has(r + "," + c + "," + d));
+    if (turn !== way) {
+      // Step inward from both walls that meet at this corner.
+      const inward = d => [[1, 0], [0, -1], [-1, 0], [0, 1]][d], [a, b] = inward(way), [e, f] = inward(turn);
+      corners.push([(c + (b + f) * inset) * s, (r + (a + e) * inset) * s]);
+    }
+    way = turn;
+    if (r === first[0] && c === first[1] && way === first[2]) break;
+  }
+  const last = corners[corners.length - 1];
+  g.beginPath(); g.moveTo((last[0] + corners[0][0]) / 2, (last[1] + corners[0][1]) / 2);
+  corners.forEach((p, i) => { const q = corners[(i + 1) % corners.length]; g.arcTo(p[0], p[1], q[0], q[1], radius * s); });
+  g.closePath();
+}
+const bedArtwork = new Map();
+function bedArt(key, cells) {
+  const dpr = cv.width / W, id = key + cells.join("|") + "/" + cell + "/" + dpr;
+  let art = bedArtwork.get(id);
+  if (art) return art;
+  if (bedArtwork.size > 48) bedArtwork.clear();               // an old level, or an old screen size
+  const C = CATS[key], cloth = bedding[key], s = cell * dpr;
+  const w = Math.max(...cells.map(b => b[1])) + 1, h = Math.max(...cells.map(b => b[0])) + 1;
+  const face = document.createElement("canvas");
+  face.width = Math.ceil(w * s); face.height = Math.ceil(h * s);
+  const g = face.getContext("2d");
+  const layer = (color, inset, radius) => { g.fillStyle = color; bedPath(0, 0, cells, s * inset, s * radius, s, g); g.fill(); };
+  layer(C.dark, BED_EDGE, BED_ROUND);
+  layer(C.bed, 0.083, 0.227);
+  layer(cloth.shade, 0.205, 0.105);
+  layer(cloth.inside, 0.222, 0.09);
+  g.globalCompositeOperation = "source-atop";
+  g.imageSmoothingQuality = "high";
+  g.drawImage(bedLight(cells, w, h, Math.min(s, 72), mix(C.dark, INK, 0.25)), 0, 0, w * s, h * s);
+  g.globalCompositeOperation = "source-over";
+  bedOutline(cells, 0.262, 0.07, s, g);
+  g.setLineDash([s * 0.05, s * 0.045]); g.lineCap = "round";
+  g.lineWidth = s * 0.018; g.strokeStyle = cloth.stitch; g.stroke();
+  art = { face, w, h, shadow: bedShade(cells, w, h, 20) };
+  bedArtwork.set(id, art);
+  return art;
 }
 function bedCenter(bed, ox, oy) {
   const [mr, mc] = bed.cells.reduce((m, [r, c]) => [Math.max(m[0], r), Math.max(m[1], c)], [0, 0]);
@@ -2279,30 +2412,27 @@ function drawBed(bed, lifted, intro) {
       ox += k * (bed.shakeX || 0); oy += k * (bed.shakeY || 0);
     }
   }
+  // Soft stuffing: long while it slides, then it bunches up, leans and settles.
+  const jw = bed.w || (bed.w = Math.max(...bed.cells.map(b => b[1])) + 1), jh = bed.h || (bed.h = Math.max(...bed.cells.map(b => b[0])) + 1);
+  const jx = S.calm ? 0 : bed.wx || 0, jy = S.calm ? 0 : bed.wy || 0;
+  const longX = jx * (bed.goX || 0) / jw, longY = jy * (bed.goY || 0) / jh;
+  sx += longX * 0.62 - longY * 0.38; sy += longY * 0.62 - longX * 0.38;
+  const skewX = -jx * 0.62 / jh, skewY = -jy * 0.40 / jw;
   ctx.save();
   let grow = intro === undefined ? 1 : intro;
   if (!S.calm) grow *= 1 + (going ? catPulse(lt, 0.3) * 0.05 : catPulse(1 - bed.squash, 1) * 0.03);
   let pivotX = 0, pivotY = 0;
-  if (grow !== 1 || sx !== 1 || sy !== 1) {
+  if (grow !== 1 || sx !== 1 || sy !== 1 || skewX || skewY) {
     [pivotX, pivotY] = bedCenter(bed, ox, oy);
-    ctx.translate(pivotX, pivotY); ctx.scale(grow * sx, grow * sy); ctx.translate(-pivotX, -pivotY);
+    ctx.translate(pivotX, pivotY); ctx.transform(grow * sx, skewY, skewX, grow * sy, 0, 0); ctx.translate(-pivotX, -pivotY);
   }
   ctx.globalAlpha *= 1 - fade;
   const cloth = bedding[key];
-  ctx.fillStyle = "rgba(20, 28, 90, 0.3)";
-  bedPath(ox, oy + 4 + lift * 3, bed.cells, s * 0.05, s * 0.26); ctx.fill();
-  oy -= lift * Math.min(4, s * 0.065);
-  // The top of the rim catches the light. Just inside it the cushion dips into shade.
-  // Fill the whole bed each time so the joins between squares stay soft.
-  const layer = (color, inset, radius, drop = 0) => {
-    ctx.fillStyle = color; bedPath(ox, oy + s * drop, bed.cells, s * inset, s * radius); ctx.fill();
-  };
-  layer(C.dark, 0.05, 0.26);
-  layer(cloth.shine, 0.105, 0.21);
-  layer(C.bed, 0.12, 0.2, 0.015);
-  layer(cloth.seam, 0.18, 0.16);
-  layer(cloth.shade, 0.205, 0.14);
-  layer(cloth.inside, 0.225, 0.13, 0.02);
+  const art = bedArt(key, bed.cells), spread = BED_PAD * s * (1 + lift * 0.5);
+  ctx.drawImage(art.shadow, ox - spread, oy - spread + s * 0.09 + lift * s * 0.10, art.w * s + spread * 2, art.h * s + spread * 2);
+  oy -= lift * Math.min(6, s * 0.09);
+  ctx.drawImage(art.face, ox, oy, art.face.width / (cv.width / W), art.face.height / (cv.width / W));
+  const layer = (color, inset, radius) => { ctx.fillStyle = color; bedPath(ox, oy, bed.cells, s * inset, s * radius); ctx.fill(); };
 
   // one spot per cat this bed holds
   const done = bed.total - bed.need;
@@ -2319,7 +2449,12 @@ function drawBed(bed, lifted, intro) {
     } else {
       ctx.fillStyle = cloth.print;
       const px = cx - (j === bed.cells.length - 1 ? s * 0.05 : 0);
-      if (S.shapes) drawShape(key, px, cy, s * 0.14); else paw(px, cy, s * 0.24);
+      // Pressed into the cushion: a lit lower lip under the dark print.
+      if (S.shapes) drawShape(key, px, cy, s * 0.14);
+      else {
+        ctx.fillStyle = "rgba(255,255,255,0.75)"; paw(px + s * 0.008, cy + s * 0.02, s * 0.24);
+        ctx.fillStyle = cloth.print; paw(px, cy, s * 0.24);
+      }
       // The flight is drawn above all beds, outside the bed's transform.
       if (f) flying.push({ key, f, seed, sx: grow * sx, sy: grow * sy,
         tx: pivotX + (x - pivotX) * grow * sx, ty: pivotY + (y - pivotY) * grow * sy });
