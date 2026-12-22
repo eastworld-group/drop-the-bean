@@ -1,8 +1,9 @@
 # Drop the Bean and the road to 2,000 levels
 
-The game has 1,500 levels in 60 chapters. Each chapter has 25 levels. The phone board
-stays within eight rows and six columns. From chapter 41, each chapter gets a named
-pattern, a bed shape, or a rule to explore. Shorter boards give players a break.
+The game has 1,800 levels in 72 chapters, worth up to 5,400 stars. Each chapter
+has 25 levels. The phone board stays within eight rows and six columns. From
+chapter 41, each chapter gets a named pattern, a bed shape, or a rule to explore.
+Shorter boards give players a break.
 
 ## Seasons in the game
 
@@ -15,12 +16,14 @@ pattern, a bed shape, or a rule to explore. Shorter boards give players a break.
 | Yarn Season | 37–44 | 901–1,100 | Beds push balls of yarn. From 1,001, every yarn puzzle requires a push. |
 | Patchwork | 45–52 | 1,101–1,300 | Learn matching rugs and trace pictures with the cats. |
 | Cozy Reunion | 53–60 | 1,301–1,500 | Explore familiar silhouettes, long beds and pairs, then bring all seven cats together. |
+| Bunk Beds | 61–66 | 1,501–1,650 | Fill the top bed to uncover a second color. Every level has a bunk. |
+| Sweet Dreams | 67–72 | 1,651–1,800 | Bunks return in 79 puzzles. Other nights bring back rugs, arrows and creaky floors. |
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
-idea. Within each of the three runs below, the average difficulty score rises.
+idea. Average difficulty rises through each of the five runs below.
 
-## Chapters 41–60
+## Chapters 41–72
 
 Each row describes the main puzzles. Breathers sometimes use a smaller, simpler
 version of the idea. Walls shape the playable floor. In picture chapters, sleeping
@@ -49,6 +52,18 @@ picture stays visible even after the beds leave.
 | 58 · Moon and Stars | 1426–1450 | A crescent with two stars, drawn by fourteen cats. |
 | 59 · Winding Paths | 1451–1475 | Alternating walls leave a winding two-cell passage. |
 | 60 · Cozy Reunion | 1476–1500 | All seven colors on the big boards. Golden 1500 combines a family bed and matching rugs with three safe opening slides. |
+| 61 · Top Bunk | 1501–1525 | Five small puzzles teach just bunks. Then two wide bays give the beds room to slide past each other. |
+| 62 · Spare Keys | 1526–1550 | Fill both bunks to open a lock with a key on the lower bed. |
+| 63 · Pillow Island | 1551–1575 | Steer around a two-square island between narrow ends. |
+| 64 · Little Sleepers | 1576–1600 | Tiny beds fit through gaps. Some lower bunks slide on rails. |
+| 65 · Stairway to Bed | 1601–1625 | Two staircases frame a wide landing. |
+| 66 · Double Decker | 1626–1650 | Two stacks share the floor. Golden 1650 adds a six-cat family bed. |
+| 67 · Dream Hourglass | 1651–1675 | Pass through the narrow waist between two wide rooms. |
+| 68 · Stretch and Yawn | 1676–1700 | Make a long clear lane for a straight four-cell bed. |
+| 69 · Bedtime Books | 1701–1725 | Slide around the ends of two bookshelves. |
+| 70 · Shooting Stars | 1726–1750 | Interlock stepped four-cell beds to clear a route. |
+| 71 · Family Cuddle | 1751–1775 | Give the six-cat bed space while smaller beds finish their rounds. |
+| 72 · Goodnight, Bean | 1776–1800 | Seven colors on the big bunk boards, three locks on the big rug boards. Golden 1800 brings the family back for one last sleepover. |
 
 ### Matching rugs
 
@@ -56,6 +71,25 @@ Only a bed of the same color can cross a rug. Yarn stays off rugs. Each round ru
 carries the bed's Color shapes symbol and follows the player's choice of cat.
 Uppercase letters in the map represent the rugs for the corresponding lowercase cats.
 The rug stays in place when its bed leaves. Undo and Continue read it from the level.
+
+### Bunk beds
+
+In 1501 the guide slides the top bed over two cats, then continues with the newly
+uncovered bed. The ladder and the second mattress show which color comes next.
+Color shapes adds its symbol. Calm skips the reveal bounce.
+
+Add `under: {color, axis?}` to a starting bed for one lower bunk. The stack uses
+only the top bed's color, rails and lock. The other cats still block it, even
+under blankets. It pushes yarn like any other bed. When the top fills, the
+lower bed starts empty in exactly those cells, with its own color and optional
+rails. Both beds need one cat per cell. Each color appears on just one bed,
+with at most seven colors in all.
+
+For solutions, locks and saves, number the starting beds from zero, then the
+lower beds in the order their tops appear. A lock or gate keyed to a lower bed
+waits until that bed fills. Never put a stack's own key underneath it or gate
+its top cats with its lower color. Keep rugs, arrows and creaky tiles off the
+whole board whenever it has a bunk.
 
 ### Pacing and fairness
 
@@ -69,14 +103,15 @@ The rug stays in place when its bed leaves. Undo and Continue read it from the l
   both neighbors. Levels 505, 705 and 905 keep their original introductory boards.
   Run `node tools/levels.js breathers` before `merge` to rebuild just the replacements.
 - From chapter 41, slots 5, 10, 15 and 20 are at least 25% shorter than **both**
-  neighbors. Their usual range is 24–30 slides. The first rug break takes 10.
+  neighbors. Their usual range is 24–30 slides. The first rug break takes 10
+  and the first bunk break takes 9.
   The clock still gives breathers a 20% allowance before rounding and floors.
 - The clock gives at least 30 seconds and at least 2.3 seconds per best slide from
-  chapter 41. The three-star slide allowance is best plus the larger of two slides
-  or 5% of best rounded up.
+  chapter 41. In relaxed mode, three stars allow the best slide count plus
+  the larger of four slides or 25% of best rounded up.
 - A ball that never moves is equivalent to a wall. The checker replaces yarn with
   walls and requires proof that the puzzle then has no solution.
-- For each new puzzle with yarn, arrows or creaky boards, the generator counts
+- For each new puzzle with bunks, yarn, arrows or creaky boards, the generator counts
   **all** positions reachable by sliding, including dead ends. It rejects boards
   with 150,000 or more states. An ordinary stuck search after any sequence of
   slides can only visit a subset. It also rejects losing or unresolved risky
@@ -87,9 +122,9 @@ The rug stays in place when its bed leaves. Undo and Continue read it from the l
   solutions and checks the new pacing, crossings, yarn and search bounds.
   The browser self-test in `tests/` plays the solutions with the live game rules.
 
-## Beyond level 1500
+## Beyond level 1800
 
-Chapters 61–80 remain open. Ice, the Brake powerup, buttons and doors, cat flaps
+Chapters 73–80 remain open. Ice, the Brake powerup, buttons and doors, cat flaps
 and turntables are deferred ideas. A new movement rule needs matching generator
 and game logic, a clear drawing, a lesson with a guide and replay tests before it
 can enter the schedule.

@@ -111,17 +111,17 @@ function updateToast(dt) {
   }
 }
 
-// The words at the bottom of a teaching level. Only the first two levels keep them: they teach
-// the basic controls. Every twist is taught once, by its twist card and the finger demo.
+// The words at the bottom of a teaching level. The first two levels and the bunk lesson keep them.
+// Every twist is taught once, by its twist card and the finger demo.
 const rugLesson = () => !!L && L.hint === "h_rug" && !S.stars[levelIndex];
-const BASIC_HINTS = ["h_drag", "h_block"];
+const BASIC_HINTS = ["h_drag", "h_block", "h_bunk"];
 const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
 
 /* ---------- twists ----------
    Each twist has a card she sees once, the first time she opens the level that brings it in
    (its "hint" words, and a small picture). The order is fixed: S.twists and the backup code
    keep these numbers, so only add new twists at the end. */
-const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"]];
+const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"], ["h_bunk", "bunk"]];
 function closeTwist() {
   const o = overlay;
   if (!o || o.kind !== "twist") return;
@@ -131,11 +131,12 @@ function closeTwist() {
 }
 
 /* ---------- starting a level ---------- */
+let layers = [];
 function makeBed(id, r, c, need) {
-  const src = L.beds[id];
+  const src = layers[id];
   const fills = [];
   for (let i = 0; i < src.need - need; i++) fills.push({ t: 9, fr: r, fc: c });
-  return { id, color: src.color, need, total: src.need, cells: src.cells, axis: src.axis, lock: src.lock,
+  return { id, color: src.color, lower: src.lower, under: src.under, need, total: src.need, cells: src.cells, axis: src.axis, lock: src.lock,
     r, c, x: c, y: r, nx: 0, ny: 0, squash: 0, fills, leaveT: 0,
     wx: 0, wy: 0, ux: 0, uy: 0, goX: 0, goY: 0 };              // how the soft stuffing leans, and which way it last slid
 }
@@ -175,6 +176,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   }
   for (const [r, c] of L.blankets || []) if (floorCats[r][c]) floorCats[r][c].hidden = true;
   for (const [r, c, color] of L.gates || []) if (floorCats[r][c]) floorCats[r][c].gate = color;
+  layers = bedLayers(L);
   beds = L.beds.map((b, id) => makeBed(id, b.r, b.c, b.need));
   leaving = []; effects = []; confetti = []; undoStack = [];
   drag = null; touched = false; hinting = false;
@@ -203,6 +205,8 @@ function setGuide(runs, requested = false) {
   guideIdx = 0; guideRuns = []; guideSolo = 0; guideAt = time;
   const at = {}; beds.forEach(b => { at[b.id] = [b.r, b.c]; });
   for (const g of runs) {
+    // The guide can cross a reveal. The last top step is the lower bed's start.
+    if (!at[g.bed]) at[g.bed] = at[layers[g.bed]?.top];
     if (!at[g.bed]) break;
     for (const [dr, dc] of g.path) {
       const start = at[g.bed], end = [start[0] + dr, start[1] + dc];
@@ -328,10 +332,11 @@ function bedAtCell(r, c, except) {
   return null;
 }
 // A locked bed waits until its key bed is full and gone.
-const isLocked = bed => bed.lock !== undefined && beds.some(b => b.id === bed.lock);
+const keyBedFor = bed => beds.find(b => b.id === bed.lock || b.lower === bed.lock);
+const isLocked = bed => bed.lock !== undefined && !!keyBedFor(bed);
 const pairOf = id => { const n = L.beds.filter(b => b.lock !== undefined).findIndex(b => b === L.beds[id]); return PAIR[Math.max(0, n) % PAIR.length]; };
 // A gate stays shut until the bed of the gate's color is full and gone.
-const gateShut = cat => !!cat.gate && beds.some(b => b.color === cat.gate);
+const gateShut = cat => !!cat.gate && beds.some(b => b.color === cat.gate || b.under?.color === cat.gate);
 
 // One-way floor: the way a slide goes, as an arrow number (0 up "^", 1 down "v", 2 left "<", 3 right ">").
 const wayOf = (dr, dc) => (dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3);
@@ -363,8 +368,8 @@ function updateArrowLesson() {
   }
 }
 // A level where one careless slide can ruin it: creaky boards or one-way floor.
-// Yarn balls too: a ball pushed into a corner stays stuck.
-const tricky = () => !!L && L.map.some(row => /[c^v<>y]/.test(row));
+// A yarn push or a bunk reveal can also strand a bed.
+const tricky = () => !!L && (layers.length > L.beds.length || L.map.some(row => /[c^v<>y]/.test(row)));
 
 /* ---------- yarn balls ----------
    When a bed slides one cell, every ball in a cell it newly covers is pushed one cell further
@@ -480,7 +485,7 @@ function doStep(bed, dr, dc) {
   // still running. The check is the same sliced, capped search: it says something only when it
   // proves no way is left or reaches the search limit.
   const ontoCreaky = bed.need > 0 && bedCells(bed).some(([r, c]) => creaky[r] && creaky[r][c] === 1);
-  if (prior && (broke || pending || ontoCreaky || got.balls.length || onArrow(before) || onArrow(bedCells(bed)) || !bed.need)) {
+  if (prior && (broke || pending || (bed.under && got.length) || ontoCreaky || got.balls.length || onArrow(before) || onArrow(bedCells(bed)) || !bed.need)) {
     pendingSteps.push(prior);
     if (pendingSteps.length > SPOT_UNDO) pendingSteps.shift();
     checkStuck();
@@ -490,7 +495,12 @@ function doStep(bed, dr, dc) {
 }
 
 function completeBed(bed) {
-  beds = beds.filter(b => b !== bed);
+  if (bed.under) {
+    const lower = makeBed(bed.lower, bed.r, bed.c, bed.total);
+    lower.x = bed.x; lower.y = bed.y;
+    if (!S.calm) lower.revealAt = time;
+    beds[beds.indexOf(bed)] = lower;
+  } else beds = beds.filter(b => b !== bed);
   bed.leaveT = 0;
   leaving.push(bed);
   if (drag && drag.bed === bed) { bed.dropT = time; drag = null; }
@@ -670,7 +680,7 @@ function finish(kind, delay) {
     if (!S.mem[n]) S.mem[n] = [S.hero, catName(S.hero), S.hat, S.neck];
   }
   const chestBefore = chestReady(pageOf(levelIndex));
-  S.stats.cats += L.beds.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
+  S.stats.cats += layers.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
   if ((S.stars[levelIndex] || 0) < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
   overlay.party = first && chapterDone(pageOf(levelIndex));
@@ -906,7 +916,7 @@ function makeSearch(P) {
       if (move && i !== move[0]) continue;
       if (only >= 0 && i !== only && !free) continue;
       const p = posA[base + i];
-      if (p < 0 || (lock[i] >= 0 && posA[base + lock[i]] >= 0)) continue;
+      if (p < 0 || (lock[i] >= 0 && need[lock[i]] > 0)) continue;
       const pr = (p / cols) | 0, pc = p % cols;
       for (let d = 0; d < 4; d++) {
         const dr = DIRS4[d][0], dc = DIRS4[d][1];
@@ -919,7 +929,7 @@ function makeSearch(P) {
           const r = br + sr, c = bc + sc;
           if (r < 0 || c < 0 || r >= rows || c >= cols) { ok = false; break; }
           const idx = r * cols + c, ch = cats[idx], from = idx - dr * cols - dc;
-          if ((occ[idx] !== -1 && occ[idx] !== i) || ch === "#" || blockedByRug(idx, i) || (gate[idx] >= 0 && posA[base + gate[idx]] >= 0)) { ok = false; break; }
+          if ((occ[idx] !== -1 && occ[idx] !== i) || ch === "#" || blockedByRug(idx, i) || (gate[idx] >= 0 && need[gate[idx]] > 0)) { ok = false; break; }
           if ((ow[idx] >= 0 && ow[idx] !== d) || (ow[from] >= 0 && ow[from] !== d)) { ok = false; break; }   // one-way floor
           if (ch === "y") {                                  // a yarn ball: pushed one cell on, onto plain floor only
             const yr = r + dr, yc = c + dc, yi = yr * cols + yc;
@@ -950,7 +960,8 @@ function makeSearch(P) {
           if (!still && cats[from] === "~") (a || (a = cats.split("")))[from] = "#";
           if (gone && cats[to] === "~") (a || (a = cats.split("")))[to] = "#";
         }
-        if (whole && gone) {
+        const lower = gone ? P.lower?.[i] : undefined;
+        if (whole && gone && lower === undefined) {
           let all = true;
           for (let j = 0; j < nb; j++) if (j !== i && posA[base + j] >= 0) { all = false; break; }
           if (all) { out = { path: walkBack(s, [i, dr, dc, true]) }; return; }     // every cat is in bed
@@ -960,6 +971,7 @@ function makeSearch(P) {
         const t = count, tb = t * nb;
         for (let j = 0; j < nb; j++) posA[tb + j] = posA[base + j];
         posA[tb + i] = gone ? -1 : br * cols + bc;
+        if (lower !== undefined) posA[tb + lower] = br * cols + bc;
         catsOf[t] = a ? intern(a.join("")) : cid0;
         freeA[t] = free || eat.length ? 1 : 0;
         hashA[t] = hashOf(tb, catsOf[t], freeA[t]);
@@ -991,7 +1003,7 @@ function makeSearch(P) {
 function boardForSearch(only, whole, cap, state) {
   const catsNow = state ? state.cats : floorCats, boards = state ? state.boards : creaky;
   const yarn = state ? state.balls : balls.map(b => [b.r, b.c]);
-  const N = rows * cols, colors = L.beds.map(b => b.color);
+  const N = rows * cols, colors = layers.map(b => b.color);
   const gate = new Int8Array(N).fill(-1), ow = new Int8Array(N).fill(-1);
   let cats = "";
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -1002,8 +1014,8 @@ function boardForSearch(only, whole, cap, state) {
   }
   const live = id => (state ? state.beds : beds).find(b => b.id === id);
   return { rows, cols, colors, cats, gate, ow, rugs, only, whole, cap,
-    shapes: L.beds.map(b => b.cells), axis: L.beds.map(b => b.axis || ""), lock: L.beds.map(b => b.lock === undefined ? -1 : b.lock),
-    pos: L.beds.map((_, i) => { const b = live(i); return b ? b.r * cols + b.c : -1; }) };
+    lower: layers.map(b => b.lower), shapes: layers.map(b => b.cells), axis: layers.map(b => b.axis || ""), lock: layers.map(b => b.lock === undefined ? -1 : b.lock),
+    pos: layers.map((_, i) => { const b = live(i); return b ? b.r * cols + b.c : -1; }) };
 }
 const HINT_CAP = 300000, HINT_BED_CAP = 150000, SLICE_MS = 5, THINK_MAX = 8000, PAW_STEP = 0.18;
 const upToCat = path => path.slice(0, path.findIndex(m => m[3]) + 1 || path.length);
@@ -1274,7 +1286,7 @@ function bedAtPoint(x, y) {
   const bed = bedAtCell(r, c, null);
   for (const b of beds) b.keyUntil = 0;
   if (bed && isLocked(bed)) {
-    beds.find(b => b.id === bed.lock).keyUntil = time + 1.6;
+    keyBedFor(bed).keyUntil = time + 1.6;
     return null;
   }
   return bed;

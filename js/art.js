@@ -264,6 +264,9 @@ function drawMotif(kind, s) {
   if (kind === "star") {
     for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? s * 0.48 : s; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); }
     ctx.closePath(); ctx.fill();
+  } else if (kind === "bunk") {
+    for (const y of [-.72, .16]) { rr(-s, s * y, 2 * s, .56 * s, s * .25); ctx.fill(); }
+    for (const x of [-.8, .6]) ctx.fillRect(s * x, -.9 * s, s * .2, 1.8 * s);
   } else if (kind === "moon") {
     ctx.arc(0, 0, s, 0.6, Math.PI * 2 - 0.6); ctx.arc(s * 0.5, 0, s * 0.652, -1.049, 1.049, true); ctx.closePath(); ctx.fill();
   } else if (kind === "leaf") {
@@ -2486,16 +2489,56 @@ function pairBadge(x, y, r, pair, lock) {
   ctx.restore();
 }
 
+// Keep both cushions inside the footprint. The little ladder sits on
+// the lowest exposed edge, away from the upper rail and count.
+function bunkTrim(x, y, s, key, child) {
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(s, s);
+  ctx.lineCap = "round";
+  for (const [ink, width] of [["#763E27", .078], ["#FFCE87", .04]]) {
+    ctx.beginPath();
+    for (const u of [.15, .34]) { ctx.moveTo(u, -.4); ctx.lineTo(u - .04, -.065); }
+    for (const v of [-.3, -.18]) { ctx.moveTo(.14, v); ctx.lineTo(.31, v); }
+    ctx.strokeStyle = ink; ctx.lineWidth = width; ctx.stroke();
+  }
+  if (S.shapes) {
+    oval(.52, -.17, .14, .14); fs("#FFFDF6", CATS[key].dark, .025);
+    ctx.fillStyle = INK; drawShape(key, .52, -.17, .099);
+  }
+  ctx.restore();
+  if (child) pairBadge(x + .8 * s, y - .16 * s, s * .145, pairOf(child.id), false);
+}
+function bunkIcon(x, y, s) {
+  for (const [key, dy] of [[skin("k"), .39], [skin("o"), .06]]) {
+    const C = CATS[key];
+    rr(x + .07 * s, y + dy * s, .86 * s, .54 * s, .18 * s);
+    fs(C.bed, C.dark, s * .045);
+    rr(x + .17 * s, y + (dy + .085) * s, .66 * s, .28 * s, .13 * s);
+    fs(bedding[key].inside);
+    if (dy === .39) continue;  // the exposed lower edge gets its symbol on the trim
+    ctx.fillStyle = bedding[key].print;
+    if (S.shapes) drawShape(key, x + .5 * s, y + (dy + .22) * s, .096 * s);
+    else paw(x + .5 * s, y + (dy + .22) * s, .17 * s);
+  }
+  bunkTrim(x + .035 * s, y + s, s, skin("k"));
+}
+
 function drawBed(bed, lifted, intro) {
   const key = skin(bed.color), C = CATS[key], s = cell;
   // A full bed (need 0): its cats wake up, sit up and cheer, the bed gives a happy little
   // bounce, then it floats up and fades away, all within LEAVE (0.95 seconds).
   const going = bed.need === 0;
   const lt = going ? bed.leaveT : 0;
-  const fade = going ? clamp01((lt - 0.65) / 0.3) : 0;
+  const fade = going ? (bed.under ? catEase(lt - .24, .25) : clamp01((lt - 0.65) / 0.3)) : 0;
+  if (fade === 1) return;
   let ox = gx + (bed.x + bed.nx) * s, oy = gy + (bed.y + bed.ny) * s - (S.calm ? 0 : catSine(fade) * s * 0.3);
   let sx = 1, sy = 1, lift = 0;
   if (!S.calm) {
+    if (bed.revealAt !== undefined) {
+      const age = time - bed.revealAt;
+      oy -= catPulse(age - .32, .32) * s * .085;
+      sy += .045 * catPulse(age - .32, .26) - .032 * catPulse(age - .58, .16);
+    }
     const pick = bed.popT ?? -9, drop = bed.dropT ?? -9;
     lift = lifted ? catEase(time - pick, 0.16) : catEase(drop - pick, 0.16) * (1 - catEase(time - drop, 0.12));
     const stop = time - (bed.stopT ?? -9);
@@ -2530,6 +2573,15 @@ function drawBed(bed, lifted, intro) {
   const art = bedArt(key, bed.cells), spread = BED_PAD * s * (1 + lift * 0.5);
   ctx.drawImage(art.shadow, ox - spread, oy - spread + s * 0.09 + lift * s * 0.10, art.w * s + spread * 2, art.h * s + spread * 2);
   oy -= lift * Math.min(6, s * 0.09);
+  const height = bed.under ? 1 - .255 / art.h : 1;
+  if (bed.under) {
+    if (!going) {
+      const lower = bedArt(skin(bed.under.color), bed.cells);
+      ctx.drawImage(lower.face, ox, oy, art.w * s, art.h * s);
+    }
+    ctx.save();
+    ctx.translate(0, oy); ctx.scale(1, height); ctx.translate(0, -oy);
+  }
   ctx.drawImage(art.face, ox, oy, art.face.width / (cv.width / W), art.face.height / (cv.width / W));
   const layer = (color, inset, radius) => { ctx.fillStyle = color; bedPath(ox, oy, bed.cells, s * inset, s * radius); ctx.fill(); };
 
@@ -2543,6 +2595,11 @@ function drawBed(bed, lifted, intro) {
     const rail = j === 0 && bed.axis;
     const x = cx + (rail === "v" ? s * 0.08 : 0), y = cy + (rail === "h" ? s * 0.06 : 0);
     const seed = bed.id * 7 + j + 0.5;
+    // Keep the cat and its shape round on the shallower top cushion.
+    if (bed.under) {
+      ctx.save();
+      ctx.translate(x, y); ctx.scale(height, 1); ctx.translate(-x, -y);
+    }
     if (f && (f.t >= 1 || S.calm)) {
       drawBedCat(x, y, s, key, seed, f, going, lt);
     } else {
@@ -2555,9 +2612,10 @@ function drawBed(bed, lifted, intro) {
         ctx.fillStyle = cloth.print; paw(px, cy, s * 0.24);
       }
       // The flight is drawn above all beds, outside the bed's transform.
-      if (f) flying.push({ key, f, seed, sx: grow * sx, sy: grow * sy,
-        tx: pivotX + (x - pivotX) * grow * sx, ty: pivotY + (y - pivotY) * grow * sy });
+      if (f) flying.push({ key, f, seed, sx: grow * sx * height, sy: grow * sy * height,
+        tx: pivotX + (x - pivotX) * grow * sx, ty: pivotY + (y - (y - oy) * (1 - height) - pivotY) * grow * sy });
     }
+    if (bed.under) ctx.restore();
   });
 
   if (!going) {
@@ -2590,10 +2648,16 @@ function drawBed(bed, lifted, intro) {
     }
     // how many cats it still needs
     const [tr, tc] = bed.cells[bed.cells.length - 1];
-    const tx = ox + (tc + 0.76) * s, ty = oy + (tr + 0.76) * s, rad = Math.max(5.8, s * 0.2);
+    if (bed.under) ctx.restore();
+    const tx = ox + (tc + (bed.under ? .8 : .76)) * s, ty = oy + (tr + (bed.under ? .70 : .76)) * s * height;
+    const rad = Math.max(5.8, s * (bed.under ? .16 : .2));
     ctx.fillStyle = C.dark; oval(tx, ty, rad + s * 0.04, rad + s * 0.04); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; oval(tx, ty, rad, rad); ctx.fill();
     label(String(bed.need), tx, ty - 0.5, Math.round(rad * 1.4), key === "w" ? INK : C.dark);
-  }
+    if (bed.under) {
+      const foot = bed.cells.find(([r]) => r === art.h - 1);
+      bunkTrim(ox + foot[1] * s, oy + art.h * s, s, skin(bed.under.color), beds.find(b => b.lock === bed.lower));
+    }
+  } else if (bed.under) ctx.restore();
   ctx.restore();
 }
