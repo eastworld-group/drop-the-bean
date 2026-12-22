@@ -1904,6 +1904,42 @@
 
   /* ----- SAVEFIX2: isolated memory storage, including queued Web Locks ----- */
   const saveFixChecks = {
+    /* ----- Breathers: local board revisions ----- */
+    breatherSpots() {
+      S.setup = true; S.coins = 147; S.stars[934] = 3; S.notes = [7]; S.chests = [7];
+      // 935 already had version 1. Even an old snapshot that happens to
+      // fit the new geometry must be rejected before it reaches Continue.
+      for (const daily of [false, true]) {
+        startLevel(934, daily);
+        undoStack.push(snapshot());
+        if (!doStep(beds[3], 0, -1)) return "missing yarn opening";
+        goHome();
+      }
+      const raw = localStorage.getItem(SAVE_KEY), old = JSON.parse(raw);
+      this.reset(raw);
+      resumeSpot();
+      if (slides !== 1 || levelIndex !== 934 || undoStack.length !== 1) return "new Continue lost";
+      startLevel(934, true);
+      if (!isDaily || slides !== 1 || undoStack.length !== 1) return "new Daily lost";
+      delete old.spot.layout; delete old.dailySpot.layout;
+      old.preservedSpots = [old.spot];
+      this.reset(JSON.stringify(old));
+      if (S.spot || S.dailySpot || S.preservedSpots || S.coins !== 147 || S.stars[934] !== 3 ||
+          S.notes[0] !== 7 || S.chests[0] !== 7) return "retired board or lost progress";
+      const base = saveBody(S);
+      localStorage.setItem(pendingPrefix + "old", JSON.stringify({ base, body: JSON.stringify({ ...old, coins: 148 }) }));
+      adoptNewSave();
+      if (S.coins !== 148 || S.spot || S.dailySpot || saveKeys(conflictPrefix).length) return "pending board returned";
+      startLevel(504); // unchanged creaky introduction
+      if (!doStep(beds[0], 0, -1)) return "missing creaky opening";
+      goHome();
+      this.reset(JSON.stringify({ ...S, dailySpot: old.dailySpot }));
+      resumeSpot();
+      if (S.dailySpot || levelIndex !== 504 || slides !== 1) return "mixed save lost Continue";
+      startLevel(934, true);
+      if (slides || undoStack.length || levelIndex !== 934) return "Daily did not start fresh";
+    },
+    /* ----- End breathers ----- */
     stickerBackup() {
       for (let i = 1; i <= 10; i++) S.stars[i * CHAPTER_SIZE - 1] = 1;
       for (const tier of [0, 1, 10]) {

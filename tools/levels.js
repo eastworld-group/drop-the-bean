@@ -40,6 +40,7 @@
 //                                      chapter 9 and up come from a formula, see "seasons")
 //       node tools/levels.js topup 5  (fills chapter 5 up to 25 if it came out short)
 //       node tools/levels.js swap 29  (swaps the levels SWAPS lists in that chapter file)
+//       node tools/levels.js breathers (rebuild only the breaks in chapters 8–40)
 //       node tools/levels.js merge    (joins all chapter files there are, 1, 2, 3 ... until
 //                                      one is missing, into levels-data.js)
 //       node tools/check.js           (replays every stored solution and checks the rules)
@@ -2050,7 +2051,7 @@ function addTraps(t, lv, path) {
     const C = compile(lv2);
     if (!C) continue;
     if (t.signature) {
-      const trap = trapsOf(C, STUCK_CAP - 1, true);
+      const trap = trapsOf(C, t.stateCap || STUCK_CAP - 1, true);
       if (!trap) return no("stuck cap");
       if (trap.ruin > 0) return no("losing opening");
       const plain = plainPlayer(C);
@@ -2076,6 +2077,122 @@ function pack(lv, r, chapter, slot = 0) {
   if (!replays(lv, r.path)) throw new Error("the solution does not finish the level");
   const path = tidy(lv, r.path);
   return { path, level: { ...lv, time: timeFor(r.d, switchesOf(path), chapter, slot), best: r.d } };
+}
+
+// These three short introductions already had just their season's twist.
+// The other 129 places are also the board migration boundary in core.js.
+const keptBreathers = [505, 705, 905];
+const BREATHER_CAP = 12000;
+
+// Walk forward with the simple rules, then backwards from *every* winning
+// position (different holes or ball positions). Reject even one stranded state.
+function safeEverywhere(lv) {
+  const P = prepare(lv), occ = new Int8Array(P.N);
+  const states = [startState(lv)], ids = new Map([[keyOf(states[0]), 0]]);
+  const parents = [[]], wins = [];
+  for (let j = 0; j < states.length; j++) {
+    const s = states[j];
+    if (s.pos.every(p => p < 0)) { wins.push(j); continue; }
+    occupancy(P, s, occ);
+    for (let i = 0; i < s.pos.length; i++) for (const [dr, dc] of DIRS) {
+      const next = slide(P, s, occ, i, dr, dc);
+      if (!next) continue;
+      const k = keyOf(next);
+      if (!ids.has(k)) {
+        if (states.length >= BREATHER_CAP) return false;
+        ids.set(k, states.length);
+        states.push(next); parents.push([]);
+      }
+      parents[ids.get(k)].push(j);
+    }
+  }
+  const safe = new Set(wins);
+  for (const j of safe) for (const prev of parents[j]) safe.add(prev);
+  return safe.size === states.length;
+}
+
+// Rotate short, self-contained gestures. In the later seasons alternate a
+// single special square with a familiar puzzle, reversing the order each chapter.
+function makeBreather(num, slot, limit) {
+  const n = (num - 1) * PER_CHAPTER + slot, j = slot / 5 - 1;
+  setSeed(48371 * n + 19);
+  const special = num >= 21 && (num + j) % 2 === 1;
+  const idea = special ? (num < 29 ? "creaky" : num < 37 ? "arrows" : "yarn")
+    : ["rail", "lock", "gate", "blanket"][(num + j + Math.floor(num / 2)) % 4];
+  const target = Math.min(limit, [19, 26, 23, 30][(num + j) % 4] + between([-1, 1]));
+  for (let attempt = 0; attempt < 30000; attempt++) {
+    const rows = pick([5, 6, 6]), cols = rows === 5 ? 5 : pick([5, 6]);
+    const beds = special ? pick([3, 3, 4]) : rows === 5 ? pick([3, 4]) : pick([3, 4, 4, 5]);
+    const t = { rows, cols, beds, sizes: [1, 2, 2, 3, 3, 4], cells: [beds + 3, Math.floor(rows * cols / 3)], walls: [0, 3] };
+    if (idea === "rail") t.rail = 0.15;
+    if (idea === "lock") t.locks = 1;
+    if (idea === "gate") t.gates = 1;
+    if (special && j >= 2) {
+      if (num % 2) t.locks = 1;
+      else t.rail = 0.15;
+    }
+    let lv = randomLevel(t);
+    if (!lv) continue;
+    const locked = lv.beds.find(b => b.lock !== undefined);
+    if (idea === "lock" && lv.beds[locked.lock].need >= locked.need) continue;
+    if (t.rail && lv.beds.filter(b => b.axis).length !== 1) continue;
+    const C = compile(lv);
+    if (!C) continue;
+    const plain = plainPlayer(C);
+    if (!plain || plain.asides > 2) continue;
+    const r = solveFast(C, Math.min(limit, target + 1));
+    if (r.d < Math.max(18, target - 1) || plain.slides > 1.35 * r.d) continue;
+    if (special) {
+      const laid = addTraps({ [idea]: 1, signature: true, stateCap: BREATHER_CAP }, lv, r.path);
+      if (!laid || laid.plain.dead || laid.plain.slides > 1.35 * r.d ||
+          laid.trap.traps || !safeEverywhere(laid.lv)) continue;
+      lv = laid.lv;
+    }
+    const out = pack(lv, r, num, slot);
+    // The gate guards the very last tuck. A rail or a pair of blankets
+    // rewards lining up a wide edge with two cats in a single swipe.
+    if (!special && idea !== "lock" && !finishGesture(out.level, out.path, idea)) continue;
+    return out;
+  }
+  throw Error(`no ${idea} breather for level ${n} near ${target} slides`);
+}
+function finishGesture(lv, path, idea) {
+  const P = prepare(lv), occ = new Int8Array(P.N);
+  let s = startState(lv);
+  occupancy(P, s, occ);
+  const initial = occ.slice();
+  for (const [i, dr, dc] of path) {
+    occupancy(P, s, occ);
+    const next = slide(P, s, occ, i, dr, dc);
+    if (idea === "gate") {
+      const [r, c] = lv.gates[0];
+      if (next.cats[r * P.cols + c] === ".") return next.pos.every(p => p < 0) && lv.beds[i].need >= 2;
+    } else if (s.need[i] - next.need[i] === 2) {
+      if (idea === "rail" && lv.beds[i].axis) return true;
+      if (idea === "blanket") {
+        const pair = [...s.cats].flatMap((ch, k) => ch === next.cats[k] ? [] : [[Math.floor(k / P.cols), k % P.cols]]);
+        // peekAround uncovers blankets next to a starting bed immediately.
+        const visible = pair.some(([r, c]) => DIRS.some(([a, b]) =>
+          c + b >= 0 && c + b < P.cols && initial[(r + a) * P.cols + c + b] >= 0));
+        if (!visible) { lv.blankets = pair; return true; }
+      }
+    }
+    s = next;
+  }
+  return false;
+}
+
+function addBreathers(num, ch) {
+  if (num < 8 || num > 40) return ch;
+  for (const slot of [5, 10, 15, 20]) {
+    const n = (num - 1) * PER_CHAPTER + slot, i = slot - 1;
+    if (keptBreathers.includes(n)) continue;
+    if (ch.levels[i].hint || ch.levels[i].guide) throw Error(`protected lesson at ${n}`);
+    const limit = Math.min(32, Math.floor(0.75 * Math.min(ch.levels[i - 1].best, ch.levels[i + 1].best)));
+    const { level, path } = makeBreather(num, slot, limit);
+    ch.levels[i] = level; ch.solutions[i] = path;
+  }
+  return ch;
 }
 
 function buildChapter(num) {
@@ -2199,7 +2316,7 @@ function buildChapter(num) {
     if (out.hint) { out.guide = runsOf(path); out.time = Math.max(out.time, 75); }
     levels.push(out); solutions.push(path);
   });
-  return { levels, solutions };
+  return addBreathers(num, { levels, solutions });
 }
 
 /* ---------- swaps ----------
@@ -2234,7 +2351,14 @@ function chaptersOnDisk() {
 
 if (require.main === module) {
   const arg = process.argv[2], isChapter = v => /^[1-9]\d*$/.test(v || "");
-  if (arg === "merge") {
+  if (arg === "breathers") {
+    for (let num = 8; num <= 40; num++) {
+      const file = path.join(__dirname, `chapter-${num}.json`);
+      const ch = addBreathers(num, JSON.parse(fs.readFileSync(file, "utf8")));
+      fs.writeFileSync(file, JSON.stringify(ch));
+      process.stderr.write(`chapter ${num} breathers done\n`);
+    }
+  } else if (arg === "merge") {
     // joins every chapter file there is (1, 2, 3, ... until one is missing)
     const levels = [], solutions = [], count = chaptersOnDisk();
     for (let n = 1; n <= count; n++) {
@@ -2279,11 +2403,11 @@ if (require.main === module) {
     fs.writeFileSync(path.join(__dirname, `chapter-${arg}.json`), JSON.stringify(buildChapter(Number(arg))));
     process.stderr.write(`chapter ${arg} done\n`);
   } else {
-    process.stderr.write("usage: node tools/levels.js <chapter number> | topup <chapter number> | swap <chapter number> | merge\n");
+    process.stderr.write("usage: node tools/levels.js <chapter number> | topup <chapter number> | swap <chapter number> | breathers | merge\n");
   }
 }
 module.exports = {
-  RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
+  keptBreathers, safeEverywhere, RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
   compile, plainPlayer, solveFast, trapsOf, isLost, silentDeadEnds, fillOcc, moveMask, setBalls, ballsAfter: () => BALLS_AFTER, packBalls, unpackBalls, extraTurns, thinkingFast, tidy, switchesOf,
   randomLevel, candidate, reasons: () => why, timeFor, squeezeOf, chapterFor, climbOf, seasonOf, difficulty, chaptersOnDisk, PER_CHAPTER, setSeed,
 };

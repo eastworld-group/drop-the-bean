@@ -340,7 +340,7 @@ function usableLevels(levels) {
   const json = JSON.stringify(levels);
   let hash = 2166136261;
   for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  if ((hash >>> 0) !== 1825179094) return false;
+  if ((hash >>> 0) !== 1718867804) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -454,8 +454,26 @@ function cleanMem(mem) {
 // A spot belongs to this phone only. Check the board and each undo against the
 // level before offering Continue. A bad spot should never cost her the whole save.
 const SPOT_UNDO = 60;
+// The 129 refitted boards have a separate layout revision. Keep the old
+// arrow/lock version too (935 already had version 1 before the refit).
+function refittedBoard(i) {
+  if (!Number.isInteger(i)) return false;
+  const n = i + 1;
+  return n >= 180 && n <= 995 && n % 5 === 0 && n % 25 !== 0 &&
+    n !== 505 && n !== 705 && n !== 905;
+}
+const retiredSpot = p => p && refittedBoard(p.level) && p.layout === undefined && [0, 1].includes(p.version ?? 0);
+function dropRetiredSpots(game) {
+  for (const key of ["spot", "dailySpot"]) if (retiredSpot(game[key])) delete game[key];
+  if (Array.isArray(game.preservedSpots)) {
+    game.preservedSpots = game.preservedSpots.filter(p => !retiredSpot(p));
+    if (!game.preservedSpots.length) delete game.preservedSpots;
+  }
+  return game;
+}
 function cleanSpot(p) {
   if (!p || !Number.isInteger(p.level) || !LEVELS[p.level] || typeof p.daily !== "boolean" ||
+      (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
   const l = LEVELS[p.level], yarn = l.map.join("").split("y").length - 1;
@@ -538,7 +556,8 @@ function parseSave(raw) {
       ("revision" in v && !count(v.revision)) || ("writer" in v && typeof v.writer !== "string") ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
-  return v;
+  // Pending writes merge two parsed snapshots before either is unpacked.
+  return dropRetiredSpots(v);
 }
 function keepBroken(raw) {
   if (raw === null) return;
@@ -614,6 +633,8 @@ function unpackSave(got, raw) {
   base.xmasGift = cleanXmasYear(base.xmasGift);
   base.notes = chapList(base.notes); base.chests = chapList(base.chests);
   base.mem = cleanMem(base.mem);
+  // Also handle direct imports before protectSpots archives unknown boards.
+  dropRetiredSpots(base);
   const original = { spot: base.spot, dailySpot: base.dailySpot };
   for (const key of ["spot", "dailySpot"]) {
     if (base[key] && boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level)) base[key] = null;
@@ -831,6 +852,12 @@ function save(restored = null, card = null) {
   let body;
   try {
     const game = restored || S;
+    // Only live attempts from saveProgress get the new marker. Never stamp
+    // incoming snapshots, conflict choices or opaque recovery copies.
+    if (!restored) for (const key of ["spot", "dailySpot"]) {
+      const p = game[key];
+      if (p && refittedBoard(p.level)) p.layout = 1;
+    }
     body = saveBody(game);
     const data = parseSave(body);
     for (const key of ["spot", "dailySpot"]) {

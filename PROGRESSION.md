@@ -63,6 +63,11 @@ The rug stays in place when its bed leaves. Undo and Continue read it from the l
   room for each other, extra turns, the path a player following the nearest cat
   takes, board size, twists, traps and clock pressure. Compare chapter averages
   with `difficulty(level, chapter).score`. These are design estimates.
+- Chapters 8–40 pause at slots 5, 10, 15 and 20 for 18–32 slides with 3–5 beds
+  and at most two twists. Half the breaks in each chapter from 21 through 40
+  feature its season's twist. The 129 replacements are at least 25% shorter than
+  both neighbors. Levels 505, 705 and 905 keep their original introductory boards.
+  Run `node tools/levels.js breathers` before `merge` to rebuild just the replacements.
 - From chapter 41, slots 5, 10, 15 and 20 are at least 25% shorter than **both**
   neighbors. Their usual range is 24–30 slides. The first rug break takes 10.
   The clock still gives breathers a 20% allowance before rounding and floors.

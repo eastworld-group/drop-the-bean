@@ -3,7 +3,8 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast } = require("./levels.js");
+const { prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast,
+  keptBreathers, safeEverywhere, plainPlayer, timeFor, switchesOf } = require("./levels.js");
 global.window = {};
 require(path.join(__dirname, "..", "levels-data.js"));
 const levels = window.LEVELS, solutions = require("./solutions.json");
@@ -66,6 +67,78 @@ for (let n = 1; n <= CHAPTERS; n++) {
   if (ls.length && ls.every(lv => lv.map.join("").includes("c"))) problem(`chapter ${n}: every level has creaky boards`);
   if (ls.length && ls.every(lv => /[\^v<>]/.test(lv.map.join("")))) problem(`chapter ${n}: every level has one-way tiles`);
 }
+// A silhouette deliberately ignores colors, bed ids, walls and special floor.
+// Moving one cat or dot changes just two cells. Compare all eight symmetries,
+// including quarter turns of non-square boards, against the whole collection.
+function silhouettes(lv) {
+  let grid = lv.map.map(row => [...row].map(c => "kgobwpm".includes(c) ? "C" : "."));
+  for (const b of lv.beds) for (const [r, c] of b.cells) grid[b.r + r][b.c + c] = "B";
+  const views = [];
+  for (let turn = 0; turn < 4; turn++) {
+    for (const rows of [grid, grid.slice().reverse()]) views.push({ rows: rows.length, cells: rows.flat().join("") });
+    grid = grid[0].map((_, c) => grid.map(row => row[c]).reverse());
+  }
+  return views;
+}
+function nearCopy(a, b) {
+  if (a.rows !== b.rows || a.cells.length !== b.cells.length) return false;
+  let changes = 0;
+  for (let i = 0; i < a.cells.length; i++) if (a.cells[i] !== b.cells[i] && ++changes > 2) return false;
+  return true;
+}
+const replacements = new Set();
+function checkBreathers() {
+  const views = levels.map(silhouettes), unchanged = [];
+  let run = 0, longest = 0;
+  for (let chapter = 8; chapter <= 40; chapter++) {
+    const signature = chapter >= 37 ? "yarn" : chapter >= 29 ? "arrows" : chapter >= 21 ? "creaky" : "";
+    const mixes = new Set(), lengths = new Set();
+    let featured = 0;
+    for (let slot = 1; slot <= 25; slot++) {
+      const n = (chapter - 1) * 25 + slot, i = n - 1, lv = levels[i];
+      run = lv.best > 35 ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      const rest = [5, 10, 15, 20].includes(slot), kept = keptBreathers.includes(n);
+      if (!rest || kept) unchanged.push([n, lv, solutions[i]]);
+      if (!rest) continue;
+      const flat = lv.map.join("");
+      const kinds = [lv.beds.some(b => b.axis) && "rail", lv.beds.some(b => b.lock !== undefined) && "lock",
+        lv.gates?.length && "gate", lv.blankets?.length && "blanket", flat.includes("c") && "creaky",
+        /[<>v^]/.test(flat) && "arrows", flat.includes("y") && "yarn"].filter(Boolean);
+      if (kinds.length > 2) fail(i, "more than two breather twists");
+      if (kinds.includes(signature)) featured++;
+      mixes.add(kinds.join("+")); lengths.add(lv.best);
+      if (lv.rows > 6 || lv.cols > 6 || lv.beds.length < 3 || lv.beds.length > 5) fail(i, "breather size");
+      if (lv.best < 18 || lv.best > 32) fail(i, "breather outside 18–32 slides");
+      const C = compile(lv), plain = C && plainPlayer(C);
+      if (!plain || plain.dead) fail(i, "plain player cannot finish breather");
+      if (!C || solveFast(C, 32).d !== lv.best) fail(i, "incorrect breather best");
+      if (lv.time !== timeFor(lv.best, switchesOf(solutions[i]), chapter, slot)) fail(i, "incorrect breather time");
+      if (kept) continue; // short season introductions predate the gap and safety rules
+      replacements.add(i);
+      if (lv.hint || lv.guide) fail(i, "breather replaced a lesson");
+      if (4 * lv.best > 3 * Math.min(levels[i - 1].best, levels[i + 1].best)) fail(i, "breather too close to a neighbour");
+      if (/[c^v<>y]/.test(flat) && !safeEverywhere(lv)) fail(i, "breather has a dead end or exceeded the search budget");
+      if (flat.includes("y") && solve({ ...lv, map: lv.map.map(row => row.replaceAll("y", "#")) }).d !== -1)
+        fail(i, "breather needs a real yarn push");
+      levels.forEach((other, k) => {
+        if (k === i || other.rows * other.cols !== lv.rows * lv.cols) return;
+        if (views[k].some(s => nearCopy(views[i][0], s)))
+          fail(i, `breather too similar to level ${k + 1}`);
+      });
+    }
+    if (signature && featured !== 2) problem(`chapter ${chapter}: expected two ${signature} breathers`);
+    if (mixes.size !== 4 || lengths.size < 3) problem(`chapter ${chapter}: vary the breather twists and lengths`);
+  }
+  // Pin the other boards and their solutions to the pre-breather release.
+  const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(unchanged)).digest("hex");
+  if (digest !== "82bb0b83326c2ba98088109560a84d1d4ed82e3580b84b992c8c96d94717c7d1")
+    problem("a protected board or solution in chapters 8–40 changed");
+  if (longest > 9) problem("more than nine consecutive levels above 35 slides");
+  console.log(`Levels 176–1000: ${replacements.size} replacements, longest run above 35 slides: ${longest}`);
+}
+if (levels.length >= 1000) checkBreathers();
+
 const seenBoards = new Map();
 
 // Rebuild the remaining puzzle after one legal slide. A departing bed opens
@@ -179,18 +252,20 @@ levels.forEach((lv, i) => {
   if ((i === 1099 || i === 1499) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
 
   // Replay the stored solution, one slide at a time.
-  const crossed = new Set();
+  const crossed = new Set(), special = new Set();
   for (const [step, [bed, dr, dc]] of solutions[i].entries()) {
     occupancy(P, s, occ);
     for (const [sr, sc] of P.shapes[bed]) {
       const k = s.pos[bed] + (sr + dr) * P.cols + sc + dc;
       if (P.rugs[k]) crossed.add(k);
+      if (/[c^v<>y]/.test(flat[k])) special.add(k);
     }
     if (i + 1 === FIRST_RUG && step === 0 && !crossed.size) fail(i, "guide should start on the rug");
     s = slide(P, s, occ, bed, dr, dc);
     if (!s) return fail(i, "stored solution makes an illegal move");
   }
   if (crossed.size !== rugs.length) fail(i, "solution misses a rug");
+  if (replacements.has(i) && special.size !== (flat.match(/[c^v<>y]/g) || []).length) fail(i, "unused breather twist");
   if (!s.pos.every(p => p < 0)) fail(i, "stored solution does not finish the level");
 });
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
