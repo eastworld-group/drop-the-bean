@@ -1259,7 +1259,7 @@
       this.reset(this.emptySave());
       startLevel(68);
       hintBed(beds.find(b => b.color === "o")); this.settleSearch();
-      if (!hinting || !memo || memo.path.length > 29 || S.pu.hint !== 2) return "orange hint costs a star";
+      if (!hinting || !memo || memo.path.length > starMarks(L.best)[0] || S.pu.hint !== 2) return "orange hint costs a star";
       for (const [id, dr, dc] of memo.path) if (!doStep(beds.find(b => b.id === id), dr, dc)) return "bad route";
       if (!finished || overlay.stars !== 3 || overlay.perfect) return "hint stamp or stars";
       render(); requestRestart();
@@ -1562,7 +1562,7 @@
     },
     stepTarget() {
       startLevel(0);
-      if (stepCount() !== "0 steps · 5 for") return "wrong star target";
+      if (stepCount() !== "0 steps · 7 for") return "wrong star target";
       const original = label, words = [];
       try {
         label = (text, ...args) => { words.push(text); original(text, ...args); };
