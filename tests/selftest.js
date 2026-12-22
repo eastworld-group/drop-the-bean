@@ -1265,7 +1265,7 @@
       render(); requestRestart();
       if (buttons.length || !finished) return "controls live under delayed win";
       startLevel(0);
-      for (const dr of [1, -1, 1, -1]) doStep(beds[0], dr, 0);
+      for (const dr of [1, -1, 1, -1, 1, -1]) doStep(beds[0], dr, 0);
       for (const id of ["hint", "treat"]) {
         const plan = this.chooseRoute(id, beds[0]);
         if (!plan.warn) return "no star warning for " + id;
@@ -1280,7 +1280,7 @@
       S.pu.treat = 1;
       const bad = this.chooseRoute("treat", beds[0]);
       bad.path[1] = [0, 0, -1]; confirmRoute(bad);
-      if (assist || usedPowerup || !S.pu.treat || slides !== 4) return "unverified Paw";
+      if (assist || usedPowerup || !S.pu.treat || slides !== 6) return "unverified Paw";
       S.timer = true; startLevel(0); timeLeft = L.time / 2 + 0.1;
       const timed = this.chooseRoute("treat", beds[0]);
       if (!timed.warn) return "no warning for a timed Paw";
