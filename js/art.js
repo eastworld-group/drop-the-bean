@@ -701,28 +701,30 @@ function catSweater(shape, w, detail, o, breathe, light) {
   // the wrist taking the load while the other side tucks up.
   const press = o.kneadL || 0, hem = 5.5 * Math.max(reach, Math.abs(press));
   const left = 2.5 * Math.max(0, press), right = 2.5 * Math.max(0, -press);
-  ctx.beginPath(); ctx.moveTo(-18, -15);
-  ctx.bezierCurveTo(-26, -12, -26 - left, 0, -22 - left, 5 + left);
+  // Standing tall, the neck of the knit draws in around her longer chest.
+  const nape = 1 - .1 * stand;
+  ctx.beginPath(); ctx.moveTo(-18 * nape, -15);
+  ctx.bezierCurveTo(-26 * nape, -12, -26 - left, 0, -22 - left, 5 + left);
   ctx.quadraticCurveTo(0, 16 + hem, 22 + right, 5 + right);
-  ctx.bezierCurveTo(26 + right, 0, 26, -12, 18, -15);
+  ctx.bezierCurveTo(26 + right, 0, 26 * nape, -12, 18 * nape, -15);
   ctx.closePath(); ctx.fill(); ctx.stroke();
 
   // The neckband dips below the chin, with fine ribbing on larger cats.
-  ctx.beginPath(); ctx.moveTo(-21, -14);
-  ctx.bezierCurveTo(-18, -2.5, 18, -2.5, 21, -14);
+  ctx.beginPath(); ctx.moveTo(-21 * nape, -14);
+  ctx.bezierCurveTo(-18 * nape, -2.5, 18 * nape, -2.5, 21 * nape, -14);
   ctx.lineWidth = 5.3; ctx.stroke();
   ctx.lineWidth = 3.3; ctx.strokeStyle = cloth.wool; ctx.stroke();
   if (detail) {
     ctx.lineWidth = 0.95; ctx.strokeStyle = "#E7B9A1";
     ctx.beginPath();
     for (let i = -5; i <= 5; i++) {
-      const x = i * 3.3, y = -5.4 - x * x * 0.014;
+      const x = i * 3.3 * nape, y = -5.4 - x * x * 0.014;
       ctx.moveTo(x - x * 0.04, y - 1.1); ctx.lineTo(x + x * 0.04, y + 1.1);
     }
     ctx.stroke();
   }
   // Preserve the stitch aspect in the sheared standing pose.
-  const tall = 1 + .87 * stand;
+  const tall = 1 + .80 * stand;
   for (let d = -1; d <= 1; d += 2) {
     const press = (d < 0 ? o.kneadL : o.kneadR) || 0;
     ctx.save(); ctx.scale(d, 1);
@@ -740,7 +742,7 @@ function catSweater(shape, w, detail, o, breathe, light) {
     }
     ctx.restore();
     ctx.save(); ctx.translate(d * (8.3 - 4 * Math.max(reach, Math.abs(press))), .65 + hem * .47);
-    if (stand) ctx.transform(1, 0, (o.direction || 1) * .54 * stand / tall, 1 / tall, 0, 0);
+    if (stand) ctx.transform(1, 0, (o.direction || 1) * CAT_LEAN * stand / tall, 1 / tall, 0, 0);
     ctx.strokeStyle = wool; ctx.lineWidth = detail ? 1.05 : 1.9;
     for (let i = 0; i < 3; i++) {
       ctx.beginPath(); ctx.moveTo(0, 3.5); ctx.lineTo(0, -3.5);
@@ -1396,13 +1398,15 @@ function catWalkLeg(C, paint, o, d, rear, lw, detail) {
 
 // Lower the belly between the two pairs of feet. Counter-rotate the hips
 // and chest around the spine while keeping the sweater on the shoulders.
+// How far the chest leans over the hips when she stands up at the post.
+const CAT_LEAN = .34;
 function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
   const walk = o.stride || 0, dir = o.direction || 1, stand = o.stand || 0;
   if (stand) {
     // Unfold from the hips. The sweater follows the same chest as the coat.
     ctx.save();
     ctx.translate(0, 37);
-    ctx.transform(1, 0, -dir * 0.54 * stand, 1 + 0.87 * stand, 0, 0);
+    ctx.transform(1, 0, -dir * CAT_LEAN * stand, 1 + 0.80 * stand, 0, 0);
     ctx.translate(0, -37);
   }
   if (walk) {
@@ -1418,7 +1422,7 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     ctx.save();
     ctx.transform(1, -.032 * twist, -.18 * twist, 1, 4.86 * twist, 0);
   }
-  catBody(C, hip, paint, w, breathe, lw, detail, dir * 6 * walk * (o.side || 0) + 3 * twist, o.mirrored);
+  catBody(C, hip, paint, w, breathe, lw, detail, dir * (6 * walk * (o.side || 0) + 6 * stand) + 3 * twist, o.mirrored);
   if (CAT_ATTACH[o.neck]?.layer === "torso") catSweater(shape, w, detail, o, breathe, paint.d);
   if (twist) ctx.restore();
   if (walk) ctx.restore();
@@ -1460,6 +1464,74 @@ function catForeleg(C, x, y, angle, length, bend, d, lw, sleeve, paint) {
     ctx.beginPath(); ctx.moveTo(edge, -12); ctx.quadraticCurveTo(edge + 2.5, 0, edge, 12);
     ctx.strokeStyle = "#8A2039"; ctx.lineWidth = 4.4; ctx.stroke();
     ctx.strokeStyle = "#FFF7E5"; ctx.lineWidth = 2.2; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// The raised arm is one limb: a round shoulder on the ribs, a soft elbow that
+// hangs a little, and a wrist that narrows into the mitten. Lit from above.
+let armCap = 1;
+const ARM_STEPS = 12, armSide = new Float32Array(4 * (ARM_STEPS + 1));
+function catArmPath(from, to, grow) {
+  const at = i => i * 4;
+  ctx.beginPath();
+  for (let i = from; i <= to; i++) {
+    const j = at(i); ctx.lineTo(armSide[j] + armSide[j + 2] * grow, armSide[j + 1] + armSide[j + 3] * grow);
+  }
+  for (let i = to; i >= from; i--) {
+    const j = at(i); ctx.lineTo(armSide[j] - armSide[j + 2] * grow, armSide[j + 1] - armSide[j + 3] * grow);
+  }
+  if (!from) {
+    // Go around the back of the shoulder, whichever side is on top.
+    const nx = armSide[2] * grow, ny = armSide[3] * grow;
+    for (let i = 1; i < 8; i++) {
+      const a = Math.PI * i / 8, c = -Math.cos(a), q = Math.sin(a) * armCap;
+      ctx.lineTo(armSide[0] + nx * c + ny * q, armSide[1] + ny * c - nx * q);
+    }
+  }
+  ctx.closePath();
+}
+function catArm(C, x0, y0, x1, y1, x2, y2, open, lw, sleeve, paint) {
+  // Keep the light on the upper edge whichever way she reaches.
+  const up = x2 >= x0 ? -1 : 1;
+  for (let i = 0; i <= ARM_STEPS; i++) {
+    const u = i / ARM_STEPS, v = 1 - u, j = i * 4;
+    let tx = v * (x1 - x0) + u * (x2 - x1), ty = v * (y1 - y0) + u * (y2 - y1);
+    const n = Math.hypot(tx, ty) || 1, r = open * (u < .3 ? 8.6 : lerp(8.6, 6.1, catEase(u - .3, .7)));
+    armSide[j] = v * v * x0 + 2 * v * u * x1 + u * u * x2;
+    armSide[j + 1] = v * v * y0 + 2 * v * u * y1 + u * u * y2;
+    armSide[j + 2] = ty / n * r * up; armSide[j + 3] = -tx / n * r * up;
+  }
+  armCap = up;
+  const shape = () => catArmPath(0, ARM_STEPS, 1);
+  const fur = C.mark === "bean" ? C.light : C.fur;
+  ctx.save();
+  ctx.lineJoin = "round"; ctx.lineCap = "butt";
+  const alpha = ctx.globalAlpha;
+  shape(); ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 1.48; ctx.stroke();
+  if (sleeve) { ctx.globalAlpha = alpha * sleeve; ctx.strokeStyle = "#8A2039"; ctx.stroke(); ctx.globalAlpha = alpha; }
+  ctx.fillStyle = fur; ctx.fill();
+  if (sleeve) { ctx.globalAlpha = alpha * sleeve; ctx.fillStyle = "#E32B41"; ctx.fill(); ctx.globalAlpha = alpha; }
+  if (sleeve) {
+    // Bare fur starts past the cuff, just before the wrist.
+    const cuff = 8;
+    ctx.globalAlpha = alpha * sleeve;
+    catArmPath(cuff, ARM_STEPS, 1); ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 1.48; ctx.stroke();
+    ctx.fillStyle = fur; ctx.fill();
+    catArmPath(cuff - 1, cuff, 1.12);
+    ctx.strokeStyle = "#8A2039"; ctx.lineWidth = 2.6; ctx.stroke();
+    ctx.fillStyle = "#FFF7E5"; ctx.fill();
+    ctx.globalAlpha = alpha;
+  }
+  // Round the form with a soft light and a soft shade inside the outline.
+  shape(); ctx.clip();
+  for (let side = -1; side <= 1; side += 2) for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    for (let i = 0; i <= ARM_STEPS; i++) {
+      const j = i * 4; ctx.lineTo(armSide[j] + side * armSide[j + 2], armSide[j + 1] + side * armSide[j + 3]);
+    }
+    ctx.lineWidth = (2.6 + 2.6 * k) * open;
+    ctx.strokeStyle = side < 0 ? "rgba(255,255,255,.075)" : "rgba(28,12,44,.10)"; ctx.stroke();
   }
   ctx.restore();
 }
@@ -1516,14 +1588,14 @@ function catLeg(C, paint, o, d, lw, detail, w) {
     // it is still under the chest, before the mitten clears the silhouette.
     const unfold = catEase(bend, stand ? .14 : .82);
     let shoulder = lerp(d * (12 + 6.8 * knit) + (o.shift || 0) + dir * (8 * stretch + 5 * reach)
-      + d * 5 * gesture, dir * 29 + d * 4, stand);
-    let shoulderY = lerp(22 + stretch * 3 - 5 * gesture + 1.3 * knead, -30, stand);
+      + d * 5 * gesture, dir * 21 + d * 5, stand);
+    let shoulderY = lerp(22 + stretch * 3 - 5 * gesture + 1.3 * knead, -14, stand);
     if (contact && target.planted) {
       // Roll the shoulder forward with the chest. Keep a little bend
       // even at full contact, before applying the universal hard limit.
-      const distance = Math.hypot(x - shoulder, y - shoulderY);
-      if (distance > 20) {
-        const roll = (1 - 20 / distance) * contact;
+      const distance = Math.hypot(x - shoulder, y - shoulderY), slack = 20 + 5 * stand;
+      if (distance > slack) {
+        const roll = (1 - slack / distance) * contact;
         shoulder += (x - shoulder) * roll;
         shoulderY += (y - shoulderY) * roll;
       }
@@ -1531,21 +1603,16 @@ function catLeg(C, paint, o, d, lw, detail, w) {
     // Bound the actual joint, including planted feet and arbitrary touch targets.
     // Stop at the limit even when the target is outside the room.
     const dx = x - shoulder, dy = y - shoulderY, length = Math.hypot(dx, dy);
-    const k = length > 22 ? 22 / length : 1;
+    const limit = 22 + 5 * stand, k = length > limit ? limit / length : 1;
     x = shoulder + dx * k; y = shoulderY + dy * k;
+    const knitted = o.neck === "sweater" ? unfold * (o.neckAlpha ?? 1) : 0;
     if (stand) {
-      // The scapula slides up the rib cage. Carry fur right to the
-      // moving socket, even under the smallest hat-fitted skull.
-      ctx.save();
-      ctx.lineCap = "round"; ctx.beginPath();
-      ctx.moveTo(shoulder, shoulderY);
-      ctx.lineTo(lerp(d * 12, dir * 20, stand), lerp(22, -21, stand));
-      ctx.strokeStyle = C.dark; ctx.lineWidth = 18 * stand; ctx.stroke();
-      ctx.strokeStyle = C.fur; ctx.lineWidth = 14 * stand; ctx.stroke();
-      ctx.restore();
-    }
-    if (length) catForeleg(C, lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold),
-      Math.atan2(dy, dx), length * k, unfold, d, lw, o.neck === "sweater" ? unfold * (o.neckAlpha ?? 1) : 0, paint);
+      // Root the arm on the rib cage, not on the moving end of the reach.
+      const rx = lerp(shoulder, dir * 16 + d * 5, stand), ry = lerp(shoulderY, -5, stand);
+      catArm(C, lerp(x, rx, unfold), lerp(y, ry, unfold), lerp(x, shoulder, unfold),
+        lerp(y, shoulderY + 5 * stand, unfold), x, y, unfold, lw, knitted, paint);
+    } else if (length) catForeleg(C, lerp(x, shoulder, unfold), lerp(y, shoulderY, unfold),
+      Math.atan2(dy, dx), length * k, unfold, d, lw, knitted, paint);
   }
   ctx.save(); ctx.translate(x, y);
   ctx.rotate(angle);
@@ -1564,7 +1631,6 @@ function catPaws(C, paint, w, lw, detail, o, touch) {
   const near = o && o.stand ? -(o.direction || 1) : 1;
   for (let d = -1; d <= 1; d += 2) {
     if (o?.groom && d < 0) continue;
-    if (d > 0 && o?.postEdge) o.postEdge();
     if (o && w > 0.6) catLeg(C, paint, o, d * near, lw, detail, w);
     else {
       const x = lerp(-13 + d * 8, d * 11, w), y = lerp(20 - d, 35, w);
@@ -2029,10 +2095,10 @@ function drawCat(cx, cy, s, key, o) {
   const dir = o.direction || 1, stand = o.stand || 0;
   const posed = !cached && (joint || o.nod || stretch || o.shift || walk || stand);
   let hx = posed ? 2.7 * (neck.look || 0) + .5 * (o.shift || 0) +
-    (13 * stretch + 13 * walk * (o.side || 0) + stand) * dir : 0;
+    (13 * stretch + 13 * walk * (o.side || 0) + (2 - 1.2 * (shape.cheek - 33)) * stand) * dir : 0;
   // The upper spine catches up a little after the ribs expand.
   const nodLag = o.follow?.ready && !o.muzzle && !S.calm ? .31 * Math.sin(o.clock * 1.65 - .31) * (1 - walk) * (1 - stand) * w : 0;
-  const hy = posed ? (neck.nod || 0) + 16 * stretch + 3 * walk - 35 * stand + nodLag : 0;
+  const hy = posed ? (neck.nod || 0) + 16 * stretch + 3 * walk - 31 * stand + nodLag : 0;
   // Ease the head back over the bib on the last steps into a corner.
   // The fitted paws and a meal's authored lip position stay put.
   if (o.wallX != null && !o.muzzle) {

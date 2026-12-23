@@ -1,4 +1,5 @@
 // node tools/check-catanim.js
+// node tools/check-catanim.js --part 1..5   (the same checks, side by side)
 // node tools/check-catanim.js --mat [baseline git ref]
 // node tools/check-catanim.js --fixanim [baseline git ref]
 // node tools/check-catanim.js --animfix [baseline git ref]
@@ -447,25 +448,30 @@ function harness() {
       if (m.scratch === 1) {
         assert.equal(mittens.length, 2);
         const half = gesture === "o_cactus" ? 12 : 8;
+        // Every outfit reaches the same way, so a hat lowers the marks with her.
+        const fit = catFit(CAT_SHAPES[S.hero], S.hat, 1), high = 5 - 73 * fit;
         // Undo the post's rotation independently of the rig.
         const [left, right] = mittens.map(pt => {
           const dx = pt.x - SPOT_AT.post.x, dy = pt.y - SPOT_AT.post.y;
           const c = Math.cos(m.postAngle), s = Math.sin(m.postAngle);
           const x = dx * c + dy * s, y = dy * c - dx * s;
           check("post offset " + half, Math.abs(x), half);
-          assert(y <= -61.99 && y >= -88.01, gesture + " off post");
+          assert(y <= high + 26 * fit + .01 && y >= high - 3.5 * fit - .01, gesture + " off post");
+          assert(x > -3.8, "paw past the far side of the post");
           return { x, y };
         });
+        // The far mitten holds a little higher. Compare both to the same mark.
+        left.y += 3.5 * fit;
         check("shaft spacing", Math.abs(right.x - left.x - 11), 1.01);
-        check("held paw", Math.abs(Math.min(left.y, right.y) + 88), 0.01);
+        check("held paw", Math.abs(Math.min(left.y, right.y) - high), 0.01);
         const beat = m.bout - 0.78;
-        if (beat <= 0 || beat >= 1.28) check("high reach", Math.abs(Math.max(left.y, right.y) + 88), 0.01);
+        if (beat <= 0 || beat >= 1.28) check("high reach", Math.abs(Math.max(left.y, right.y) - high), 0.01);
         else {
           const stroke = Math.floor(beat / 0.32);
           const down = stroke % 2 ? right : left;
           if (Math.abs(beat % 0.32 - 0.20) < 1 / 120) {
-            assert(down.y + 88 >= 24, "short stroke " + stroke);
-            check("pull depth", Math.abs(down.y + 62), 0.5);
+            assert(down.y - high >= 24 * fit, "short stroke " + stroke);
+            check("pull depth", Math.abs(down.y - high - 26 * fit), 0.5);
           }
         }
       }
@@ -491,6 +497,17 @@ function harness() {
       inside = true;
       leg(...args);
       inside = false;
+    };
+    // The raised arm starts on the ribs, so measure it from there to the wrist.
+    // It must stay a plump cat arm: under 0.7 of her head's width, never a tube.
+    const raised = catArm;
+    let longestArm = 0;
+    catArm = function (C, x0, y0, x1, y1, x2, y2, open, ...rest) {
+      const reach = Math.hypot(x2 - x0, y2 - y0), last = Math.hypot(x2 - x1, y2 - y1);
+      assert(Number.isFinite(reach) && reach <= 46 && last <= 30, gesture + " raised arm " + reach + " / " + last + " at " + time);
+      longestArm = Math.max(longestArm, reach);
+      count++;
+      raised(C, x0, y0, x1, y1, x2, y2, open, ...rest);
     };
     ctx.lineTo = function (x, y) {
       if (inside) {
@@ -595,7 +612,7 @@ function harness() {
         homeCat.life = null;
       }
     }
-    ctx.lineTo = lineTo; catForeleg = leg; catPaw = paw; drawCat = draw;
+    ctx.lineTo = lineTo; catForeleg = leg; catArm = raised; catPaw = paw; drawCat = draw;
     // Measure the actual lip in the full face transform. Independent
     // landmarks come from the kibble, rim or water ellipse in each drawing.
     const surfaces = { d_basic: [0,-21], d_double: [-14,-18], d_gold: [2,-26],
@@ -631,7 +648,7 @@ function harness() {
     assert(homeBusy() && roomBusy());
     for (const [kind, stat] of Object.entries(metrics))
       console.log(kind + ": " + stat.count + " samples, max " + stat.max.toFixed(4) + " room units");
-    console.log(HEROES.length * hats.size * necks.size + " coat/outfit combinations, " + count + " forelegs, longest " + maxLength.toFixed(2) + " units, max length/width " + worst.toFixed(3));
+    console.log(HEROES.length * hats.size * necks.size + " coat/outfit combinations, " + count + " forelegs, longest " + maxLength.toFixed(2) + " units, max length/width " + worst.toFixed(3) + ", longest raised arm " + longestArm.toFixed(1));
   }
   // Drive the update loop on three grids, comparing the common timestamps.
   // Include a walk into a visit, a held feather and a mid-flight Calm switch.
@@ -856,7 +873,7 @@ function harness() {
         if (data[i] === 1 && data[i+2] === 253 && data[i+1] <= colors.length) counts[data[i+1]-1]++;
       return counts;
     }
-    const paw = catPaw, arm = catForeleg, face = catFace, hat = drawHat, knit = catSweater;
+    const paw = catPaw, arm = catForeleg, raised = catArm, face = catFace, hat = drawHat, knit = catSweater;
     const fill = ctx.fill, stroke = ctx.stroke;
     let areas, arms;
     catPaw = (C, paint, x, y, lw, detail) => {
@@ -907,6 +924,7 @@ function harness() {
     }
     if (!before) {
       catForeleg = (...args) => mark(arm, 4 + arms++ % 2, args);
+      catArm = (...args) => mark(raised, 4 + arms++ % 2, args);
       catFace = (...args) => mark(face, 6, args);
       drawHat = (...args) => mark(hat, 7, args);
       catSweater = (...args) => mark(knit, 8, args);
@@ -947,7 +965,7 @@ function harness() {
       assert(outfits >= 500);
       console.log(outfits, "walk and scratch outfits, minimum exposed scratch mitten", (100 * worst).toFixed(1) + "%");
     }
-    catPaw = paw; catForeleg = arm; catFace = face; drawHat = hat; catSweater = knit;
+    catPaw = paw; catForeleg = arm; catArm = raised; catFace = face; drawHat = hat; catSweater = knit;
   }
   function film(row, before) {
     // Sample the same phases of a complete stride in both builds, despite
@@ -1865,7 +1883,7 @@ function companionChecks() {
       }
       assert(samples.length>=2*hz && Math.min(...samples)>2,"heart over head");
     } else if (kind === "scratch") {
-      petShadow = drawPetRakes = drawPostEdge = () => {};
+      petShadow = drawPetRakes = () => {};
       for (let i=1; i<=5.2*hz; i++) {
         tick(i,false);
         const age = i/hz % 2.6;
@@ -2076,7 +2094,8 @@ function companionChecks() {
       const q = {nx:h.nx, ny:h.ny, hy:h.hy, unit:h.unit, hat:o.hat, alpha:o.hatAlpha,
         blink:o.blink, nose:o.nose, smile:o.smile, gait:o.stride, stretch:o.stretch,
         heads, square, curved, cleared, paws:walk ? paws.filter((_,j)=>j%2) : paws.slice(-2), invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
-      if (touch) click(...touch);
+      // At the post, tap the mitten she is holding up, wherever it is drawn.
+      if (touch) click(...(id === "N5" || id === "N5b" ? paws.at(-1) : touch));
       if (id === "N7b" && i === .4*hz) tap(b,"nose");
       if (id === "B14") {
         const top = buttons.findLast(r => r.x<=190 && r.x+r.w>=190 && r.y<=446 && r.y+r.h>=446);
@@ -3489,30 +3508,40 @@ function comboChecks() {
 }
 companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
 
+// The full run is five independent parts. Start them side by side with
+// --part 1 to --part 5, or leave it out to run everything in a row.
+const part = process.argv[2] === "--part" ? +process.argv[3] : 0;
+const runs = n => !part || part === n;
 const checks = game(null, poseCanvas());
+if (runs(1)) {
 game().friedaGuard();
 companionGame().guard();
 game(null,poseCanvas()).jointGuard();
+}
 if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
 if (rig) {
   const ref = process.argv[3] || "HEAD";
   rigSheet(ref);
   game(ref).rigInk(true);
 }
-checks.followGuard();
-checks.timing();
-checks.walkGuard();
-checks.cadence(false);
-checks.guard();
-if (createCanvas !== poseCanvas) { game().rigInk(false); game().visibility(false); }
+if (runs(2)) {
+  checks.followGuard();
+  checks.timing();
+  checks.walkGuard();
+  checks.cadence(false);
+  checks.guard();
+}
+if (createCanvas !== poseCanvas) { if (runs(3)) { game().rigInk(false); game().visibility(false); } }
 else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility gates");
 if (!review && createCanvas !== poseCanvas) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
-  companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
-  qa2Guard();
-  animGuard();
-  polishGuard(null,false);
+  if (runs(4)) companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
+  if (runs(4)) qa2Guard();
+  if (runs(5)) {
+    animGuard();
+    polishGuard(null,false);
+  }
   return;
 }
 if (!review || rig) process.exit(0);

@@ -1218,7 +1218,7 @@ function petSeat(sp) {
       return seat(food - (sp === "kbowl" ? 34 : 45), dy, petFloor(at.y + dy));
     }
     case "bat": return seat(59, 424 - at.y, petFloor(424), -1);
-    case "scratch": return seat(55, 5, 106, -1);
+    case "scratch": return seat(7 + 46 * petPostFit(), PET_POST_FEET, 106, -1);
     case "watch": return seat(id ? -45 : -24, -2, 118);
     case "perch": return seat(id ? 26 : 6, -2, 116, -1);
     case "mat": return sp === "krug" ? seat(22, -10, petFloor(318)) : seat(-16, 3, petFloor(at.y + 3));
@@ -1916,10 +1916,16 @@ function petPoint(a, x, y, angle, out = {}) {
   out.x = a.x + x * c - y * s; out.y = a.y + x * s + y * c;
   return out;
 }
+// A tall hat makes her a little smaller. Bring the post's marks down and
+// her feet in by the same amount, so every outfit gets the same short reach.
+const petPostFit = () => catFit(CAT_SHAPES[S.hero], S.hat, 1);
+const PET_POST_FEET = 5, PET_POST_HOLD = 73, PET_POST_PULL = 26;
 function petPostPoint(id, side, rake, angle, out) {
-  const lane = id === "o_cactus" ? 6 : 5.7;
+  // Both mittens stay on the shaft, on the half that faces her. The far one
+  // holds a little higher, so the near one never hides it.
   const depth = Math.max(0, side * rake);
-  return petPoint(SPOT_AT.post, -side * lane, -88 + 26 * depth, angle, out);
+  return petPoint(SPOT_AT.post, 2.1 - side * 5.7,
+    PET_POST_FEET - petPostFit() * (PET_POST_HOLD + (side > 0 ? 3.5 : 0) - PET_POST_PULL * depth), angle, out);
 }
 // Sign selects the moving arm. The other paw holds the high print.
 function petRake(t) {
@@ -2529,8 +2535,7 @@ function petActivityFace(p, m, pose) {
 
 function petSamples(p) {
   const out = { p, wrists: {}, tailWag: lag => petBend(out, lag),
-    tailCurl: lag => out.tip + out.energy * catPulse(out.st - lag - .38, 1.36),
-    postEdge: () => drawPostEdge(p.at.id, out) };
+    tailCurl: lag => out.tip + out.energy * catPulse(out.st - lag - .38, 1.36) };
   return out;
 }
 function petBend(out, lag) {
@@ -3067,7 +3072,7 @@ function drawPetBody(p, m) {
   pose.landing = m.landing; pose.rearLanding = m.rearLanding; pose.stand = m.scratch; pose.groom = m.groom;
   const end = !S.calm && m.use === "scratch" && petScratchEnd(p.at.plan);
   pose.trailHat = end ? petBeat(m.t, 0, .34, end, end + PET_BLEND) * petEase(1 - (time - p.stop) / PET_BLEND) : 0;
-  pose.postEdge = m.scratch ? m.postEdge : null; pose.tuck = m.tuck; pose.reach = m.reach;
+  pose.tuck = m.tuck; pose.reach = m.reach;
   pose.kneadL = m.knead; pose.kneadR = -m.knead; pose.contact = petContact(p, m);
   petActivityFace(p, m, pose);
   // The face can answer during a gather or flight without steering the
@@ -3105,16 +3110,6 @@ function drawPetBody(p, m) {
   beanDraw(p.life, 0, 0, s, S.hero, pose);
   ctx.restore();
   if (m.matWeight && p.at.id) drawMatFluff(p, m);
-}
-// Restore just the lip of the shaft over the far wrist. Convert the
-// endpoints back to rig space so the overlap follows the wobbling post.
-function drawPostEdge(id, m) {
-  const cactus = id === "o_cactus", edge = cactus ? 12 : 8;
-  const at = y => petLocal(m, petPoint(SPOT_AT.post, edge, y, m.postAngle));
-  const a = at(-99), b = at(-51);
-  ctx.save(); ctx.globalAlpha *= m.scratch;
-  line([[a.x, a.y], [b.x, b.y]], cactus ? "#2F7D32" : "#A6834F", 3);
-  ctx.restore();
 }
 // Reuse the actual front edge of her bed, above her paws and curled tail.
 function drawPetRim(at, m) {
@@ -3204,7 +3199,7 @@ function drawPetRakes(id, m) {
       ctx.save(); ctx.globalAlpha *= m.scratch * (1 - catSine((age - PET_RAKE) / .16));
       ctx.translate(pt.x, pt.y); ctx.rotate(m.postAngle);
       ctx.beginPath();
-      for (let d = -1.5; d <= 1.5; d += 3) { ctx.moveTo(d, 0); ctx.lineTo(d, -26 * depth); }
+      for (let d = -1.5; d <= 1.5; d += 3) { ctx.moveTo(d, 0); ctx.lineTo(d, -PET_POST_PULL * petPostFit() * depth); }
       fs(null, "#FFF7D9", 1.7);
       ctx.restore();
     }
