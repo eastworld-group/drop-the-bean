@@ -3,7 +3,7 @@
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Install stages a complete release, then takes over without waiting for every
 // open tab to close. js/main.js reloads the page once she is back on Home.
-const CACHE = "drop-the-bean-v45";
+const CACHE = "drop-the-bean-v46";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
@@ -28,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "cb8d39c32a408f289a6f7bb6eea06049f63bc7595e1f007179cfae00c7f0e559";
+const MANIFEST_HASH = "bc2e1ba74f96ee103314e4862d37347dc840dc4286ef44071745539a992b94a5";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));

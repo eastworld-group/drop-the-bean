@@ -5,7 +5,7 @@
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
-const GAME_VERSION = 45;                                          // matches CACHE in sw.js; shown in Settings
+const GAME_VERSION = 46;                                          // matches CACHE in sw.js; shown in Settings
 const CHAPTER_SIZE = 25;
 const CHAPTER_KEYS = ["c_nap", "c_rails", "c_lock", "c_blanket", "c_gate", "c_house", "c_maze", "c_dream",
   "c_9", "c_10", "c_11", "c_12", "c_13", "c_14", "c_15", "c_16", "c_17", "c_18", "c_19", "c_20",

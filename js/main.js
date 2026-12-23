@@ -561,15 +561,16 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
   const shell = navigator.serviceWorker, updating = !!shell.controller;
   shell.addEventListener("controllerchange", () => { if (updating) takeUpdate(); });
   shell.register("sw.js", { updateViaCache: "none" }).then(reg => {
-    // A Home Screen game can stay open for days. Look again when she comes back.
+    // A Home Screen game can stay open for days. Look again when she comes back,
+    // and soon after that: GitHub may still hand out the old file for a while.
     let asked = Date.now();
     const ask = () => {
-      if (document.hidden || Date.now() - asked < 5 * 60000) return;
+      if (document.hidden || Date.now() - asked < 60000) return;
       asked = Date.now();
       reg.update().catch(() => { /* no internet right now */ });
     };
     document.addEventListener("visibilitychange", ask);
     window.addEventListener("pageshow", ask);
-    setInterval(ask, 15 * 60000);
+    setInterval(ask, 5 * 60000);
   }).catch(() => { /* still playable online */ });
 }

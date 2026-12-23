@@ -1,5 +1,5 @@
 {
-  "release": "drop-the-bean-v45",
+  "release": "drop-the-bean-v46",
   "entries": {
     "./": {
       "size": 3510,
@@ -15,7 +15,7 @@
     },
     "js/core.js": {
       "size": 119867,
-      "sha256": "a3d0af541866a59ceff12078cf780fa141ad4f73d1ccef1cba31d814956da083"
+      "sha256": "14a4cd69cd9c5e2fc502246b2abfcc1ee826fec358e3db0de9b627b9962a03b4"
     },
     "js/art.js": {
       "size": 143526,
@@ -66,8 +66,8 @@
       "sha256": "806a8d356dbafa40216b2f04794d6fa23c1b1512b577c8e3e672e3f409f51789"
     },
     "js/main.js": {
-      "size": 26430,
-      "sha256": "29b8cdc790ca0702ff560c59d11704665c029c7faaee07b632689800f98d2319"
+      "size": 26505,
+      "sha256": "438f7f4d107fb94ff27f39ccf245d5e490e9fe6a0ce03ce7dae002b18014aa62"
     },
     "manifest.webmanifest": {
       "size": 488,
