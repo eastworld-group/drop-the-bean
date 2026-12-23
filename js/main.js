@@ -535,7 +535,41 @@ function maybeRemindSave() {
 }
 if (levelsReady) setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 
+// A new version is ready behind this page. Open it from a quiet Home screen,
+// never in the middle of a level, a card or a tap.
+let updateTimer = 0;
+const updateCanOpen = () => !levelsReady ||
+  screen === "home" && !overlay && !press && !savePending && !saveBlocked && !saveNotice && !document.hidden;
+function takeUpdate() {
+  if (updateTimer) return;
+  updateTimer = setInterval(() => {
+    if (!updateCanOpen()) return;
+    clearInterval(updateTimer);
+    try { sessionStorage.setItem("dropthebean-updated", "1"); } catch (e) { /* no message, same update */ }
+    window.location.reload();
+  }, 1000);
+}
+try {
+  if (levelsReady && sessionStorage.getItem("dropthebean-updated")) {
+    sessionStorage.removeItem("dropthebean-updated");
+    setTimeout(() => { if (screen === "home" && !overlay && !toastMsg) toast("Game updated! Version " + GAME_VERSION); }, 700);
+  }
+} catch (e) { /* storage blocked */ }
+
 // On a real https address, keep a copy on the phone so it opens with no internet.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => { /* still playable online */ });
+  const shell = navigator.serviceWorker, updating = !!shell.controller;
+  shell.addEventListener("controllerchange", () => { if (updating) takeUpdate(); });
+  shell.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    // A Home Screen game can stay open for days. Look again when she comes back.
+    let asked = Date.now();
+    const ask = () => {
+      if (document.hidden || Date.now() - asked < 5 * 60000) return;
+      asked = Date.now();
+      reg.update().catch(() => { /* no internet right now */ });
+    };
+    document.addEventListener("visibilitychange", ask);
+    window.addEventListener("pageshow", ask);
+    setInterval(ask, 15 * 60000);
+  }).catch(() => { /* still playable online */ });
 }

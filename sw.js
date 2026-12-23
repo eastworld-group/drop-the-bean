@@ -1,8 +1,9 @@
 // Publish: bump CACHE, finish all edits, then run node tools/make-manifest.js.
 // Deploy release-manifest.json and the newly pinned sw.js with the game.
 // Keeps a copy of the game on the phone so it opens with no internet.
-// Install stages a complete release. Only activation switches the shell.
-const CACHE = "drop-the-bean-v43";
+// Install stages a complete release, then takes over without waiting for every
+// open tab to close. js/main.js reloads the page once she is back on Home.
+const CACHE = "drop-the-bean-v44";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
@@ -27,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "79a2a92a8b67b99483c87080185b5180154f919eb68e5802baa886da6216b424";
+const MANIFEST_HASH = "4c8902ca8e3929bdb2fb51fe99973af1c419baed9196565c043262b3c9ce5fe7";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -183,7 +184,15 @@ self.addEventListener("message", e => {
   if (e.data !== "repair-shell" || !e.ports[0]) return;
   e.waitUntil(repair().then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
 });
-self.addEventListener("install", e => { e.waitUntil(install()); });
+// A phone can keep a forgotten tab open for weeks, and a waiting release would
+// wait with it. Every byte is verified by now, so step in. Give a page that is
+// still opening a moment to finish loading its own, older set of files first.
+async function takeOver() {
+  const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (open.length) await new Promise(resolve => setTimeout(resolve, WAIT));
+  await self.skipWaiting();
+}
+self.addEventListener("install", e => { e.waitUntil(install().then(takeOver)); });
 // A new version clears out the old game files. Music found in an old store is moved into
 // the music store first, so nothing she already downloaded has to be fetched again.
 async function tidy() {

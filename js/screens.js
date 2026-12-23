@@ -3390,7 +3390,8 @@ function drawSettings() {
   const ch = head + rows * rowH + foot;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - safeArea().b - ch) / 2);
   card(x, y, cw, ch);
-  label(t("settings"), W / 2, y + head / 2, 26, INK, 900);
+  label(t("settings"), W / 2, y + head / 2 - 8, 25, INK, 900);
+  label("Version " + GAME_VERSION + "  ·  " + LEVELS.length.toLocaleString("en-US") + " levels", W / 2, y + head / 2 + 13, 13, SOFT, 700);
   const onOff = v => (v ? t("on") : t("off"));
   const width = wide ? (cw - 60) / 2 : cw - 48;
   const row = (i, text, fn, primary = false) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),

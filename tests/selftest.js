@@ -49,7 +49,9 @@
       return res;
     }
     let network, calls = 0, expire;
-    const worker = { addEventListener: (kind, fn) => { events[kind] = fn; } };
+    let tabs = [], tookOver = 0;
+    const worker = { addEventListener: (kind, fn) => { events[kind] = fn; },
+      clients: { matchAll: async () => tabs }, skipWaiting: async () => { tookOver++; } };
     const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", source + "\nreturn CACHE;")(
       worker, caches, async req => { calls++; return network(url(req)); }, SiteRequest,
       (fn, ms, result) => { assert.equal(ms, 3000); expire = () => fn(result); }, () => {});
@@ -98,7 +100,16 @@
       assert.equal(await (await old.match("js/main.js")).text(), "old");
     }
     network = path => { if (path.endsWith(".wav")) throw Error("optional"); return download(path); };
+    assert.equal(tookOver, 0, "a broken download replaced the game");
     await run("install");
+    assert.equal(tookOver, 1, "a finished download never took over");
+    // An open page gets time to finish loading, then the release still steps in.
+    tabs = [{}]; expire = null;
+    const staged = run("install");
+    while (!expire) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(tookOver, 1);
+    expire(); await staged;
+    assert.equal(tookOver, 2, "an open tab held back the update");
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
     assert(!stores.has("drop-the-bean-v1"));

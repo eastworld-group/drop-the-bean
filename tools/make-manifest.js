@@ -30,6 +30,8 @@ for (let i = 0; i < json.length; i++) id = Math.imul(id ^ json.charCodeAt(i), 16
 const core = read("js/core.js").toString();
 if (!core.includes("levels.length !== " + levels.length + ")") || !core.includes("(hash >>> 0) !== " + (id >>> 0) + ")"))
   throw Error("Review the new catalog before publishing. Expected count and id in usableLevels should be " + levels.length + " and " + (id >>> 0));
+if (!core.includes("const GAME_VERSION = " + release.match(/\d+$/)[0] + ";"))
+  throw Error("Set GAME_VERSION in js/core.js to match " + release);
 const manifest = JSON.stringify({ release, entries }, null, 2) + "\n";
 const pin = /const MANIFEST_HASH = "[a-f0-9]*";/;
 if (!pin.test(worker)) throw Error("Missing MANIFEST_HASH in sw.js");
