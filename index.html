@@ -29,7 +29,7 @@
     font: 800 20px ui-rounded, "SF Pro Rounded", -apple-system, "Helvetica Neue", system-ui, sans-serif;
     -webkit-user-select: text; user-select: text;
   }
-  #nameInput::placeholder { color: #9AA3CC; }
+  #nameInput::placeholder { color: #323B69; }
   /* Name and backup screen: your name, your code, and a box to paste a code into */
   #playerInput, #codeBox, #restoreBox {
     position: fixed; display: none; box-sizing: border-box; margin: 0;
@@ -40,16 +40,50 @@
   #playerInput { text-align: center; font: 800 20px ui-rounded, "SF Pro Rounded", -apple-system, "Helvetica Neue", system-ui, sans-serif; }
   #codeBox, #restoreBox { padding: 8px 12px; resize: none; overflow: auto; word-break: break-all; font: 16px/1.25 ui-monospace, Menlo, monospace; }
   #playerInput:focus, #restoreBox:focus { border-color: #FF8A1F; }
-  #playerInput::placeholder, #restoreBox::placeholder { color: #9AA3CC; }
+  #playerInput::placeholder, #restoreBox::placeholder { color: #323B69; }
+  #startup { position: fixed; inset: 0; z-index: 1; background: #BFE6FF; color: #252A5C;
+    text-align: center; font: 600 16px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
+  #startup:not([hidden]) { display: grid; place-items: center; }
+  #startup div { margin: auto; max-width: 270px; padding: 22px 12px; border-radius: 24px; background: white; }
+  #startup button { font: inherit; color: inherit; background: #FFE35A; padding: 14px 35px; border: 0; border-radius: 28px; }
+  #access, #access *, #spoken { position: fixed; pointer-events: none; }
+  #access, #access section { inset: 0; overflow: hidden; }
+  #access h1, #access p, #spoken { top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+  #access button { appearance: none; padding: 0; margin: 0; border: 0; border-radius: 12px; background: transparent; outline: none; }
+  #access.keys button:focus, #access.keys ~ input:focus, #access.keys ~ textarea:focus {
+    outline: 3px solid #252A5C !important; outline-offset: -3px; box-shadow: inset 0 0 0 6px white;
+  }
 </style>
 </head>
 <body>
-<canvas id="game"></canvas>
+<canvas id="game" aria-hidden="true"></canvas>
+<main id="access"></main>
+<div id="spoken" role="status" aria-live="polite" aria-atomic="true"></div>
 <input id="nameInput" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false" aria-label="Your cat's name">
 <input id="playerInput" type="text" maxlength="16" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your name" aria-label="Your name">
 <textarea id="codeBox" readonly spellcheck="false" aria-label="Your backup code"></textarea>
 <input id="fileInput" type="file" accept=".txt,text/plain" style="display:none" aria-label="Load a saved file">
 <textarea id="restoreBox" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="BEAN-..." aria-label="Paste a backup code"></textarea>
+<aside id="startup" hidden role="alert"><div>
+  <strong>We couldn't open the game.</strong>
+  <p>Check your internet connection and try again.</p>
+  <button type="button" onclick="location.reload()">Try again</button>
+</div></aside>
+<script>
+(() => {
+  const message = document.getElementById("startup");
+  const show = () => { message.hidden = false; };
+  const failed = e => { if (e.target?.tagName === "SCRIPT" || e.error) show(); };
+  const timer = setTimeout(show, 12000);
+  window.addEventListener("error", failed, true);
+  window.beanDrawn = () => {
+    clearTimeout(timer);
+    window.removeEventListener("error", failed, true);
+    message.hidden = true;
+    delete window.beanDrawn;
+  };
+})();
+</script>
 <script src="levels-data.js"></script>
 <script src="js/core.js"></script>
 <script src="js/art.js"></script>
@@ -64,6 +98,7 @@
 <script src="js/garden-things.js"></script>
 <script src="js/notes.js"></script>
 <script src="js/album.js"></script>
+<script src="js/access.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

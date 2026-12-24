@@ -3,12 +3,12 @@
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Install stages a complete release, then takes over without waiting for every
 // open tab to close. js/main.js reloads the page once she is back on Home.
-const CACHE = "drop-the-bean-v46";
+const CACHE = "drop-the-bean-v47";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
 const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
-  "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/main.js",
+  "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/access.js", "js/main.js",
   "manifest.webmanifest", "icon-bean-180.png", "icon-bean-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
   "sounds/sfx-pickup.wav", "sounds/sfx-drop.wav", "sounds/sfx-bump.wav", "sounds/sfx-crack.wav", "sounds/sfx-tuck.wav", "sounds/sfx-tuck-2.wav", "sounds/sfx-star.wav",
@@ -28,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "bc2e1ba74f96ee103314e4862d37347dc840dc4286ef44071745539a992b94a5";
+const MANIFEST_HASH = "df6e832f5c65f54585cdc9f4d50df758064a97cec0ba626b177503f9fc944d7e";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -57,6 +57,24 @@ async function stored(cache, path, entries) {
     if (await verified(path, response, entries)) return response;
   } catch (e) { /* unavailable or damaged entry */ }
 }
+// Both names normally have identical pins. Even the alternate entry must
+// pass verification for the requested file before it can stand in.
+async function alternatePage(cache, spare, path, entries) {
+  const other = path === "./" ? "index.html" : path === "index.html" ? "./" : null;
+  if (!other || entries[path].sha256 !== entries[other].sha256 || entries[path].size !== entries[other].size) return;
+  return await stored(cache, other, entries) || await stored(spare, other, entries);
+}
+function offlinePage() {
+  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>Drop the Bean</title>
+    <style>body{margin:0;background:#BFE6FF;color:#252A5C;text-align:center;display:grid;min-height:100vh;
+    place-items:center;font:600 16px ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+    main{max-width:270px;background:white;border-radius:24px;padding:22px 12px}
+    button{font:inherit;color:inherit;border:0;border-radius:28px;padding:14px 35px;background:#FFE35A}</style>
+    <main><strong>We couldn't open the game.</strong><p>Connect to the internet and try again.</p>
+    <button onclick="location.reload()">Try again</button></main></html>`,
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
 async function store(cache, path, response, entries) {
   await cache.put(path, response.clone());
   if (!await stored(cache, path, entries)) throw Error("Could not verify cached " + path);
@@ -68,7 +86,7 @@ async function shellFile(path, entries) {
   const hit = await stored(cache, path, entries);
   if (hit) return hit;
   const spare = await caches.open(BACKUP).catch(() => null);
-  const response = await stored(spare, path, entries) || await download(path, entries);
+  const response = await stored(spare, path, entries) || await alternatePage(cache, spare, path, entries) || await download(path, entries);
   if (cache) {
     try { await store(cache, path, response, entries); } catch (e) { /* still playable */ }
   }
@@ -79,7 +97,7 @@ async function shellResponse(path) {
     const manifest = await shellFile(MANIFEST);
     if (path === MANIFEST) return manifest;
     return await shellFile(path, await readManifest(manifest));
-  } catch (e) { return new Response("", { status: 503 }); }
+  } catch (e) { return path === "./" || path === "index.html" ? offlinePage() : new Response("", { status: 503 }); }
 }
 const WAIT = 3000;                 // how long the network gets before the saved copy is used
 
@@ -118,19 +136,19 @@ async function fresh(event) {
   if (path) return shellResponse(path);
   let cache;
   try { cache = await caches.open(CACHE); }
-  catch (e) { return fetch(req); }
+  catch (e) {
+    if (req.mode !== "navigate") return fetch(req);
+  }
   async function saved() {
+    if (req.mode === "navigate") return shellResponse("index.html");
     try {
       const copy = await cache.match(req, { ignoreSearch: true });
       if (good(copy, req.url)) return copy;
-      if (req.mode === "navigate") {
-        return shellResponse("index.html");
-      }
     } catch (e) { /* cache unavailable: try the network */ }
   }
   // Assets still race the saved copy. A late, valid answer can refresh it.
   const net = fetch(req).then(res => {
-    if (good(res, req.url)) {
+    if (cache && good(res, req.url)) {
       const put = cache.put(req, res.clone()).catch(() => { /* no room */ });
       try { event.waitUntil(put); } catch (e) { /* response already sent */ }
     }
@@ -170,7 +188,7 @@ async function repair() {
   const cache = await caches.open(CACHE), spare = await caches.open(BACKUP);
   async function recover(path, entries) {
     const a = await stored(cache, path, entries), b = await stored(spare, path, entries);
-    return { path, a, b, response: a || b || await download(path, entries) };
+    return { path, a, b, response: a || b || await alternatePage(cache, spare, path, entries) || await download(path, entries) };
   }
   const manifest = await recover(MANIFEST);
   const entries = await readManifest(manifest.response);

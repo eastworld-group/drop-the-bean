@@ -165,6 +165,37 @@ function table(top, dark, cloth) {
 function mat(fill, dark) { rr(-96, -20, 192, 40, 18); fs(fill, dark, 3); }
 
 Object.assign(THINGS, {
+  kb_blossom: () => {
+    const rose = "#B34E74";
+    contactShadow(0, 1, 23, 3, 0);
+    rr(-18, -10, 36, 10, 5); fs("#FFC753", "#BC732D", 2);
+    for (const x of [-18, 0, 18]) { oval(x, -16, 10, 8); fs("#FFAABB", rose, 2); }
+    oval(0, -15, 21, 7); fs("#FFF0D5", rose, 1.8);
+    for (const x of [-9, 0, 9]) { oval(x, -16, 4, 3); fs("#DB975A", "#874229", 1.5); }
+    for (const x of [-17, 17, 0]) {
+      oval(x, -10, 10, 7, -x * .026); fs(x ? "#FF98B4" : "#FFD2DC", rose, 2);
+    }
+    oval(0, -10, 3, 3); fs("#FFD45D", "#B66829", 1.4);
+  },
+  kk_honey: () => {
+    const rim = "#995127";
+    for (const x of [-12, 12]) { oval(x, -14, 10, 7, x * -.05); fs("#ECFBFF", "#5795AF", 2); }
+    oval(0, 2, 20, 20); fs("#FFC348", rim, 2.6);
+    oval(0, 2, 15, 15); fs("#FFF3C9", rim, 1.6);
+    for (const d of [-1, 1]) for (const n of [0, 12]) { oval(d * n, 2 + d * (12 - n), 1.4, 1.4); fs(rim); }
+    clockHands(0, 2, 12, "#683E30");
+    oval(0, -17, 9, 6); fs("#FFCA4D", rim, 1.8);
+    for (const x of [-3, 3]) line([[x, -21], [x, -13]], rim, 2.5);
+  },
+  kru_melon: () => {
+    mat("#83D6AC", "#327E65");
+    rr(-90, -15, 180, 30, 15); fs("#FF938E", "#FFF3C4", 3);
+    for (let x = -72; x <= 72; x += 18) {
+      if (!x) { heartPath(0, 1, 22); fs("#FFF0CE"); continue; }
+      for (const d of [-1, 1]) { oval(x + 3 * d, d * 6, 1.8, 3, d * .5); fs("#714453"); }
+    }
+    for (const d of [-1, 1]) for (let y = -9; y <= 9; y += 6) line([[94 * d, y], [102 * d, y * 1.2]], "#397D61", 2);
+  },
   kc_wood: () => counter("#E8C99A", "#D9A86C", "#8A5A2E"),
   kc_blue: () => counter("#FFFFFF", "#A8CBEF", "#4A72A8"),
   kc_marble: () => { counter("#F6F4F0", "#B5C9B5", "#5E7A5E"); line([[-60, -86], [-40, -82], [-20, -86]], "#CFCAC0", 1.4); },

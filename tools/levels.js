@@ -54,6 +54,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { originalSlots, reorder } = require("./rhythm.js");
 
 const SHAPES = {
   dot: [[0, 0]],
@@ -1768,10 +1769,13 @@ function squeezeOf(chapter) {
   if (chapter <= 28) return HOLD;
   return Math.max(0.6, HOLD - (HOLD - 0.6) * (chapter - 28) / 52);
 }
-// The breather levels of a chapter (places 5, 10, 15 and 20) get a fifth more
-// time, from chapter 21 on, so a breather really feels like one.
+// Assign the extra fifth of the clock before reordering. For a published
+// slot, look up the board's original place so the allowance travels with it.
 const isBreather = slot => slot > 0 && slot < 25 && slot % 5 === 0;
 function timeFor(d, switches, chapter, slot = 0) {
+  return originalTime(d, switches, chapter, slot && originalSlots(chapter)[slot - 1]);
+}
+function originalTime(d, switches, chapter, slot) {
   const breather = chapter >= 21 && isBreather(slot) ? 1.2 : 1;
   const t = Math.max(30, Math.min(240, Math.ceil((22 + d * 1.9 + switches * 5) * squeezeOf(chapter) * breather / 5) * 5));
   // From chapter 41 on, three stars (half the clock left) always allows at least 1.15 s per slide.
@@ -2196,7 +2200,7 @@ function addTraps(t, lv, path) {
 function pack(lv, r, chapter, slot = 0) {
   if (!replays(lv, r.path)) throw new Error("the solution does not finish the level");
   const path = tidy(lv, r.path);
-  return { path, level: { ...lv, time: timeFor(r.d, switchesOf(path), chapter, slot), best: r.d } };
+  return { path, level: { ...lv, time: originalTime(r.d, switchesOf(path), chapter, slot), best: r.d } };
 }
 
 // These three short introductions already had just their season's twist.
@@ -2437,7 +2441,7 @@ function buildChapter(num) {
     if (out.hint) { out.guide = runsOf(path); out.time = Math.max(out.time, 75); }
     levels.push(out); solutions.push(path);
   });
-  return addBreathers(num, { levels, solutions });
+  return reorder(num, addBreathers(num, { levels, solutions }));
 }
 
 /* ---------- swaps ----------
@@ -2475,21 +2479,25 @@ if (require.main === module) {
   if (arg === "breathers") {
     for (let num = 8; num <= 40; num++) {
       const file = path.join(__dirname, `chapter-${num}.json`);
-      const ch = addBreathers(num, JSON.parse(fs.readFileSync(file, "utf8")));
-      fs.writeFileSync(file, JSON.stringify(ch));
+      const original = reorder(num, JSON.parse(fs.readFileSync(file, "utf8")), true);
+      fs.writeFileSync(file, JSON.stringify(reorder(num, addBreathers(num, original))));
       process.stderr.write(`chapter ${num} breathers done\n`);
     }
   } else if (arg === "merge") {
     // joins every chapter file there is (1, 2, 3, ... until one is missing)
-    const levels = [], solutions = [], count = chaptersOnDisk();
+    const levels = [], solutions = [], moved = [], count = chaptersOnDisk();
     for (let n = 1; n <= count; n++) {
       const ch = JSON.parse(fs.readFileSync(path.join(__dirname, `chapter-${n}.json`), "utf8"));
+      originalSlots(n).forEach((slot, i) => {
+        if (slot !== i + 1) moved.push(levels.length + i + 1);
+      });
       levels.push(...ch.levels); solutions.push(...ch.solutions);
       process.stderr.write(`chapter ${n}: ${ch.levels.length} levels${ch.levels.length === PER_CHAPTER ? "" : "   !! should be " + PER_CHAPTER}\n`);
     }
     fs.writeFileSync(path.join(__dirname, "..", "levels-data.js"),
-      "// Made by tools/levels.js. Every level here was solved by the computer first.\nwindow.LEVELS = [\n" +
-      levels.map(l => " " + JSON.stringify(l)).join(",\n") + "\n];\n");
+      "// Made by tools/levels.js. Every level here was solved by the computer first.\n" +
+      "window.REORDERED_LEVELS = new Set(" + JSON.stringify(moved) + ");\n" +
+      "window.LEVELS = [\n" + levels.map(l => " " + JSON.stringify(l)).join(",\n") + "\n];\n");
     fs.writeFileSync(path.join(__dirname, "solutions.json"), JSON.stringify(solutions));
     process.stderr.write(`wrote ${levels.length} levels in ${count} chapters\n`);
   } else if (arg === "swap" && isChapter(process.argv[3])) {

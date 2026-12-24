@@ -3,9 +3,13 @@
    DROP THE BEAN - main: touch input, the frame loop, start-up.
 =================================================================== */
 
+let canvasLeft = 0;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  W = window.innerWidth; H = window.innerHeight;
+  const s = safeArea();
+  canvasLeft = s.l || 0;
+  W = window.innerWidth - canvasLeft - (s.r || 0); H = window.innerHeight;
+  cv.style.marginLeft = canvasLeft + "px"; cv.style.width = W + "px";
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   layout();
@@ -26,6 +30,11 @@ function wakeSound() {
   if (S.sound || S.music) audio();
   recordedMusic(true);
 }
+function beginDrag(b, x, y) {
+  drag = { bed: b, offX: x - (gx + b.c * cell), offY: y - (gy + b.r * cell), snap: snapshot(), saved: false };
+  touched = true;
+  b.popT = time; sfx.pick();                      // the bed lifts with a little pop
+}
 cv.addEventListener("pointerdown", e => {
   if (press && e.pointerId !== press.id && !e.isPrimary) return;      // a second finger: not now
   if (typeof strokeAt !== "undefined") strokeAt = null;
@@ -35,7 +44,7 @@ cv.addEventListener("pointerdown", e => {
   lastInput = time;
   exitFrame = null;
   drag = null;
-  press = { at: time, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, overlay };
+  press = { at: time, id: e.pointerId, x: (e.clientX - canvasLeft), y: e.clientY, moved: false, overlay };
   // A press that began under a notice or before a confirmation was
   // actionable must not turn into a purchase when the finger lifts.
   const top = buttons[buttons.length - 1];
@@ -45,24 +54,26 @@ cv.addEventListener("pointerdown", e => {
   if (rewardActive(overlay)) { press.skip = true; return; }
   tapPulse = press;
   if (overlay) {
-    if (overlay.kind === "roompick") rowDrag = rowAt(e.clientX, e.clientY, ["pick"]);
+    if (cardScroll?.owner === overlay && press.y >= cardScroll.top && press.y < cardScroll.end)
+      press.scroll = cardScroll;
+    if (overlay.kind === "roompick") rowDrag = rowAt(press.x, press.y, ["pick"]);
     return;
   }
+  if (menuScroll?.owner === screen && press.y < menuScroll.end) { press.menu = menuScroll; press.menuStart = menuScroll.offset; }
   if (screen === "shop" && shopBox) {
     shopVel = 0;
     const b = shopBox;
-    if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y && press.y <= b.y + b.h)
+    if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y - (press.menu?.offset || 0) && press.y <= b.y + b.h - (press.menu?.offset || 0))
       shopDrag = { scroll: S.shop.scroll[S.shop.filter] || 0, y: press.y, t: time };
   }
   if (screen === "chapters") { chapDrag = { y0: e.clientY, s0: chapScroll, y: e.clientY, t: time }; chapVel = 0; }
-  if (screen === "mycat") rowDrag = rowAt(e.clientX, e.clientY, ["cats", "outfits"]);   // a row of cats or outfits can slide sideways
-  if (screen === "room") rowDrag = rowAt(e.clientX, e.clientY, ["decor"]);           // and the row of spot names in My room
+  if (screen === "mycat") rowDrag = rowAt(press.x, press.y + (press.menu?.offset || 0), ["cats", "outfits"]);   // a row of cats or outfits can slide sideways
+  if (screen === "room") rowDrag = rowAt(press.x, press.y, ["decor"]);           // and the row of spot names in My room
   if (screen === "game" && !aim && !assist && !stuck && !finished) {                    // while she is aiming a powerup, a touch picks its target instead of sliding a bed
-    const b = bedAtPoint(e.clientX, e.clientY);
+    if (buttons.some(b => pressedIn(b.x, b.y, b.w, b.h))) return;
+    const b = bedAtPoint(press.x, press.y);
     if (b) {
-      drag = { bed: b, offX: e.clientX - (gx + b.c * cell), offY: e.clientY - (gy + b.r * cell), snap: snapshot(), saved: false };
-      touched = true;
-      b.popT = time; sfx.pick();                      // the bed lifts with a little pop
+      beginDrag(b, press.x, press.y);
       try { cv.setPointerCapture(e.pointerId); } catch (err) { /* fine without it */ }
     }
   }
@@ -70,10 +81,20 @@ cv.addEventListener("pointerdown", e => {
 cv.addEventListener("pointermove", e => {
   if (!ours(e) || press.skip) return;
   lastInput = time;
-  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) press.moved = true;
-  if (drag && !overlay) dragTo(e.clientX, e.clientY);
-  if (screen === "room") roomStroke(e.clientX, e.clientY);          // stroking her cat in My room
-  if (rowDrag && press.moved) dragRow(e.clientX);                     // sliding a row (My cat, My room)
+  const x = e.clientX - canvasLeft;
+  if (press && Math.hypot(x - press.x, e.clientY - press.y) > 10) press.moved = true;
+  if (press.menu && press.moved && !shopDrag && menuScroll && !overlay &&
+      Math.abs(press.y - e.clientY) > Math.abs(press.x - x)) {
+    menuScroll.offset = Math.max(0, Math.min(menuScroll.overflow, press.menuStart + press.y - e.clientY));
+    return;
+  }
+  if (press.scroll && press.moved && overlay === press.scroll.owner) {
+    overlay.scroll = Math.max(0, Math.min(press.scroll.overflow, press.scroll.offset + press.y - e.clientY));
+    return;
+  }
+  if (drag && !overlay) dragTo(x, e.clientY);
+  if (screen === "room") roomStroke(x, e.clientY);          // stroking her cat in My room
+  if (rowDrag && press.moved) dragRow(x);                     // sliding a row (My cat, My room)
   if (shopDrag && press.moved) {
     const dt = Math.max(1 / 120, time - shopDrag.t);
     shopVel = lerp(shopVel, (shopDrag.y - e.clientY) / dt, 1 - Math.exp(-60 * Math.LN2 * dt));
@@ -87,6 +108,19 @@ cv.addEventListener("pointermove", e => {
     chapScroll = Math.max(0, Math.min(chapMax(), chapDrag.s0 - (e.clientY - chapDrag.y0)));
   }
 });
+function activateButton(hit) {
+  // Only a target drawn for this helper may act, by touch or keyboard.
+  if (aim && !turnPrompt() && hit?.target !== aim) return cancelAim();
+  if (hit) {
+    // Keep the plain click for navigation. Actions and previews have their own sounds.
+    const from = screen, card = overlay;
+    hit.onTap();
+    if (card !== overlay || from !== screen) buttons = [];
+    if (card && card !== overlay && from === screen && !fade) captureExit();
+    if ((screen !== from && !(card && card.kind === "loadsave")) ||
+        (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
+  }
+}
 function release() {
   if (typeof strokeAt !== "undefined") strokeAt = null;
   wakeSound();                                        // an iPhone only lets sound start as a finger lifts
@@ -100,33 +134,32 @@ function release() {
   // A card that opened under her finger needs a tap of its own.
   if (press && !press.moved && press.overlay === overlay) {
     if (press.notice) {
+      if (aim && !turnPrompt()) cancelAim();
       if (press.notice === toastMsg) dismissToast();
       press = null;
       return;
     }
     if (press.skip || rewardActive(overlay)) { press = null; skipReward(overlay); return; }
-    const wasAim = aim;
     let hit = null;
     for (let i = buttons.length - 1; i >= 0 && !hit; i--) {            // the last one drawn is on top
       const b = buttons[i];
       if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y && press.y <= b.y + b.h) hit = b;
     }
     press = null;
-    if (hit) {
-      // Keep the plain click for navigation. Actions and previews have their own sounds.
-      const from = screen, card = overlay;
-      hit.onTap();
-      if (card !== overlay || from !== screen) buttons = [];
-      if (card && card !== overlay && from === screen && !fade) captureExit();
-      if ((screen !== from && !(card && card.kind === "loadsave")) ||
-          (!card && overlay && ["pause", "settings", "calendar", "roompick"].includes(overlay.kind))) sfx.tap();
-    }
-    // Aiming a Helping Paw or a Hint: a tap anywhere but on a target backs out, and nothing is used up.
-    if (!turnPrompt() && wasAim && aim === wasAim) cancelAim();
+    activateButton(hit);
     return;
   }
   press = null;
 }
+cv.addEventListener("wheel", e => {
+  if (menuScroll && !overlay) {
+    menuScroll.offset = Math.max(0, Math.min(menuScroll.overflow, menuScroll.offset + e.deltaY));
+    return;
+  }
+  if (!overlay || cardScroll?.owner !== overlay) return;
+  overlay.scroll = Math.max(0, Math.min(cardScroll.overflow, cardScroll.offset + e.deltaY));
+  lastInput = time;
+});
 cv.addEventListener("pointerup", e => { if (ours(e)) release(); });
 cv.addEventListener("pointercancel", e => {
   if (!ours(e)) return;
@@ -325,13 +358,15 @@ function update(dt) {
 /* ---------- one picture ---------- */
 // Real text boxes sit on top of the canvas. Show each one only on its own screen.
 function placeBox(el, box) {
-  const style = box ? `display:block;left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px` : "display:none";
+  const style = box ? `display:block;left:${box.x + canvasLeft}px;top:${box.y}px;width:${box.w}px;height:${box.h}px;font-size:${readingSize(el === codeBox || el === restoreBox ? 16 : 20)}px` : "display:none";
   if (el.dataset.at !== style) { el.dataset.at = style; el.style.cssText = style; }
 }
 function render() {
   if (!levelsReady) return drawLoadError();
   nextCatMotion = Infinity;
   buttons.length = 0;
+  cardScroll = null;
+  if (opening && typeof gameAccess !== "undefined") gameAccess.sync();
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
   particlesDrawn = 0;
@@ -339,20 +374,23 @@ function render() {
   drawBackground();
   ctx.save();
   if (!S.calm && hasTabs()) ctx.translate(0, 7 * easeInOutSine(fade));
-  if (screen === "home") drawHome();
-  else if (screen === "game") drawGame();
-  else if (screen === "mycat") drawMyCat();
-  else if (screen === "backup") drawBackup();
-  else if (screen === "room") drawRoomScreen();
-  else if (screen === "chapters") drawChapters();
-  else if (screen === "album") drawAlbum();
-  else if (screen === "levels") drawLevelsTab();
-  else drawShop();
+  beginMenu();
+  try {
+    if (screen === "home") drawHome();
+    else if (screen === "game") drawGame();
+    else if (screen === "mycat") drawMyCat();
+    else if (screen === "backup") drawBackup();
+    else if (screen === "room") drawRoomScreen();
+    else if (screen === "chapters") drawChapters();
+    else if (screen === "album") drawAlbum();
+    else if (screen === "levels") drawLevelsTab();
+    else drawShop();
+  } finally { endMenu(); }
   ctx.restore();
   if (hasTabs()) drawTabBar();
   if (screen === "room") {
     const step = Math.max(64, Math.min(110, (W - 48) / 3)) + 8;
-    chipIndicator("room", ROOMS.indexOf(curRoom()), W / 2 - step, topY + 98, step);
+    chipIndicator("room", ROOMS.indexOf(curRoom()), W / 2 - step, topY + (shortWide() ? 51 : 98), step);
   }
   if (opening) {
     drawOpening(opening.t);
@@ -375,6 +413,8 @@ function render() {
   placeBox(playerInput, screen === "backup" && !overlay && playerBox);
   placeBox(codeBox, screen === "backup" && !overlay && codeBoxAt);
   placeBox(restoreBox, screen === "backup" && !overlay && restoreBoxAt);
+  window.beanDrawn?.(); // only after the first full screen, past the opening
+  if (typeof gameAccess !== "undefined") gameAccess.sync();
 }
 
 // Idle at about 20 Hz on both 60 and 120 Hz displays. Allow 1 ms of
@@ -424,6 +464,7 @@ function frame(now) {
 // is on, and never stopping music she is playing in another app.
 try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* older phones: nothing to set */ }
 function showSavedGame() {
+  welcomePending = S;
   nameInput.value = S.names[S.hero] || "";
   nameInput.placeholder = CATS[S.hero].name;
   screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
@@ -441,6 +482,7 @@ else {
   opening = null;
   screen = "loadError";
   drawLoadError();
+  window.beanDrawn?.();
   window.addEventListener("resize", drawLoadError);
 }
 const refund = refundMessage();
@@ -459,7 +501,9 @@ function saveOnHide() {
 // Only switch complete games at a safe boundary. Never attach an outgoing
 // board to another writer's inventory or leave old callbacks on screen.
 function switchSavedGame(game, card = null) {
+  const hadIntro = introduced === S;
   S = game;
+  if (hadIntro) introduced = S;
   buttons = [];
   opening = drag = press = rowDrag = shopDrag = chapDrag = assist = aim = thinking = stuckJob = null;
   purchase = discovery = tapPulse = exitFrame = toastMsg = tryOn = homeFavorite = null;
@@ -468,6 +512,7 @@ function switchSavedGame(game, card = null) {
   page = -1; albumPage = 0; shopTry = {};
   finishStickers();
   showSavedGame();
+  welcomePending = null; // A restore or another tab is not a new session.
   screenAt = time;
   lastDraw = -Infinity;
 }
@@ -479,11 +524,14 @@ function adoptNewSave() {
     if (epoch !== saveEpoch || document.hidden) return;
     reconcilePending();
     const origin = saveOrigins.get(S);
-    if (localStorage.getItem(SAVE_KEY) !== origin?.raw) {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw !== origin?.raw || (raw === null && !emptyGame(S))) {
       const head = currentSave();
-      if (!head.stored) return;
+      if (!head.stored && head.raw !== null) return; // keep damaged data for recovery
+      if (!head.stored && !head.readable && emptyGame(S) && !S.setup) return;
       const body = saveBody(S);
-      const merged = (body !== origin?.clean || screen === "game" ||
+      const merged = (!head.stored || (emptyGame(head.game) && !emptyGame(S)) ||
+        body !== origin?.clean || screen === "game" ||
         S.legacyChapterStickers > head.game.legacyChapterStickers) && writeSave(head, body);
       const incoming = overlay?.kind === "loadsave" && !overlay.key ? overlay : null;
       if (incoming) {
@@ -491,7 +539,11 @@ function adoptNewSave() {
         incoming.at = time;
       }
       if (!merged) {
-        switchSavedGame(currentSave().game, incoming);
+        // A lock requested on Home can arrive after the first move.
+        if (screen === "game") { savePending = true; return; }
+        const next = currentSave();
+        if (!next.stored || (emptyGame(next.game) && !emptyGame(S))) return;
+        switchSavedGame(next.game, incoming);
         saveBlocked = savePending = false;
         if (!incoming && !saveKeys(conflictPrefix).length) toast(refundMessage() || "Opened your newer save.");
       }
@@ -508,8 +560,17 @@ function adoptNewSave() {
   });
 }
 window.addEventListener("storage", e => {
-  if (!levelsReady || !(e.key === SAVE_KEY || e.key?.startsWith(pendingPrefix) || e.key?.startsWith(conflictPrefix))) return;
+  if (!levelsReady || !(e.key === null || e.key === SAVE_KEY || e.key?.startsWith(pendingPrefix) || e.key?.startsWith(conflictPrefix))) return;
   savePending = true;
+  if (e.key === null || (e.key === SAVE_KEY && e.newValue === null)) {
+    try {
+      if (localStorage.getItem(SAVE_KEY) === null) {
+        if (screen === "game" && !assist) saveProgress();
+        else if (!emptyGame(S) || S.setup) save();
+        return;
+      }
+    } catch (err) { saveFailed(); return; }
+  }
   if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave")) adoptNewSave();
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else adoptNewSave(); });
@@ -538,12 +599,24 @@ if (levelsReady) setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 // A new version is ready behind this page. Open it from a quiet Home screen,
 // never in the middle of a level, a card or a tap.
 let updateTimer = 0;
-const updateCanOpen = () => !levelsReady ||
-  screen === "home" && !overlay && !press && !savePending && !saveBlocked && !saveNotice && !document.hidden;
+const updateHome = () => levelsReady && screen === "home" && !overlay && !press &&
+  !savePending && !saveBlocked && !saveNotice && !document.hidden && !saveWriters;
+const updateCanOpen = () => updateHome() && !saveWarned;
+async function savedForUpdate() {
+  if (!updateHome()) return false;
+  const owner = S, epoch = saveEpoch;
+  // A failed save can retry here, but never let a failed or stale retry reload.
+  if (!await save(null, null, true) || owner !== S || epoch !== saveEpoch || !updateCanOpen()) return false;
+  try {
+    const origin = saveOrigins.get(S);
+    return !!origin?.raw && origin.raw === localStorage.getItem(SAVE_KEY) && origin.clean === saveBody(S) &&
+      !saveKeys(pendingPrefix).length && !saveKeys(conflictPrefix).length;
+  } catch (e) { return saveFailed(); }
+}
 function takeUpdate() {
   if (updateTimer) return;
-  updateTimer = setInterval(() => {
-    if (!updateCanOpen()) return;
+  updateTimer = setInterval(async () => {
+    if (!await savedForUpdate() || !updateCanOpen()) return;
     clearInterval(updateTimer);
     try { sessionStorage.setItem("dropthebean-updated", "1"); } catch (e) { /* no message, same update */ }
     window.location.reload();

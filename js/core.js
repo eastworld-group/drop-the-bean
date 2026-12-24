@@ -5,7 +5,7 @@
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
-const GAME_VERSION = 46;                                          // matches CACHE in sw.js; shown in Settings
+const GAME_VERSION = 47;                                          // matches CACHE in sw.js; shown in Settings
 const CHAPTER_SIZE = 25;
 const CHAPTER_KEYS = ["c_nap", "c_rails", "c_lock", "c_blanket", "c_gate", "c_house", "c_maze", "c_dream",
   "c_9", "c_10", "c_11", "c_12", "c_13", "c_14", "c_15", "c_16", "c_17", "c_18", "c_19", "c_20",
@@ -51,11 +51,12 @@ let W = 0, H = 0, time = 0;
 
 const probe = document.createElement("div");
 probe.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;" +
-  "padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);";
+  "padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);";
 document.body.appendChild(probe);
 function safeArea() {
   const cs = getComputedStyle(probe);
-  return { t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+  return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0,
+    t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
 }
 
 /* ---------- the cast ----------
@@ -183,6 +184,22 @@ ROOM_ITEMS.push(
   { n: 150, id: "kk_toast", spot: "kclock", price: 115 }, { n: 151, id: "gy_bubbles", spot: "gtoy", price: 260 },
   { n: 152, id: "gm_nest", spot: "ghammock", price: 380 }, { n: 153, id: "gpt_berry", spot: "gpot", price: 135 },
 );
+// These have a placement number, never an ownership bit. A single star is enough.
+const KEEPSAKES = [
+  { n: 154, id: "p_lullaby", spot: "pic", price: 0, level: 800 },
+  { n: 155, id: "kb_blossom", spot: "kbowl", price: 0, level: 900 },
+  { n: 156, id: "b_quilt", spot: "bed", price: 0, level: 1000 },
+  { n: 157, id: "gp_boats", spot: "gpond", price: 0, level: 1100 },
+  { n: 158, id: "s_music", spot: "shelf", price: 0, level: 1200 },
+  { n: 159, id: "gl_comets", spot: "glamp", price: 0, level: 1300 },
+  { n: 160, id: "kk_honey", spot: "kclock", price: 0, level: 1400 },
+  { n: 161, id: "gpt_cat", spot: "gpot", price: 0, level: 1500 },
+  { n: 162, id: "h_crane", spot: "hang", price: 0, level: 1600 },
+  { n: 163, id: "kru_melon", spot: "krug", price: 0, level: 1700 },
+  { n: 164, id: "gt_wish", spot: "gtree", price: 0, level: 1800 },
+];
+const ROOM_OWN_BYTES = Math.ceil(ROOM_ITEMS.length / 8);
+ROOM_ITEMS.push(...KEEPSAKES);
 const ALL_SPOTS = ROOM_SPOTS.concat(KITCHEN_SPOTS, GARDEN_SPOTS);
 // A room opens once she has passed this level (counted from 1): the Bedroom at once,
 // the Kitchen at the end of season 1, the Garden at the end of season 3.
@@ -193,14 +210,17 @@ const roomItem = id => ROOM_ITEMS.find(it => it.id === id);
 const ROOM_FREE = { wall: "w_plain", floor: "f_wood", view: "v_day", kwall: "kw_cream", kfloor: "kf_tile", kview: "kv_day", gsky: "gs_day", gground: "gg_grass" };
 // Keep only things this game knows: owned once each (free ones need no owning), and each
 // placed thing must be hers and belong to that spot.
-function cleanRoom(r) {
+function ownsThing(it, room, stars) {
+  return !!it && (it.level ? !!stars[it.level - 1] : it.price === 0 || room.own.includes(it.id));
+}
+function cleanRoom(r, stars) {
   const out = { own: [], put: {} };
   if (!r || typeof r !== "object") return out;
   for (const id of Array.isArray(r.own) ? r.own : []) { const it = roomItem(id); if (it && it.price > 0 && !out.own.includes(id)) out.own.push(id); }
   const put = r.put && typeof r.put === "object" ? r.put : {};
   for (const spot of ALL_SPOTS) {
     const it = roomItem(put[spot]);
-    if (it && it.spot === spot && (it.price === 0 || out.own.includes(it.id))) out.put[spot] = it.id;
+    if (it && it.spot === spot && ownsThing(it, out, stars)) out.put[spot] = it.id;
   }
   return out;
 }
@@ -363,7 +383,7 @@ function usableLevels(levels) {
   const json = JSON.stringify(levels);
   let hash = 2166136261;
   for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  if ((hash >>> 0) !== 3126333219) return false;
+  if ((hash >>> 0) !== 408631631) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -422,10 +442,11 @@ function cleanShop(shop = {}) {
   return { filter, outfits, room, picks, scroll, affordable: shop?.affordable === true };
 }
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
-function freshSave() {
+function fixTextSize(n) { return n === 1 || n === 2 ? n : 0; }
+function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
   return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
-    neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, shapes: false, calm: false,
-    daily: { last: "", streak: 0 }, setup: false, player: "", room: { own: [], put: {} }, roomView: 0,
+    neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, textSize: 0, shapes: false, calm,
+    daily: { last: "", streak: 0 }, setup: false, firstPlay: false, shapesSeen: false, keepsakesSeen: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened, longest tuck chain.
@@ -560,6 +581,8 @@ function cleanSpot(p) {
   if (p.safe && !valid(p.safe)) delete p.safe;
   p.pending = Array.isArray(p.pending) ? p.pending.slice(-SPOT_UNDO).filter(valid) : [];
   if (typeof p.timer !== "boolean") delete p.timer;
+  if (!Number.isFinite(p.peekLeft) || p.peekLeft <= 0 || p.peekLeft > 5) delete p.peekLeft;
+  if (p.avoid && (!inside(p.avoid.r, p.avoid.c) || !Number.isFinite(p.avoid.left) || p.avoid.left <= 0 || p.avoid.left > 2.61)) delete p.avoid;
   p.undo = p.undo.slice(-SPOT_UNDO);
   if (!p.undo.every(valid)) p.undo = [];
   // A paid finger demo can still be showing when she puts the phone down.
@@ -661,7 +684,7 @@ function loadSave() {
 const cleanPurr = n => Number.isSafeInteger(n) && n > 0 && n <= 1e8 ? n : 0;
 const cleanChain = n => Number.isSafeInteger(n) && n > 0 && n <= 999 ? n : 0;
 function unpackSave(got, raw) {
-  const base = freshSave();
+  const base = got ? freshSave(false) : freshSave();  // old saves keep their original motion default
   if (got) {
     for (const key of ["pu", "daily", "gift", "stats", "saved"]) got[key] = { ...base[key], ...got[key] };
     Object.assign(base, got);
@@ -669,10 +692,13 @@ function unpackSave(got, raw) {
     base.quietMusic = got.quietMusic === true;
     base.legacyChapterStickers = chapterBadges(got.legacyChapterStickers, got.stars);
   }
+  base.shapesSeen = base.shapesSeen === true;
+  base.keepsakesSeen = base.keepsakesSeen === true;
   base.peekGift = base.peekGift === true;
   base.purr = cleanPurr(base.purr);
   base.favorites = cleanFavorites(base.favorites);
   base.shop = cleanShop(base.shop);
+  base.textSize = fixTextSize(base.textSize);
   base.track = fixTrack(base.track);
   base.meow = fixMeow(base.meow);
   base.xmasGift = cleanXmasYear(base.xmasGift);
@@ -709,6 +735,7 @@ function unpackSave(got, raw) {
   for (const k of ["cats", "hats", "necks"]) if (!Array.isArray(base[k])) base[k] = [];
   for (const k of ["stars", "perfect"]) if (!base[k] || typeof base[k] !== "object") base[k] = {};
   if (!base.names || typeof base.names !== "object") base.names = {};
+  base.firstPlay = base.firstPlay === true && !Object.keys(base.stars).length;
   base.wear = cleanWear(base.wear, base);             // saves from before each cat had her own outfit: the others wear nothing
   for (const p of POWERUPS) base.pu[p.id] = Math.max(0, Math.floor(Number(base.pu[p.id]) || 0));
   base.hammerGot = !!base.hammerGot;
@@ -716,7 +743,7 @@ function unpackSave(got, raw) {
   if (!HEROES.includes(base.hero)) base.hero = "k";
   if (!HATS.some(h => h.id === base.hat)) base.hat = "";
   if (!NECKS.some(q => q.id === base.neck)) base.neck = "";
-  base.room = cleanRoom(base.room);                    // saves from before the room get an empty one
+  base.room = cleanRoom(base.room, base.stars);                    // saves from before the room get an empty one
   keepHero(base);
   // The normalized game can differ from the stored JSON even when she
   // hasn't played. Don't let that evict .good or a previous conflict.
@@ -758,7 +785,15 @@ function snapshotKey(prefix) {
 // Web Locks cover the entire read/compare/publish operation. On older
 // browsers serialize the same synchronous operation inside an exclusive
 // IndexedDB transaction. A rejected lock must NEVER retry without a lock.
+let saveWriters = 0;
 function saveLock(work) {
+  ++saveWriters;
+  const result = requestSaveLock(work);
+  if (result?.then) return result.finally(() => { --saveWriters; });
+  --saveWriters;
+  return result;
+}
+function requestSaveLock(work) {
   const run = () => { try { return work(); } catch (e) { return saveFailed(); } };
   try {
     const locks = window.navigator?.locks;
@@ -781,16 +816,29 @@ function saveLock(work) {
     }).catch(saveFailed);
   } catch (e) { return saveFailed(); }
 }
-const preferences = ["music", "quietMusic", "track", "sound", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved"];
+const preferences = ["shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
 const outfit = ["hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
-  const data = { ...game, stats: { ...game.stats } };
+  // Apply the same migrations as Continue, including opaque boards. Sort
+  // object keys only. Array order matters for moves and undo history.
+  const input = opaqueSpots.has(game) ? JSON.parse(saveBody(game)) : { ...game };
+  const data = JSON.parse(saveBody(unpackSave(input, null)));
   delete data.stats.time;
   delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
   for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
-  return JSON.stringify(data);
+  return JSON.stringify(data, (key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
+}
+// A new tab can finish setup or visit Levels before it sees the real game.
+function emptyGame(g) {
+  if (Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
+  const defaults = freshSave();
+  return g.coins === defaults.coins && !g.purr && !g.daily?.last && !g.gift?.waiting &&
+    !g.room?.own?.length && !g.hats?.length && !g.necks?.length && !g.cats?.length &&
+    !g.notes?.length && !g.chests?.length && !g.stats?.cats && !g.stats?.gifts &&
+    !g.peekGift && !g.feather && POWERUPS.every(p => (g.pu?.[p.id] ?? defaults.pu[p.id]) === defaults.pu[p.id]);
 }
 // Pick ONE complete progress tree. Ownership, inventory, streaks, rewards
 // and Continue boards travel together. Each setting merges independently.
@@ -822,7 +870,7 @@ function currentSave() {
   const raw = localStorage.getItem(SAVE_KEY), stored = storedSave(raw);
   const readable = stored || storedSave(localStorage.getItem(SAVE_KEY + ".good"));
   const game = unpackSave(readable && { ...readable }, raw);
-  return { raw, stored, game, body: saveBody(game) };
+  return { raw, stored, readable, game, body: saveBody(game) };
 }
 function keepConflict(local, remote) {
   const pair = JSON.stringify({ local, remote });
@@ -836,9 +884,13 @@ function keepConflict(local, remote) {
   savePending = true;
 }
 function mergeGame(base, local, remote) {
+  // Cleared storage is not an incoming branch. A confirmed restore goes
+  // through publish directly, never through this automatic choice.
+  if (!remote) return { result: local, incoming: false };
   const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
+  if (a !== c && emptyGame(remote) && !emptyGame(local)) return { result: local, incoming: false };
   const conflict = a !== b && a !== c && b !== c;
-  const incoming = b !== c && (a === b || conflict);
+  const incoming = b !== c && (a === b || conflict || (emptyGame(local) && !emptyGame(remote)));
   const result = withPreferences(incoming ? remote : local, base, local, remote);
   if (conflict) keepConflict(local, remote);
   return { result, incoming };
@@ -870,7 +922,15 @@ function remember(game, origin) {
   saveOrigins.set(game, origin);
 }
 function reconcilePending() {
-  for (const key of saveKeys(pendingPrefix)) {
+  const keys = saveKeys(pendingPrefix);
+  // A clear can race an old tab's pagehide. Re-establish the live game's
+  // verified base before comparing any snapshots against the missing file.
+  const origin = saveOrigins.get(S);
+  if (keys.length && origin?.raw && !emptyGame(S)) {
+    const head = currentSave(), base = parseSave(origin.clean);
+    if (head.raw === null && !emptyGame(base)) remember(S, publish(head, origin.clean));
+  }
+  for (const key of keys) {
     let base, local;
     try {
       const record = JSON.parse(localStorage.getItem(key));
@@ -883,17 +943,18 @@ function reconcilePending() {
     }
     const head = currentSave();
     if (!head.stored && head.raw !== null && !head.game.revision) continue;
-    const { result } = mergeGame(base, local, parseSave(head.body));
+    // .good is a fallback, not evidence that another tab made a newer save.
+    const compare = head.stored || (head.readable && emptyGame(local));
+    const { result } = mergeGame(base, local, compare ? parseSave(head.body) : null);
     const merged = saveBody(result);
-    if (merged !== head.body) publish(head, merged);
+    if (!head.stored || merged !== head.body) publish(head, merged);
     localStorage.removeItem(key); // immutable, and either committed or archived
   }
 }
-function save(restored = null, card = null) {
+function save(restored = null, card = null, verify = false) {
   if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
   const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
-  // Save the requested point, even if resumeBoard removes the live slot
-  // before an asynchronous writer gets its turn.
+  // Save the requested point even if play continues before the lock arrives.
   let body;
   try {
     const game = restored || S;
@@ -913,7 +974,9 @@ function save(restored = null, card = null) {
     if (restored) return false;
     try {
       const base = saveOrigins.get(S)?.clean || saveBody(freshSave());
-      if (body !== base) {
+      const raw = localStorage.getItem(SAVE_KEY);
+      const missing = raw === null || (raw !== submitted?.raw && emptyGame(storedSave(raw) || freshSave()));
+      if (body !== base || (missing && !emptyGame(S))) {
         const text = JSON.stringify({ base, body });
         if (localStorage.getItem(lastPending) !== text) {
           lastPending = snapshotKey(pendingPrefix);
@@ -945,13 +1008,21 @@ function save(restored = null, card = null) {
       const local = parseSave(body);
       body = saveBody(withPreferences(local, parseSave(submitted.clean), local, parseSave(origin.clean)));
     }
-    return writeSave(head, body);
+    const saved = writeSave(head, body);
+    if (saved && verify) {
+      const origin = saveOrigins.get(S);
+      if (!origin.raw || localStorage.getItem(SAVE_KEY) !== origin.raw) return saveFailed();
+      if (origin.raw === head.raw) verifiedWrite(SAVE_KEY, origin.raw);
+      saveWarned = false;
+      clearSaveWarning();
+    }
+    return saved;
   });
 }
 function writeSave(head, body) {
   const origin = saveOrigins.get(S);
-  if (origin?.raw === head.raw || (!head.stored && !origin)) {
-    if (body === origin?.clean && head.stored?.revision && !head.stored.pu?.hammer) return true;
+  if (origin?.raw === head.raw || !head.readable || (!head.stored && !emptyGame(S))) {
+    if (body === origin?.clean && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
     remember(S, publish(head, body));
     return true;
   }
@@ -959,7 +1030,7 @@ function writeSave(head, body) {
   const local = parseSave(body);
   const { result, incoming } = mergeGame(base, local, parseSave(head.body));
   const merged = saveBody(result);
-  const next = merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
+  const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
   S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
   for (const key of [...preferences, ...outfit]) {
@@ -1013,9 +1084,12 @@ function makeCode() {
   const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek, S.pu.swipe, S.pu.bell], pr: S.purr, pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
     h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
     x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0, S.quietMusic ? 1 : 0] };
+  if (S.textSize) data.x.push(S.textSize);
+  if (S.shapesSeen || S.keepsakesSeen || S.firstPlay) data.intro = +S.shapesSeen + 2 * S.keepsakesSeen + 4 * S.firstPlay;
+  if (Number.isInteger(S.daily.zone)) data.d.push(S.daily.zone);
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
-  const own = new Uint8Array(Math.ceil(ROOM_ITEMS.length / 8));
-  for (const id of S.room.own) { const it = roomItem(id); if (it) own[it.n >> 3] |= 1 << (it.n & 7); }
+  const own = new Uint8Array(ROOM_OWN_BYTES);
+  for (const id of S.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
   data.rm = b64(own);
   const spotNums = list => list.map(spot => { const it = roomItem(S.room.put[spot]); return it ? it.n : -1; });
   data.rp = spotNums(ROOM_SPOTS);
@@ -1066,6 +1140,8 @@ function readCode(text) {
   const count = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
   const out = freshSave();
   out.setup = true;
+  out.shapesSeen = !!(d.intro & 1);
+  out.keepsakesSeen = !!(d.intro & 2);
   out.player = String(d.p || "").slice(0, 16);
   // A newer game may have more levels than this phone has yet.
   const limit = 5000;
@@ -1097,9 +1173,12 @@ function readCode(text) {
   out.neck = out.necks.includes(d.nk) ? d.nk : "";
   out.wear = cleanWear(d.w, out);                     // older codes have no "w": the other cats wear nothing
   if (Array.isArray(d.d)) out.daily = { last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
+  if (Number.isInteger(d.d?.[2]) && Math.abs(d.d[2]) <= 840) out.daily.zone = d.d[2];
   const x = Array.isArray(d.x) ? d.x : [1, 1, 0, 0, 1, 0, 0];
   out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
   out.meow = fixMeow(count(x[3], 99));                // a meow that was taken out comes back as Mrow
+  out.textSize = fixTextSize(x[8]);
+  out.firstPlay = !!(d.intro & 4) && !Object.keys(out.stars).length;
   out.timer = !!x[4]; out.shapes = !!x[5]; out.calm = !!x[6];
   out.quietMusic = x[7] === 1;
   // Older codes have no room ("rm", "rp"): the room starts empty. Codes from before the Kitchen
@@ -1111,7 +1190,7 @@ function readCode(text) {
       const rp = Array.isArray(nums) ? nums : [];
       list.forEach((spot, i) => { const it = ROOM_ITEMS.find(q => q.n === rp[i]); if (it) room.put[spot] = it.id; });
     }
-    out.room = cleanRoom(room);
+    out.room = cleanRoom(room, out.stars);
   } catch (e) { out.room = { own: [], put: {} }; }
   // Older codes have none of these: no notes read, no chests opened, a fresh gift week, zero counts.
   out.notes = unpackBits(d.nr, MAX_CHAPTERS);
@@ -1180,17 +1259,26 @@ function dailyIndex() {
   save();
   return S.daily.pick;
 }
-const dailyDone = () => S.daily.last === todayKey();
+// Keep the latest rewarded local date, even on a flight back across midnight.
+// The pillow still opens for practice on earlier dates.
+const dailyDone = () => /^\d{4}-\d\d-\d\d$/.test(S.daily.last) && S.daily.last >= todayKey();
 function dailyStreak() {
   if (dailyDone()) return S.daily.streak || 1;
   const y = new Date(); y.setDate(y.getDate() - 1);
-  return S.daily.last === todayKey(y) ? (S.daily.streak || 0) : 0;
+  if (S.daily.last === todayKey(y)) return S.daily.streak || 0;
+  // A trip east can skip a calendar day. Also check the last win's zone.
+  const zone = S.daily.zone;
+  if (Number.isInteger(zone) && Math.abs(zone) <= 840 && zone > new Date().getTimezoneOffset()) {
+    const yesterday = new Date(Date.now() - zone * 60000 - 86400000).toISOString().slice(0, 10);
+    if (S.daily.last >= yesterday) return S.daily.streak || 0;
+  }
+  return 0;
 }
 // Winning today's Daily nap is the one daily habit: it keeps the streak going, counts one
 // day of the gift week (day 7 rounds off a week), and her cat brings today's gift (room.js).
 function markDaily() {
   if (dailyDone()) return false;
-  S.daily = Object.assign({}, S.daily, { last: todayKey(), streak: dailyStreak() + 1 });
+  S.daily = Object.assign({}, S.daily, { last: todayKey(), streak: dailyStreak() + 1, zone: new Date().getTimezoneOffset() });
   S.stats.best = Math.max(S.stats.best, S.daily.streak);
   const day = S.gift.day >= 7 ? 1 : S.gift.day + 1;
   S.gift = Object.assign({}, S.gift, { day, weeks: S.gift.weeks + (day === 7 ? 1 : 0), waiting: (S.gift.waiting || 0) + 1 });
@@ -1220,8 +1308,21 @@ const WORDS = {
     stars_of: "{0} of {1} stars",
     pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Helping Paw", pu_peek: "Peek", pu_swipe: "Paw Swipe", pu_bell: "Jingle Bell", pu_short_treat: "Paw", pu_short_swipe: "Swipe", pu_short_bell: "Bell",
     pu_swipe_d: "Knocks one block off the board", pu_bell_d: "Opens every lock and gate",
+    ri_p_lullaby: "Sleepy portrait", ri_kb_blossom: "Blossom bowl", ri_b_quilt: "Patchwork bed",
+    ri_gp_boats: "Paper boats", ri_s_music: "Music box", ri_gl_comets: "Star garland",
+    ri_kk_honey: "Honey clock", ri_gpt_cat: "Cat planter", ri_h_crane: "Paper crane",
+    ri_kru_melon: "Melon mat", ri_gt_wish: "Wishing tree",
+    keepsakes: "Your keepsakes", keep_next: "Level {0} · {1}", keep_won: "{0} for the {1}!",
+    keep_first: "Your first keepsake", keep_tip: "Tap Decorate in your room to place them.", keep_wait: "Finish level {0} to keep it.",
     goal_gift: "{0} more levels to a gift!", goal_gift1: "Next level brings a gift!", goal_chapter: "{0} more levels to finish {1}", goal_chapter1: "One more level finishes {1}!", goal_cat: "{0} more stars and {1} joins you!", goal_jar: "The purr jar is almost full!",
     jar_tip: "{0} of {1} purrs. A full jar gives 1 {2}.", fun_free: "You got 2 free: {0}!", jar_full: "Purr jar full: 1 {0}!", helper_new: "A new helper!", h_jar_title: "Something new!",
+    jar_wait: "Jar full! Finish this level to get your {0}.",
+    open_gate: "Fill this bed to open the gate.", open_lower: "Fill both bunks to open the gate.",
+    h_picture: ["A hidden picture", "Beds slide over the prints as usual."],
+    picture_tip: "A hidden picture! Beds slide over it as usual.",
+    how_play: "How to play", free_step: "Show one free step",
+    bed_count: "The number shows how many cats still fit.",
+    teal_bed: "Drag the teal bed to {0}.",
     pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
     peek_free: "2 free Peeks! Tap the eye to see under blankets.",
     move_goal: "{0} moves for 3 stars", move_count: "{0} / {1} moves", move_done: "Solved in {0} moves",
@@ -1282,7 +1383,7 @@ const WORDS = {
     h_all: ["Everything at once.", "Take your time. You know all the tricks."],
     h_creaky: ["New: creaky boards break after a bed crosses them.", "Plan your path. A broken board is a hole."],
     h_oneway: ["New: arrow tiles go one way.", "A bed on an arrow can only move the way it points."],
-    h_bunk: ["Two beds in one!", "Fill the top bed first. Then it’s the bottom bed’s turn."],
+    h_bunk: ["Two beds in one!", "Fill the top bed, then the bottom one."],
     h_rug: ["Matching rugs", "Only a bed of the same color can cross. Yarn stays off rugs."],
     h_jar: ["The purr jar", "Every cat you tuck in adds a purr. Combos add more. A full jar gives you a free helper."],
     h_swipe: ["Paw Swipe", "Tap the paw, then tap a block. Bonk! It is gone."],
@@ -1312,11 +1413,18 @@ const WORDS = {
     chest_title: "Treasure!", chest_got: "For your cat: {0}", chest_tip: "3 stars on every level of a chapter opens its chest",
   },
 };
+function counted(n, noun, more = "") {
+  return n + " " + more + noun + (Number(n) === 1 ? "" : "s");
+}
 function t(key) {
   const v = WORDS.en[key] || key;
-  if (typeof v !== "string") return v;
+  if (typeof v !== "string" || !v.includes("{")) return v;
   const args = arguments;
-  return v.replace(/\{(\d)\}/g, (_, n) => args[Number(n) + 1]);
+  // Match the template only. A player's name must never be edited.
+  return v.replace(/\{(\d)\}(?:( (?:more )?)(star|coin|level|step|day|move|purr|slide|cat|bed)s\b)?/g, (_, i, gap, noun) => {
+    const value = args[Number(i) + 1];
+    return noun ? counted(value, noun, gap.slice(1)) : value;
+  });
 }
 const clock = s => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 

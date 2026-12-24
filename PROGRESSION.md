@@ -12,7 +12,7 @@ Shorter boards give players a break.
 | Nap Time | 1–10 | 1–250 | Meet the beds, then rails, locks, blankets and gates. |
 | Night Shift | 11–20 | 251–500 | Combine the early rules in tighter spaces. |
 | Full House | 21–28 | 501–700 | Creaky boards break when a bed leaves. |
-| One Way | 29–36 | 701–900 | Arrows set the direction of travel. Six-cat family beds appear at 801. |
+| One Way | 29–36 | 701–900 | Arrows set the direction of travel. Six-cat family beds appear at 804. |
 | Yarn Season | 37–44 | 901–1,100 | Beds push balls of yarn. From 1,001, every yarn puzzle requires a push. |
 | Patchwork | 45–52 | 1,101–1,300 | Learn matching rugs and trace pictures with the cats. |
 | Cozy Reunion | 53–60 | 1,301–1,500 | Explore familiar silhouettes, long beds and pairs, then bring all seven cats together. |
@@ -97,15 +97,19 @@ whole board whenever it has a bunk.
   room for each other, extra turns, the path a player following the nearest cat
   takes, board size, twists, traps and clock pressure. Compare chapter averages
   with `difficulty(level, chapter).score`. These are design estimates.
-- Chapters 8–40 pause at slots 5, 10, 15 and 20 for 18–32 slides with 3–5 beds
+- From chapter 8, vary four breaks per chapter and follow each with a middle-length
+  puzzle. Keep lessons and finales fixed. Avoid three 65-step boards in a row and
+  rises of 30 or more steps. The largest rise is now 35, down from 56.
+- Chapters 8–40 pause for 18–32 slides with 3–5 beds
   and at most two twists. Half the breaks in each chapter from 21 through 40
   feature its season's twist. The 129 replacements are at least 25% shorter than
   both neighbors. Levels 505, 705 and 905 keep their original introductory boards.
   Run `node tools/levels.js breathers` before `merge` to rebuild just the replacements.
-- From chapter 41, slots 5, 10, 15 and 20 are at least 25% shorter than **both**
+- From chapter 41, breaks are at least 25% shorter than **both**
   neighbors. Their usual range is 24–30 slides. The first rug break takes 10
   and the first bunk break takes 9.
-  The clock still gives breathers a 20% allowance before rounding and floors.
+  From chapter 21, the 20% clock allowance travels with the break.
+  `tools/rhythm.js` records the order changes used by generation and save checks.
 - The clock gives at least 30 seconds and at least 2.3 seconds per best slide from
   chapter 41. In relaxed mode, three stars allow the best slide count plus
   the larger of four slides or 25% of best rounded up.

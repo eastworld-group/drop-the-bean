@@ -15,7 +15,7 @@ Object.assign(WORDS.en, {
 
 /* ---------- wrapping words into lines ---------- */
 function wrapLines(text, maxW, size, weight) {
-  ctx.font = `${weight || 700} ${size}px ${FONT}`;
+  ctx.font = `${weight || 700} ${readingSize(size)}px ${FONT}`;
   const out = [];
   let cur = "";
   for (const word of String(text).split(/\s+/)) {
@@ -28,7 +28,7 @@ function wrapLines(text, maxW, size, weight) {
 
 /* ---------- chapter chests ----------
    When every level of a chapter has 3 stars, a chest shows on its row in the chapter list.
-   Opening it (once) gives coins and a hat or neck thing she does not own yet, picked at random.
+   Opening it (once) gives coins and a hat or neckwear she does not own yet, picked at random.
    With every outfit already hers, it gives extra coins instead. */
 const CHEST_COINS = 300, CHEST_EXTRA = 500;
 function chapterDone(n, required = 1) {
@@ -170,7 +170,7 @@ function parcel(o, y, destination) {
 }
 function rewardLabel(text, x, y, w, color = INK, size = 14) {
   const lines = twoLines(text, w);
-  const height = lines.length > 1 ? 16 : size;
+  const height = lines.length > 1 ? 16 + 2 * S.textSize : size;
   lines.forEach((line, i) => fitLabel(line, x, y + (i - (lines.length - 1) / 2) * height, lines.length > 1 ? 14 : size, w, color, 800));
 }
 function drawChestCard() {
@@ -178,7 +178,7 @@ function drawChestCard() {
   buttons = [];
   const cw = Math.max(220, Math.min(310, W - 40)), ch = 320;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 70);
   label(t("chest_title"), cx, y + 34, 24, INK, 900);
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), cx, y + 58, 14, cw - 30, SOFT, 800);
   parcel(o, y, beat => {
@@ -192,8 +192,10 @@ function drawChestCard() {
       const what = item ? t("chest_got", t(item[0] + "_" + item[1])) : t("chest_extra");
       rewardLabel(what, cx, y + 222, cw - 30);
     }
-    pillButton(x + 28, y + ch - 66, cw - 56, 48, t("done"), () => { overlay = null; }, true);
   });
+  const foot = y + ch - 66 - cardFoot();
+  if (S.calm || o.t >= PARCEL_START + REWARD_LAND)
+    pillButton(x + 28, foot, cw - 56, 48, t("done"), () => { overlay = null; }, true);
 }
 
 /* ---------- love notes ----------
@@ -218,7 +220,7 @@ function drawNote() {
   const cw = Math.max(220, Math.min(compact ? 510 : 320, W - 40)), lines = wrapLines(noteText(o.n), cw - 48, 18, 700);
   const ch = 150 + lines.length * 26 + 96;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 70);
   const beat = rewardBeat(o.fresh ? o.t : REWARD_END);
   const hx = W / 2 - 66 * (1 - beat.u), hy = y + 40 - beat.arc * 12;
   ctx.fillStyle = "#FF5C8A"; drawHeart(hx, hy, 34 * beat.scale);
@@ -230,7 +232,7 @@ function drawNote() {
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), W / 2, y + 100, 12, cw - 30, SOFT, 800);
   lines.forEach((ln, i) => label(ln, W / 2, y + 140 + i * 26, 18, INK, 700));
   fitLabel(t("note_where"), W / 2, y + ch - 82, 11, cw - 30, SOFT, 700);
-  pillButton(x + 28, y + ch - 64, cw - 56, 46, t("done"), closeNote, true);
+  pillButton(x + 28, y + ch - 64 - cardFoot(), cw - 56, 46, t("done"), closeNote, true);
   if (o.t < 0.3) buttons = [];
 }
 
@@ -250,14 +252,14 @@ const STICKERS = [
   { id: "cats2500", icon: "cat", col: "#B4296B", name: "2500 cats", how: "Tuck in 2500 cats", got: () => S.stats.cats >= 2500 },
   { id: "perfect10", icon: "stamp", col: "#FF5C8A", name: "10 perfect", how: "10 perfect levels: 3 stars, no powerups", got: () => perfectCount() >= 10 },
   { id: "perfect50", icon: "stamp", col: "#B8234F", name: "50 perfect", how: "50 perfect levels: 3 stars, no powerups", got: () => perfectCount() >= 50 },
-  { id: "streak3", icon: "moon", col: "#4450B8", name: "3 day streak", how: "Play the daily nap 3 days in a row", got: () => S.stats.best >= 3 },
-  { id: "streak7", icon: "moon", col: "#2A337F", name: "7 day streak", how: "Play the daily nap 7 days in a row", got: () => S.stats.best >= 7 },
+  { id: "streak3", icon: "moon", col: "#4450B8", name: "3-day streak", how: "Win the Daily nap 3 days in a row", got: () => S.stats.best >= 3 },
+  { id: "streak7", icon: "moon", col: "#2A337F", name: "7-day streak", how: "Win the Daily nap 7 days in a row", got: () => S.stats.best >= 7 },
   { id: "room1", icon: "heart", col: "#FF5C8A", name: "First decor", how: "Buy your first room thing", got: () => S.room.own.length >= 1 },
   { id: "room25", icon: "heart", col: "#C2456E", name: "Cozy home", how: "Own 25 room things", got: () => S.room.own.length >= 25 },
   { id: "kitchen", icon: "fish", col: "#3B8BEF", name: "Kitchen", how: "Pass level 250 to open the Kitchen", got: () => roomOpen(1) },
   { id: "garden", icon: "leaf", col: "#37843A", name: "Garden", how: "Pass level 700 to open the Garden", got: () => roomOpen(2) },
   { id: "allcats", icon: "cat2", col: "#17AFA6", name: "Every cat", how: "Open every cat in My cat", got: () => HEROES.every(catOpen) },
-  { id: "outfit", icon: "crown", col: "#D9920C", name: "Dressed up", how: "Get your first hat or neck thing", got: () => S.hats.length + S.necks.length >= 1 },
+  { id: "outfit", icon: "crown", col: "#D9920C", name: "Dressed up", how: "Get your first hat or neckwear", got: () => S.hats.length + S.necks.length >= 1 },
   { id: "chest", icon: "chest", col: "#B5652A", name: "Treasure", how: "Open a chapter chest: 3 stars on all 25 levels", got: () => S.chests.length >= 1 },
   { id: "giftweek", icon: "gift", col: "#FF7EB6", name: "Gift week", how: "Win the Daily nap on 7 days to fill a gift week", got: () => S.gift.weeks >= 1 },
   { id: "roll", icon: "roll", col: "#E0732A", name: "On a roll", how: "3 perfect levels in a row: 3 stars, no powerups", got: () => S.rollBest >= 3 },
@@ -338,7 +340,7 @@ function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
   }
   if (pages > 1) {
     const py = bottom - 48;
-    roundButton(W / 2 - 96, py, 40, "back", () => { albumPage--; }, { dim: albumPage === 0 });
+    roundButton(W / 2 - 96, py, 40, "back", () => { albumPage--; }, { label: "Previous page", dim: albumPage === 0 });
     roundButton(W / 2 + 56, py, 40, "fwd", () => { albumPage++; }, { dim: albumPage >= pages - 1 });
     label(t("page_of", albumPage + 1, pages), W / 2, py + 20, 14, INK, 800);
   }
@@ -347,7 +349,7 @@ function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
 const chapterCount = () => Math.min(MAX_CHAPTERS, Math.ceil(LEVELS.length / CHAPTER_SIZE));
 const noteUnlocked = n => !!S.stars[(n + 1) * CHAPTER_SIZE - 1] || S.notes.includes(n);
 function albumPreview(text, width, weight = 700) {
-  ctx.font = `${weight} 14px ${FONT}`;
+  ctx.font = `${weight} ${readingSize(14)}px ${FONT}`;
   if (ctx.measureText(text).width <= width) return text;
   let line = text;
   do {
@@ -362,24 +364,24 @@ function drawAlbumChapters(top, bottom) {
   let open = 0; for (let n = 0; n < count; n++) if (noteUnlocked(n)) open++;
   fitLabel(open ? t("notes_count", open, count) : t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
   const gap = 10, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
-  const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.round(cw * 0.46);
-  const chh = ph + 38 + (Object.keys(S.mem).length ? 16 : 0);
+  const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.min(Math.round(cw * .46), Math.max(48, bottom - top - PAGER_SPACE - 30 - 3 * (17 + S.textSize * 2)));
+  const pitch = 17 + S.textSize * 2, chh = ph + 5 + pitch * (Object.keys(S.mem).length ? 3 : 2);
   albumGrid(count, colsN, cw, chh, gap, top + 22, bottom, (n, x, y) => {
     const done = noteUnlocked(n);
     drawChapterCard(n, x, y, cw, ph, done);
     const title = (n + 1) + " · " + chapterName(n);
     label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
     if (done) {
-      label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 28, 14, INK, 700);
-      if (S.mem[n]) label(albumPreview(t("finished_with", S.mem[n][1]), cw - 4), x + cw / 2, y + ph + 44, 14, INK, 700);
+      label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 11 + pitch, 14, INK, 700);
+      if (S.mem[n]) label(albumPreview(t("finished_with", S.mem[n][1]), cw - 4), x + cw / 2, y + ph + 11 + pitch * 2, 14, INK, 700);
     }
     const ready = done && chestReady(n);
-    buttons.push({ x, y, w: cw, h: chh, onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
+    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? ", read note" : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
     if (ready) {
-      const cx = x + cw - 23, cy = y + ph - 22;
+      const cx = x + cw - 24, cy = y + ph - 24;
       oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);
       drawChest(cx, cy + 11, 28, false);
-      buttons.push({ x: cx - 22, y: cy - 22, w: 44, h: 44, onTap: () => openChest(n) });
+      buttons.push({ x: cx - 24, y: cy - 24, w: 48, h: 48, label: "Open chest for chapter " + (n + 1), onTap: () => openChest(n) });
     }
   });
 }
@@ -407,7 +409,7 @@ const statsBlockH = () => 4 * STATS_ROW + 14;
 // one page; on a smaller screen the stickers are paged and the stats get the last page.
 function drawAlbumStickers(top, bottom) {
   const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i));
-  const perRow = Math.max(1, Math.floor((W - 12) / 44)), size = Math.min(50, (W - 12) / Math.max(1, Math.min(perRow, met.length)));
+  const perRow = Math.max(1, Math.floor((W - 12) / MIN_TAP)), size = Math.min(50, (W - 12) / Math.max(1, Math.min(perRow, met.length)));
   const colsN = W >= 560 ? 7 : W >= 340 ? 4 : 3, gap = 8;
   const stripH = 24 + Math.ceil(met.length / perRow) * size;
   const available = bottom - top - PAGER_SPACE;
@@ -421,7 +423,7 @@ function drawAlbumStickers(top, bottom) {
       const row = Math.floor(j / perRow), count = Math.min(perRow, met.length - row * perRow);
       const tx = W / 2 + (j % perRow - (count - 1) / 2) * size, y = top + 18 + row * size;
       drawTwistPic(TWISTS[i][1], tx, y + size / 2, size - 6);
-      buttons.push({ x: tx - size / 2, y, w: size, h: size, onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
+      buttons.push({ x: tx - size / 2, y, w: size, h: size, label: t(TWISTS[i][0])[0], onTap: () => { overlay = { kind: "twist", tw: i, t: 1, delay: 0, at: time }; } });
     });
   }
   if (!separate) drawTwists(top);
@@ -451,7 +453,7 @@ function drawAlbumStickers(top, bottom) {
     drawSticker(st, cx, cy, r, got);
     ctx.restore();
     rewardLabel(st.name, cx, y + r * 2 + 23, cw - 2, got ? INK : SOFT);
-    buttons.push({ x, y, w: cw, h: chh, onTap: () => toast(st.name + ": " + st.how) });
+    buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.name + ": " + st.how) });
   };
   if (gTop + gridH + 12 + statsH <= bottom) {                // everything on one page
     albumPage = 0;
@@ -468,14 +470,15 @@ function drawAlbumStickers(top, bottom) {
   }
 }
 function drawAlbum() {
+  const wide = shortWide(), ty = topY + (wide ? 5 : 52);
   starPill(W - 16 - 86, topY + 11);
-  fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
+  if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
   if (albumTab !== "chapters" && albumTab !== "stickers") albumTab = albumTab === "stats" ? "stickers" : "chapters";   // the old tab names
   const tabs = ["chapters", "stickers"], tw = Math.max(80, Math.min(140, (W - 32 - 8) / 2));
-  tabs.forEach((id, i) => pillButton(W / 2 + (i - 0.5) * (tw + 8) - tw / 2, topY + 52, tw, 40, t("tab_" + id), () => { if (albumTab !== id) { albumTab = id; albumPage = 0; } },
-    albumTab === id, { fill: "#FFFFFF", text: 0.38 }));
-  chipIndicator("album", tabs.indexOf(albumTab), W / 2 - (tw + 8) / 2, topY + 98, tw + 8);
-  const top = topY + 104, bottom = tabTop() - 8;
+  tabs.forEach((id, i) => pillButton(W / 2 + (i - 0.5) * (tw + 8) - tw / 2, ty, tw, 40, t("tab_" + id), () => { if (albumTab !== id) { albumTab = id; albumPage = 0; } },
+    albumTab === id, { state: albumTab === id, fill: "#FFFFFF", text: 0.38 }));
+  chipIndicator("album", tabs.indexOf(albumTab), W / 2 - (tw + 8) / 2, ty + 46, tw + 8);
+  const top = ty + 52, bottom = tabTop() - (wide ? 2 : 8);
   if (albumTab === "chapters") drawAlbumChapters(top, bottom);
   else drawAlbumStickers(top, bottom);
 }

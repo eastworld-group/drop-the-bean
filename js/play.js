@@ -11,11 +11,12 @@ let slides = 0, isDaily = false, guideRuns = [], guideIdx = 0, hinting = false, 
 let cell = 60, gx = 0, gy = 0, topY = 0;
 let toastMsg = null, press = null;
 let guideAt = 0, guideSolo = 0, requestedGuide = false;
-let aim = null;                     // "treat" or "hint" while she is choosing what to use the powerup on
+let aim = null;                     // "treat", "hint" or "swipe" while choosing a target
 let snoozeAt = -9, snoozeWake = 0;          // visual return to sleep, never saved
 let snoozed = false, usedPowerup = false;   // this level: was a Snooze used, was any powerup used
-let attemptTimer = false, peekUntil = 0, assist = null;
+let attemptTimer = false, peekLeft = 0, assist = null;
 let lastSafe = null, pendingSteps = [], recovery = null;
+let rescued = new Set(), avoid = null;
 let finished = false;                        // a result card ends the attempt unless she uses a Snooze
 let meterStars = 3, meterJump = -9; // the slide meter remembers the last star count, to jump when one is lost
 let creaky = [];                    // per cell: 0 plain floor, 1 a creaky board, 2 a board that broke (a hole)
@@ -59,11 +60,28 @@ function go(where) {
 }
 
 // A rotation is a temporary pause layered over the current card or attempt.
-let beforeTurn = null;
-const turnPrompt = () => beforeTurn && !["pause", "restart", "note"].includes(overlay?.kind);
+let beforeTurn = null, controls = null;
+const shortWide = () => W >= 500 && W > H && H - topY - safeArea().b < 510;
+const turnPrompt = () => beforeTurn && !["pause", "restart", "note", "choose"].includes(overlay?.kind);
 const confirmingAction = () => overlay?.kind === "buy" || overlay?.kind === "route" || overlay?.kind === "loadsave";
-const noticesPaused = () => turnPrompt() || confirmingAction() || ["pause", "restart", "replace"].includes(overlay?.kind);
+const noticesPaused = () => turnPrompt() || confirmingAction() || ["pause", "rules", "stars", "restart", "replace"].includes(overlay?.kind);
+// Home preparation and the actual board must agree down to the pixel.
+function boardLayout(index, s) {
+  const { cols, rows, hint } = LEVELS[index];
+  const height = H - s.t - s.b, side = W > H;
+  const column = Math.min(380, Math.max(316, W * .42), W - 40 - cols * 40);
+  const sideCell = Math.floor(Math.min((W - column - 40) / cols, (height - 36) / rows, 118));
+  const compact = !side && height < 610 && (rows >= 7 || height < 435);
+  const lesson = BASIC_HINTS.includes(hint) ? lessonHeight(hint) : hint === "h_rug" && !S.stars[index] ? 34 : 0;
+  const top = s.t + (compact ? 70 : 132), bottom = (compact ? 94 : 120) + lesson + s.b;
+  const availH = H - top - bottom;
+  const size = side ? Math.max(24, sideCell) :
+    Math.max(24, Math.floor(Math.min((W - 44) / cols, availH / rows, W >= 700 ? 118 : 86)));
+  const turn = side ? sideCell < 40 || column < 254 || height < 252 : height < 164 + rows * 24;
+  return { height, side, column, compact, lesson, top, availH, size, turn };
+}
 function layout() {
+  bedPrep = null; // Recheck pixel sizes after a resize or text change.
   // The old position of a purchase or save choice is no longer a safe target.
   if (confirmingAction()) { overlay.at = time; overlay.t = 0; }
   const s = safeArea();
@@ -72,22 +90,24 @@ function layout() {
   if (press && cv.hasPointerCapture?.(press.id)) cv.releasePointerCapture(press.id);
   buttons = [];
   drag = press = tapPulse = rowDrag = shopDrag = chapDrag = exitFrame = null;
+  controls = null;
   if (screen !== "game" || !L) { beforeTurn = null; return; }
-  if (W > H) {
-    if (!beforeTurn) beforeTurn = { paused, at: performance.now() };
+  const { height, side, column, compact, lesson, top, availH, size, turn } = boardLayout(levelIndex, s);
+  cell = size;
+  if (turn) {
+    if (!beforeTurn) beforeTurn = { paused };
     cancelCombo();
     paused = true;
   } else if (beforeTurn) {
     paused = beforeTurn.paused;
-    if (peekUntil > beforeTurn.at) peekUntil += performance.now() - beforeTurn.at;
     beforeTurn = null;
   }
-  // Leave room for the bottom lip of the board and the little counts on the powerups.
-  const top = topY + 124, bottom = 120 + (hintWordsShown() ? 56 : rugLesson() ? 32 : 0) + s.b;
-  const availW = W - 44, availH = H - top - bottom;
-  cell = Math.max(24, Math.floor(Math.min(availW / cols, availH / rows, 86)));   // never collapses on a very short screen
-  gx = Math.round((W - cols * cell) / 2);
-  gy = Math.round(top + Math.max(0, (availH - rows * cell) * 0.45));
+  gx = Math.round((W - (side ? column : 0) - cols * cell) / 2);
+  gy = side ? s.t + Math.floor((height - rows * cell) / 2) - 2 :
+    Math.round(top + Math.max(0, (availH - rows * cell) * .45));
+  const w = side ? column : W, mid = W - w / 2;
+  const y = topY + (side ? Math.max(0, (height - 288 - lesson) / 2) : 0);
+  controls = { side, compact, w, mid, y, by: H - s.b - (compact ? 72 : 92) - (y - topY) };
 }
 
 // One message on screen, one waiting. Storage failures stay until acknowledged.
@@ -116,17 +136,56 @@ function updateToast(dt) {
 const rugLesson = () => !!L && L.hint === "h_rug" && !S.stars[levelIndex];
 const BASIC_HINTS = ["h_drag", "h_block", "h_bunk"];
 const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
+const lessonHeight = (hint = L.hint) => (hint === "h_drag" ? 84 : 60) + S.textSize * 12;
 
 /* ---------- twists ----------
    Each twist has a card she sees once, the first time she opens the level that brings it in
    (its "hint" words, and a small picture). The order is fixed: S.twists and the backup code
    keep these numbers, so only add new twists at the end. */
 const TWISTS = [["h_rail", "rail"], ["h_lock", "lock"], ["h_blanket", "blanket"], ["h_gate", "gate"], ["h_creaky", "creaky"], ["h_oneway", "oneway"], ["h_yarn", "yarn"], ["h_rug", "rug"], ["h_bunk", "bunk"],
-  ["h_jar", "jar"], ["h_swipe", "swipe"], ["h_bell", "bell"]];      // the last three introduce the helpers in fun.js
+  ["h_jar", "jar"], ["h_swipe", "swipe"], ["h_bell", "bell"], ["h_picture", "picture"]];
+// Use the original board so Pause can still explain a gate that just opened.
+const BOARD_RULES = {
+  rail: l => l.beds.some(b => b.axis || b.under?.axis),
+  lock: l => l.beds.some(b => b.lock !== undefined),
+  blanket: l => l.blankets?.length,
+  gate: l => l.gates?.length,
+  creaky: l => l.map.some(row => row.includes("c")),
+  oneway: l => l.map.some(row => /[<>^v]/.test(row)),
+  yarn: l => l.map.some(row => row.includes("y")),
+  rug: l => l.map.some(row => Array.from(row).some(rugColor)),
+  bunk: l => l.beds.some(b => b.under),
+};
+// One unsolicited introduction per launch or win. Chapter notes and
+// board lessons share the slot with the Home welcome.
+let introduced = null, boardRules = [], newRules = [];
+// A chapter note can take the slot just before the first teaching board.
+// Keep its lesson for the next relevant unsolved board in this session.
+const deferredRules = new WeakMap();
+function introduceRules(resume) {
+  boardRules = Object.keys(BOARD_RULES).filter(id => BOARD_RULES[id](L));
+  const deferred = deferredRules.get(S);
+  newRules = boardRules.filter(id => !seenCard(id) && (
+    (!S.stars[levelIndex] && deferred?.has(id)) || !LEVELS.some((l, i) => S.stars[i] && BOARD_RULES[id](l))));
+  if (resume) return;
+  if (introduced === S) {
+    if (newRules.length) deferredRules.set(S, new Set([...(deferred || []), ...newRules]));
+    return;
+  }
+  // Keep the dedicated lesson paired with its finger demo. Pictures get a line on reveal.
+  const first = newRules.find(id => TWISTS[cardOf(id)][0] === L.hint) || newRules[0];
+  if (first) overlay = { kind: "twist", tw: cardOf(first), t: 1, delay: 0, at: time };
+}
+function rememberRules(ids) {
+  for (const id of ids) deferredRules.get(S)?.delete(id);
+  const fresh = ids.filter(id => !seenCard(id));
+  if (fresh.length) { S.twists.push(...fresh.map(cardOf)); save(); }
+  newRules = newRules.filter(id => !ids.includes(id));
+}
 function closeTwist() {
   const o = overlay;
   if (!o || o.kind !== "twist") return;
-  if (!S.twists.includes(o.tw)) { S.twists.push(o.tw); save(); }
+  rememberRules([TWISTS[o.tw][1]]);
   overlay = null;
   if (o.peekGift) toast(t("peek_free"));
   if (o.free) toast(t("fun_free", t("pu_" + o.free)));
@@ -157,7 +216,8 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   }
   if (!resume) delete S[key];
   attemptTimer = S.timer;
-  assist = null; peekUntil = 0; recovery = null; pendingSteps = []; lastSafe = null;
+  assist = null; peekLeft = 0; recovery = null; pendingSteps = []; lastSafe = null;
+  rescued = new Set(); avoid = null;
   finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
@@ -191,15 +251,14 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   setGuide(learning() ? L.guide : []);
   peekAround(true);
   lastSafe = snapshot();
-  // the first time she meets a twist: a small card that shows it, before she plays
-  const tw = TWISTS.findIndex(x => x[0] === L.hint);
-  if (tw >= 0 && !S.twists.includes(tw)) overlay = { kind: "twist", tw, t: 1, delay: 0, at: time };
+  introduceRules(resume);
   if (L.blankets && L.blankets.length && !S.peekGift) {
     S.peekGift = true; S.pu.peek += 2; save();
     if (overlay) overlay.peekGift = true;
     else toast(t("peek_free"));
   }
-  if (!resume) introduceFun(i);
+  if (!resume && introduced !== S) introduceFun(i);
+  if (overlay?.kind === "twist") introduced = S;
 }
 
 /* ---------- the finger demo (teaching levels and hints) ---------- */
@@ -247,12 +306,16 @@ function resumePlay() {
 function showGuideAgain() {
   if (!L.guide || finished || assist || stuck) return;
   resumePlay();
-  aim = null; hinting = false; thinking = null;
+  cancelAim(); hinting = false; thinking = null;
   setGuide(slides ? [] : L.guide, true);
   if (slides) startHint(null, "guide");  // from her current position, without spending a Hint
 }
 
 /* ---------- undo ---------- */
+function pushUndo(board) {
+  undoStack.push(board);
+  if (undoStack.length > SPOT_UNDO) undoStack.shift();
+}
 function snapshot() {
   return {
     beds: beds.map(b => ({ id: b.id, r: b.r, c: b.c, need: b.need })),
@@ -265,9 +328,12 @@ function snapshot() {
 // A full bed is gone. The remaining bed ids and the cats' gate colors tell
 // isLocked and gateShut which locks and gates are still closed.
 function restoreBoard(s) {
+  avoid = null;
   beds = s.beds.map(b => makeBed(b.id, b.r, b.c, b.need));
-  floorCats = s.cats; catsLeft = s.catsLeft; slides = s.slides;
-  creaky = s.boards;
+  // Settings can save the last checkpoint while this board is changing.
+  floorCats = s.cats.map(row => row.map(cat => cat && { ...cat }));
+  catsLeft = s.catsLeft; slides = s.slides;
+  creaky = s.boards.map(row => row.slice());
   balls = s.balls.map(([r, c]) => newBall(r, c));
   dropGates();                                          // a rung bell stays rung
   if (L.hint === "h_oneway" && learning()) {
@@ -280,7 +346,7 @@ function undo() {
   restoreBoard(undoStack.pop());
   cancelCombo(); effects = [];
   stuck = false; stuckJob = null; thinking = null; memo = null;
-  leaving = []; drag = null; aim = null;
+  leaving = []; drag = null; cancelAim();
   hinting = false; setGuide([]);
   pendingSteps = []; lastSafe = null;
   sfx.undo();
@@ -289,8 +355,10 @@ function undo() {
 }
 
 /* ---------- Save My Spot ---------- */
-// Old spots predate these arrow and lock changes. Check before Home offers Continue.
-const spotVersion = i => [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1) ? 1 : 0;
+// A moved board supersedes both old versions. Keep the arrow and lock
+// revisions everywhere else, including the refitted breather at 935.
+const spotVersion = i => window.REORDERED_LEVELS?.has(i + 1) ? 2 :
+  [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1) ? 1 : 0;
 for (const key of ["spot", "dailySpot"]) if (S[key] && (S[key].version ?? 0) !== spotVersion(S[key].level)) delete S[key];
 
 // Save the board with each powerup spent, too. The spot never owns the inventory.
@@ -301,8 +369,11 @@ function saveProgress() {
     S[spotKey(isDaily)] = {
       level: levelIndex, version: spotVersion(levelIndex), daily: isDaily, day: isDaily ? todayKey() : undefined,
       timer: attemptTimer, timeLeft, snoozed, usedPowerup, ...funState(),
+      peekLeft: peekLeft || undefined,
       board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),
       safe: lastSafe, pending: pendingSteps.slice(-SPOT_UNDO),
+      avoid: avoid ? { ...avoid } : undefined,
+      rescued: rescued.size ? Array.from(rescued).slice(-SPOT_UNDO) : undefined,
       guideIdx, requestedGuide: freeGuideActive(), hint: guideRuns.length ? guideRuns : null, teaching: !hinting && guideRuns.length > 0,
     };
   }
@@ -315,12 +386,14 @@ function resumeSpot() {
 }
 function resumeBoard(p) {
   startLevel(p.level, p.daily, true);           // static map, rails, teaching guide and fresh animation state
-  delete S[spotKey(p.daily)];
   attemptTimer = p.snoozed || (p.timer ?? S.timer);
-  lastSafe = p.safe || lastSafe; pendingSteps = p.pending || [];
+  lastSafe = p.safe || lastSafe; pendingSteps = (p.pending || []).slice();
+  if (Array.isArray(p.rescued)) rescued = new Set(p.rescued.slice(-SPOT_UNDO).filter(k => typeof k === "string"));
   applyFun(p);
   restoreBoard(p.board);
-  undoStack = p.undo;
+  if (p.avoid) avoid = { ...p.avoid };
+  undoStack = p.undo.slice(-SPOT_UNDO);
+  peekLeft = p.peekLeft || 0;
   timeLeft = p.timeLeft; snoozed = p.snoozed; usedPowerup = p.usedPowerup;
   if (p.hint) { guideRuns = p.hint; hinting = !p.teaching; requestedGuide = p.requestedGuide === true; }
   else setGuide([]);
@@ -342,7 +415,14 @@ const keyBedFor = bed => beds.find(b => b.id === bed.lock || b.lower === bed.loc
 const isLocked = bed => !freed && bed.lock !== undefined && !!keyBedFor(bed);
 const pairOf = id => { const n = L.beds.filter(b => b.lock !== undefined).findIndex(b => b === L.beds[id]); return PAIR[Math.max(0, n) % PAIR.length]; };
 // A gate stays shut until the bed of the gate's color is full and gone.
-const gateShut = cat => !freed && !!cat.gate && beds.some(b => b.color === cat.gate || b.under?.color === cat.gate);
+const gateBedFor = cat => !freed && cat.gate && beds.find(b => b.color === cat.gate || b.under?.color === cat.gate);
+const gateShut = cat => !!gateBedFor(cat);
+function pointToGate(cat) {
+  const opener = gateBedFor(cat);
+  if (!opener) return;
+  opener.keyUntil = time + 1.6;
+  toast(t(opener.color === cat.gate ? "open_gate" : "open_lower"));
+}
 
 // One-way floor: the way a slide goes, as an arrow number (0 up "^", 1 down "v", 2 left "<", 3 right ">").
 const wayOf = (dr, dc) => (dr < 0 ? 0 : dr > 0 ? 1 : dc < 0 ? 2 : 3);
@@ -461,6 +541,7 @@ function tuck(bed, r, c) {
 function doStep(bed, dr, dc) {
   const got = canStep(bed, dr, dc);
   if (!got) return false;
+  avoid = null;
   const before = bedCells(bed), pending = !!stuckJob;
   if (arrowLesson !== -2 && onArrow(before)) arrowLesson = -2;
   const prior = !assist && tricky() ? snapshot() : null;
@@ -492,6 +573,7 @@ function doStep(bed, dr, dc) {
   // proves no way is left or reaches the search limit.
   const ontoCreaky = bed.need > 0 && bedCells(bed).some(([r, c]) => creaky[r] && creaky[r][c] === 1);
   if (prior && (broke || pending || (bed.under && got.length) || ontoCreaky || got.balls.length || onArrow(before) || onArrow(bedCells(bed)) || !bed.need)) {
+    prior.move = [bed.id, dr, dc]; // the bed might disappear or reveal a bunk on this step
     pendingSteps.push(prior);
     if (pendingSteps.length > SPOT_UNDO) pendingSteps.shift();
     checkStuck();
@@ -601,10 +683,19 @@ function jostle(bed, dx, dy, force) {
     const r = bed.r + sr + dy, c = bed.c + sc + dx, other = bedAtCell(r, c, bed);
     if (other && other.joltAt !== time) { other.joltAt = time; other.ux += dx * 2.6 * force; other.uy += dy * 2.6 * force; other.goX = dx; other.goY = dy; }
     const cat = floorCats[r]?.[c];
-    if (cat && !cat.hidden) { cat.joltT = time; cat.joltX = dx; cat.joltY = dy; animateUntil(time + 0.5); }
+    if (cat && !cat.hidden && !gateShut(cat)) { cat.joltT = time; cat.joltX = dx; cat.joltY = dy; animateUntil(time + 0.5); }
   }
 }
 function playExtras(dt, ease) {
+  if (!paused && !overlay && !beforeTurn && !document.hidden) {
+    if (peekLeft) peekLeft = Math.max(0, peekLeft - dt);
+    if (avoid && !aim && (avoid.left -= dt) <= 0) avoid = null;
+  }
+  if (L?.picture && !overlay && !beforeTurn && !toastMsg && !seenCard("picture") && levelCats > catsLeft &&
+      floorCats.some((row, r) => row.some((cat, c) => !cat && CAST.includes(L.map[r][c]) && !bedAtCell(r, c)))) {
+    toast(t("picture_tip"));
+    rememberRules(["picture"]);
+  }
   if (assist && !overlay && !beforeTurn && !document.hidden) {
     assist.wait -= dt;
     if (assist.wait <= 0) assistStep();
@@ -677,6 +768,8 @@ function finish(kind, delay) {
     party: false, golden: false, note: -1, room: 0 };
   if (kind === "lose" && attemptTimer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; }   // offered once: play without the clock
   if (kind !== "win") { cancelCombo(); save(); return; }
+  introduced = null;
+  S.firstPlay = false;
   overlay.newChain = newChain;
   overlay.purr = collectPurrs();
   endCombo(true);
@@ -1143,7 +1236,7 @@ function assistStep() {
   }
   // Debit before the last doStep, which can itself award the win and save.
   const last = ++a.at === a.plan.count;
-  if (last) { undoStack.push(a.before); spendRoute(a.plan); }
+  if (last) { pushUndo(a.before); spendRoute(a.plan); }
   touched = true; hinting = false; setGuide([]);
   doStep(bed, dr, dc);
   if (!last) { a.wait = PAW_STEP; a.stamp = boardStamp(); return; }
@@ -1167,10 +1260,22 @@ function recoveryTick() {
   if (!r.job) r.job = makeSearch(boardForSearch(undefined, true, HINT_CAP, prev));
   const result = r.job.run(SLICE_MS);
   if (!result) return;
-  if (result.path) { lastSafe = prev; recovery = null; return; }
+  if (result.path) {
+    lastSafe = prev; recovery = null;
+    // Identify the same position even after a detour. Ignore clocks, steps and cat animation.
+    const move = prev.move;
+    if (Array.isArray(move) && move.every(Number.isInteger) && Math.abs(move[1]) + Math.abs(move[2]) === 1) {
+      const { cats, pos } = boardForSearch(undefined, true, HINT_CAP, prev);
+      const key = [cats, pos, freed, move].join("|");
+      if (rescued.has(key)) overlay.suggestion = result.path[0];
+      rescued.add(key);
+      overlay.mistake = move;
+    }
+    return;
+  }
   r.choices.pop(); r.job = null;
 }
-function goBackSafe() {
+function goBackSafe(suggest = false) {
   if (!stuck || recovery) return;
   if (!lastSafe) {
     const flags = { attemptTimer, snoozed, usedPowerup, timeLeft }, fun = funState();
@@ -1181,8 +1286,15 @@ function goBackSafe() {
   }
   undoStack = undoStack.filter(s => s.slides < lastSafe.slides);
   restoreBoard(lastSafe);
+  const { mistake, suggestion } = overlay;
+  if (mistake) {
+    const [id, dr, dc] = mistake, bed = beds.find(b => b.id === id);
+    const edge = bed && bedCells(bed).find(([r, c]) => bedAtCell(r + dr, c + dc) !== bed);
+    if (edge) avoid = { r: edge[0] + dr, c: edge[1] + dc, left: 2.6 };
+  }
   lastSafe = snapshot(); pendingSteps = [];
   stuck = false; overlay = null; memo = null; hinting = false; setGuide([]);
+  if (suggest && suggestion) setGuide(runsOf([suggestion]), true);
   leaving = []; effects = []; cancelCombo();
   saveProgress(); sfx.undo();
 }
@@ -1234,38 +1346,39 @@ function needPowerup(id, then) {
   const price = POWERUPS.find(q => q.id === id).price;
   askBuy({ name: t("pu_" + id), price, pic: ["pu", id] }, () => { S.pu[id]++; then(); });
 }
-function cancelAim() { aim = null; }
+function setAim(id) { aim = id; buttons = []; }
+function cancelAim() { setAim(null); }
 
 // Hint and Helping Paw both start by picking a bed. With an empty
 // inventory the exact coin price appears only once a route is ready.
 function aimRoute(id) {
   if (overlay || finished || assist || stuck || !beds.length) return;
   if (thinking) { thinking = null; return; }
-  if (aim === id) return cancelAim();
+  if (aim) return cancelAim();
   const cost = routePrice(id);
   if (S.coins < cost) { toast(t("need_coins", cost - S.coins)); return; }
-  aim = id;
+  setAim(id);
 }
 function useHint() {
+  if (aim) return cancelAim();
   if (freeGuideActive() || thinking?.id === "guide") return;
   if (learning()) showGuideAgain(); else aimRoute("hint");
 }
 function useTreat() { aimRoute("treat"); }
-function hintBed(bed) {
-  if (aim === "swipe") return;
-  const id = aim || "hint";
-  aim = null;
-  if (overlay || finished || assist || thinking || !beds.includes(bed) || (id === "hint" && freeGuideActive())) return;
+function hintBed(bed, id) {
+  if (aim !== id || (id !== "hint" && id !== "treat")) return;
+  cancelAim();
+  if (helperBlocked() || !beds.includes(bed) || (id === "hint" && freeGuideActive())) return;
   startHint(bed, id);
 }
 const hasBlanket = () => floorCats.some(row => row.some(cat => cat && cat.hidden));
-const peeking = () => performance.now() < peekUntil;
+const peeking = () => peekLeft > 0;
 function usePeek() {
+  if (aim) return cancelAim();
   if (overlay || finished || assist || thinking || peeking() || !hasBlanket()) return;
-  aim = null;
   needPowerup("peek", () => {
     S.pu.peek--; usedPowerup = true;
-    peekUntil = performance.now() + 5000;
+    peekLeft = 5;
     saveProgress(); sfx.peek();
   });
 }
@@ -1292,9 +1405,29 @@ function useSnooze() {
 function bedAtPoint(x, y) {
   if (beforeTurn) return null;
   const c = Math.floor((x - gx) / cell), r = Math.floor((y - gy) / cell);
-  if (r < 0 || c < 0 || r >= rows || c >= cols) return null;
-  const bed = bedAtCell(r, c, null);
+  const inside = r >= 0 && c >= 0 && r < rows && c < cols;
   for (const b of beds) b.keyUntil = 0;
+  if (inside && floorCats[r][c]?.gate) pointToGate(floorCats[r][c]);
+  let bed = inside && bedAtCell(r, c, null);
+  if (!bed) {
+    if (inside && (floorCats[r][c] || walls[r][c] || creaky[r][c] === 2 ||
+        balls.some(b => b.r === r && b.c === c))) return null;
+    // Compare distances to exposed edges once per bed, including locked
+    // neighbours. Leave a neutral strip where two are close.
+    let first = Infinity, second = Infinity;
+    for (const b of beds) {
+      let distance = Infinity;
+      for (const [dr, dc] of b.cells) {
+        const dx = Math.abs(x - gx - (b.c + dc + .5) * cell) - cell / 2;
+        const dy = Math.abs(y - gy - (b.r + dr + .5) * cell) - cell / 2;
+        distance = Math.min(distance, Math.hypot(Math.max(0, dx), Math.max(0, dy)));
+      }
+      if (distance < first) { second = first; first = distance; bed = b; }
+      else second = Math.min(second, distance);
+    }
+    if (!bed || first > (inside ? cell * .55 : 10) ||
+        second - first < 6 || isLocked(bed)) return null;
+  }
   if (bed && isLocked(bed)) {
     keyBedFor(bed).keyUntil = time + 1.6;
     return null;
@@ -1318,9 +1451,17 @@ function dragTo(px, py) {
     const moved = d.axis === "x" ? x > 0.55 && doStep(bed, 0, Math.sign(dc)) :
       y > 0.55 && doStep(bed, Math.sign(dr), 0);
     if (moved) {
+      for (const b of beds) b.keyUntil = 0;
       d.turnRow = tr; d.turnCol = tc;
-      if (!d.saved) { undoStack.push(d.snap); d.saved = true; }
+      if (!d.saved) { pushUndo(d.snap); d.saved = true; }
       continue;
+    }
+    if (L.gates?.length && d.axis && (d.axis === "x" ? x : y) > .55) {
+      const row = bed.r + (d.axis === "y" ? Math.sign(dr) : 0), col = bed.c + (d.axis === "x" ? Math.sign(dc) : 0);
+      for (const [r, c] of bed.cells) {
+        const cat = floorCats[row + r]?.[col + c];
+        if (cat?.color === bed.color && gateShut(cat)) { pointToGate(cat); break; }
+      }
     }
     if (Math.abs(dr) > 0.9 || Math.abs(dc) > 0.9) {         // blocked: lean into the obstacle so the reason shows
       const across = d.axis === "x";

@@ -45,13 +45,13 @@ function drawBoardSurface(th, w, h) {
     const {r, c, way, print} = item, x = gx + c * cell, y = gy + r * cell, k = r * cols + c;
     if (way >= 0) {
       const age = time - arrowT[k];
-      if (age < .6) drawArrowTile(x, y, cell, way, th, S.calm ? .5 : 1 - age / .6, r, c);
+      if (age < .6) drawArrowTile(x, y, cell, way, th, S.calm ? .5 : .8 * (1 - age / .6), r, c);
     } else if (print) {
       if (floorCats[r][c]) continue;
       ctx.save();
       ctx.translate(x + cell / 2, y + cell / 2);
-      ctx.fillStyle = print === "heart" ? "#ED91AD" : print === "star" ? "#E3B342" : "#9B98D9";
-      drawMotif(print, cell * .23);
+      ctx.fillStyle = print === "heart" ? "#EB9EB5" : print === "star" ? "#DDB455" : "#A8A4DC";
+      drawMotif(print, cell * .26);
       ctx.restore();
     } else drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[k] ?? -9)) / .25));
   }
@@ -102,7 +102,13 @@ function paintBoard(g, th, w, h, details) {
     }
     if (creaky[r][c] === 1) { drawPlank(x, y, s, g); continue; }
     const print = L.picture && CAST.includes(L.map[r][c]) && (L.picture !== "heart" && c === cols - 1 ? "star" : L.picture);
-    const base = !print ? th.tiles[(r + c) % 2] : print === "heart" ? "#FFD5E3" : print === "star" ? "#FFE9A5" : "#D7D4FF";
+    if (print) {
+      const ink = print === "heart" ? "#FFDFE9" : print === "star" ? "#FFEDBE" : "#E2DFFF";
+      boardRect(g, x + 1.4, y + 1.5, s - 2.8, s - 2.8, s * .16, ink);
+      details.push({r, c, print});
+      continue;
+    }
+    const base = th.tiles[(r + c) % 2];
     let tile = tiles.get(base);
     if (!tile) {
       const low = mix(base, th.trayDark, .32), high = mix(base, "#FFFFFF", .78);
@@ -117,7 +123,7 @@ function paintBoard(g, th, w, h, details) {
     boardRect(g, 1.4, 1.5, s - 2.8, s - 2.8, s * .16, tile.edge);
     boardRect(g, 2.3, 3, s - 5, s - 5 - s * .04, s * .14, tile.face);
     g.restore();
-    if (creaky[r][c] === 2 || print) details.push({r, c, print});
+    if (creaky[r][c] === 2) details.push({r, c});
   }
   // A single pool of window light across the grid. The rim casts inward
   // along the top and left, with a thinner occlusion line at the far edges.

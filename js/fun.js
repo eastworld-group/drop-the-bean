@@ -43,9 +43,11 @@ function collectPurrs() {
   }
   return { from: from % JAR_SIZE, got, gifts };
 }
+// The next jar starts only when collectPurrs pays out. Undo can still undo a tuck.
+const jarLevel = () => Math.min(JAR_SIZE, S.purr % JAR_SIZE + (finished ? 0 : attemptPurrs()));
 function jarTip() {
-  const total = S.purr + (finished ? 0 : attemptPurrs()), n = Math.floor(total / JAR_SIZE);
-  toast(t("jar_tip", total % JAR_SIZE, JAR_SIZE, t("pu_" + jarGift(n))));
+  const level = jarLevel(), gift = t("pu_" + jarGift(Math.floor(S.purr / JAR_SIZE)));
+  toast(level === JAR_SIZE ? t("jar_wait", gift) : t("jar_tip", level, JAR_SIZE, gift));
 }
 
 /* ---------- combos ---------- */
@@ -61,7 +63,7 @@ function partyStep(bed, from, to) {
   // A happy wave runs through the cats still waiting, outward from the bed.
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const cat = floorCats[r][c];
-    if (!cat || cat.hidden) continue;
+    if (!cat || cat.hidden || gateShut(cat)) continue;
     cat.joltT = time + .04 * Math.hypot(gx + (c + .5) * cell - x, gy + (r + .5) * cell - y) / cell;
     cat.joltX = 0; cat.joltY = -1.5;
   }
@@ -145,12 +147,13 @@ function drawJar(cx, cy, s, level, bump = 0) {
 const jarIcon = (cx, cy, k) => drawJar(cx, cy, 34 * k, .6);
 // The seat opposite Pause. It shows the jar filling as she plays.
 function drawJarButton(x, y, size) {
-  const total = S.purr + attemptPurrs(), cx = x + size / 2, cy = y + size / 2;
+  const level = jarLevel(), cx = x + size / 2, cy = y + size / 2;
   const down = pressFeedback(x, y, size, size);
   oval(cx, cy + 4, size / 2, size / 2); fs("#8FB4E3");
   oval(cx, cy + down, size / 2, size / 2); fs("#FFFFFF");
-  drawJar(cx, cy + down - 1, size * .74, total % JAR_SIZE / JAR_SIZE, S.calm ? 0 : catPulse(time - jarBump, .26));
-  if (!overlay && !assist) buttons.push({ ...tapBox(x - 4, y - 4, size + 8, size + 12), onTap: jarTip });
+  drawJar(cx, cy + down - 1, size * .74, level / JAR_SIZE, S.calm ? 0 : catPulse(time - jarBump, .26));
+  if (level === JAR_SIZE) catBow(cx + 7, cy + down - 12, 17, true, 0, { bow: "#FF7799" });
+  if (!overlay && !assist) buttons.push({ ...tapBox(x - 4, y - 4, size + 8, size + 12), label: "Purr jar, " + level + " of " + JAR_SIZE, onTap: jarTip });
 }
 // On the win card, opposite the coins.
 function drawJarPill(x, y, o) {
@@ -174,10 +177,9 @@ function drawJarPill(x, y, o) {
 const hasWalls = () => walls.some(row => row.some(Boolean));
 const helperBlocked = () => overlay || finished || assist || thinking || stuck || beforeTurn;
 function useSwipe() {
+  if (aim) return cancelAim();
   if (helperBlocked() || !hasWalls()) return;
-  if (aim === "swipe") return cancelAim();
-  aim = null;
-  needPowerup("swipe", () => { aim = "swipe"; });
+  setAim("swipe");
 }
 // The board just got easier. Forget searches made for the old one.
 function boardOpened() {
@@ -187,13 +189,16 @@ function boardOpened() {
   animateUntil(time + 1.3);
 }
 function swipeWall(r, c) {
-  aim = null;
-  if (helperBlocked() || !walls[r]?.[c] || !(S.pu.swipe > 0)) return;
-  S.pu.swipe--;
-  walls[r][c] = false; openedWalls.push([r, c]);
-  swipeFx = { r, c, at: time, side: (c + .5) * 2 < cols ? -1 : 1, hit: false };
-  boardOpened();
-  sfx.swipe(S.calm ? 0 : SWIPE_HIT);
+  if (aim !== "swipe") return;
+  cancelAim();
+  if (helperBlocked() || !walls[r]?.[c]) return;
+  needPowerup("swipe", () => {
+    S.pu.swipe--;
+    walls[r][c] = false; openedWalls.push([r, c]);
+    swipeFx = { r, c, at: time, side: (c + .5) * 2 < cols ? -1 : 1, hit: false };
+    boardOpened();
+    sfx.swipe(S.calm ? 0 : SWIPE_HIT);
+  });
 }
 const SWIPE_HIT = .30, SWIPE_END = 1.05;
 function drawWallBlock(x, y, s, TH) {
@@ -241,7 +246,7 @@ function jostleAround(r, c) {
   for (const [dr, dc] of DIRS4) {
     const bed = bedAtCell(r + dr, c + dc, null), cat = floorCats[r + dr]?.[c + dc];
     if (bed) { bed.ux += dc * 2.4; bed.uy += dr * 2.4; bed.goX = dc; bed.goY = dr; }
-    if (cat && !cat.hidden) { cat.joltT = time; cat.joltX = dc; cat.joltY = dr; }
+    if (cat && !cat.hidden && !gateShut(cat)) { cat.joltT = time; cat.joltX = dc; cat.joltY = dr; }
   }
 }
 function drawSwipeTargets(beat) {
@@ -251,7 +256,7 @@ function drawSwipeTargets(beat) {
     drawWallBlock(x, y, cell, look());
     rr(x + 3, y + 1, cell - 6, cell - 6, cell * .22); fs(`rgba(255,255,255,${.10 + .18 * beat})`, "#FFFFFF", 2.5);
     pawIcon(x + cell / 2, y + cell * .47, cell / 62, "#FFFFFF");
-    buttons.push({ x, y, w: cell, h: cell, onTap: () => swipeWall(r, c) });
+    buttons.push({ x, y, w: cell, h: cell, target: "swipe", label: "Remove block, row " + (r + 1) + " column " + (c + 1), onTap: () => swipeWall(r, c) });
   }
 }
 
@@ -259,8 +264,8 @@ function drawSwipeTargets(beat) {
 const levelShuts = () => !!L && ((L.gates || []).length > 0 || L.beds.some(b => b.lock !== undefined));
 const anythingShut = () => beds.some(isLocked) || floorCats.some(row => row.some(cat => cat && gateShut(cat)));
 function useBell() {
+  if (aim) return cancelAim();
   if (helperBlocked() || !anythingShut()) return;
-  aim = null;
   needPowerup("bell", () => {
     S.pu.bell--;
     for (const b of beds) if (isLocked(b)) burst(gx + (b.c + .5) * cell, gy + (b.r + .5) * cell, "spark", "", 6);
@@ -276,7 +281,7 @@ function bellIcon(cx, cy, k, col) {
   ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
   oval(0, 10.5, 3.6, 3.6); fs("#8A5A00");
   ctx.beginPath(); ctx.moveTo(-12, 8); ctx.bezierCurveTo(-8, 4, -9, -10, 0, -10); ctx.bezierCurveTo(9, -10, 8, 4, 12, 8); ctx.closePath();
-  ctx.lineJoin = "round"; fs(col); ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
+  ctx.lineJoin = "round"; fs(col, "#955000", 2.4);
   oval(0, -12, 2.8, 2.8); fs(col);
   ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(-4.4, -3.5); ctx.quadraticCurveTo(-5.4, 1, -6.6, 4); ctx.stroke();
@@ -284,15 +289,16 @@ function bellIcon(cx, cy, k, col) {
 }
 function swipeIcon(cx, cy, k, col) {
   ctx.save(); ctx.translate(cx, cy); ctx.scale(k, k);
-  ctx.strokeStyle = col; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+  ctx.strokeStyle = "#A54616"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
   for (const [x, y, l] of [[-14, -7, 7], [-15.5, 0, 6], [-14, 7, 7]]) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + l, y); ctx.stroke(); }
   ctx.restore();
+  pawIcon(cx + 4.5 * k, cy, k * 1.05, "#A54616");
   pawIcon(cx + 4.5 * k, cy, k * .86, col);
 }
 function drawBellRing() {
   const age = time - bellT;
   if (age < 0 || age >= 1.15) return;
-  const fade = clamp01((1.15 - age) / .3) * clamp01(age / .08), x = W / 2, y = gy + rows * cell * .32, k = cell / 26;
+  const fade = clamp01((1.15 - age) / .3) * clamp01(age / .08), x = gx + cols * cell / 2, y = gy + rows * cell * .32, k = cell / 26;
   ctx.save(); ctx.globalAlpha = fade;
   if (!S.calm) for (const d of [0, .22, .44]) {
     const u = (age - d) / .6;

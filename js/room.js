@@ -95,7 +95,7 @@ const ROOMS = [];
 const curRoom = () => ROOMS[roomOpen(S.roomView) && ROOMS[S.roomView] ? S.roomView : 0];
 const roomOfSpot = spot => Math.max(0, ROOMS.findIndex(R => R.spots.includes(spot)));
 const roomPut = spot => S.room.put[spot] || ROOM_FREE[spot] || "";
-const roomOwns = id => { const it = roomItem(id); return !!it && (it.price === 0 || S.room.own.includes(id)); };
+const roomOwns = id => ownsThing(roomItem(id), S.room, S.stars);
 // Trying something before buying it: { spot, id } for one thing, or { style } for a Style. It shows in
 // the room while the picker (or its "Buy?" card) is open, and is never saved.
 let roomTry = null;
@@ -360,6 +360,66 @@ function picFrame(fill, dark, inner) {
   rr(-30, -22, 60, 44, 4); fs(inner, dark, 2);
 }
 const THINGS = {
+  p_lullaby: () => {
+    picFrame("#F9C570", "#935336", "#464976");
+    ctx.save(); rr(-29, -21, 58, 42, 4); ctx.clip();
+    oval(-17, -10, 7, 7); fs("#FFF1AB");
+    oval(-14, -13, 6, 6); fs("#464976");
+    for (const [x, y] of [[-5, -15], [14, -11], [22, -3]]) { starPath(x, y, 2.7); fs("#FFF5D0"); }
+    oval(1, 23, 34, 11); fs("#B3A7EE");
+    drawCat(1, 3, 42, S.hero, { still: true, breathe: 1, noShadow: true });
+    ctx.restore();
+    for (const x of [-34, 34]) for (const y of [-26, 26]) { oval(x, y, 2, 2); fs("#FFF2BC"); }
+    heartPath(0, 26, 15); fs("#FD8B89", "#994251", 1.6);
+  },
+  s_music: () => {
+    // A wind-up star with the key just where she can nudge it.
+    const gold = "#AE682A", plum = "#714D85";
+    line([[0, -14], [0, -32]], gold, 3);
+    starPath(0, -33, 14, .58); fs("#FFDA76", gold, 2);
+    for (const x of [-3, 3]) { oval(x, -33, 1.2, 1.6); fs(plum); }
+    for (const d of [-1, 1]) {
+      const x = d * 22, y = d < 0 ? -30 : -23;
+      oval(x, y, 4, 2.7, -.3); fs(plum);
+      line([[x + 3, y], [x + 3, y - 10], [x + 7, y - 8]], plum, 2.5);
+    }
+    line([[16, -8], [23, -8]], gold, 3);
+    for (const y of [-11, -5]) { oval(24, y, 3, 3); fs("#FFE29A", gold, 1.7); }
+    rr(-17, -16, 34, 16, 5); fs("#BEA2E7", plum, 2.4);
+    rr(-19, -19, 38, 6, 3); fs("#FFD28C", gold, 2);
+    heartPath(0, -6, 11); fs("#FFFAE1");
+  },
+  h_crane: () => {
+    const rim = "#A94B53";
+    line([[0, 0], [0, 78]], "#996140", 1.6);
+    for (const y of [16, 63, 73]) { oval(0, y, 4, 4); fs("#FFD57E", "#BA762B", 1.6); }
+    poly([[0, 75], [-5, 87], [5, 87]]); fs("#F48979", rim, 1.8);
+    poly([[-12, 49], [-20, 30], [-28, 34], [-20, 24], [0, 47], [27, 32], [9, 53], [-7, 53]]);
+    fs("#FFB29A", rim, 2.2);
+    poly([[-8, 48], [15, 20], [10, 48]]); fs("#FFF0BC", rim, 2);
+    poly([[-11, 48], [17, 42], [6, 59]]); fs("#FF827F", rim, 2);
+    line([[-8, 48], [6, 51], [14, 44]], "#FFDBAA", 1.8);
+  },
+  b_quilt: () => {
+    const edge = "#90516A";
+    rr(-42, -41, 84, 41, 14); fs("#FFCCB6", edge, 2.8);
+    for (const d of [-1, 1]) {
+      rr(d * 18 - 15, -37, 30, 16, 6); fs("#FFF4DD", "#C87C76", 1.8);
+      heartPath(d * 18, -28, 10); fs("#ED9094");
+    }
+    ctx.save(); rr(-42, -23, 84, 23, 8); ctx.clip();
+    // One patch per cat, and a second one for her own.
+    for (let i = 0; i < 12; i++) {
+      const x = -42 + i % 6 * 14, y = i < 6 ? -23 : -11;
+      ctx.fillStyle = CATS[HEROES[i] || S.hero].bed;
+      ctx.fillRect(x, y, 14, 12);
+      if (i % 2) { poly([[x, y], [x + 14, y], [x, y + 12]]); fs("#FFFFFF80"); }
+    }
+    ctx.setLineDash([2, 2]);
+    for (let x = -28; x <= 28; x += 14) line([[x, -23], [x, 0]], "#FFF5D7", 1.2);
+    line([[-42, -11], [42, -11]], "#FFF5D7", 1.2);
+    ctx.restore(); rr(-42, -23, 84, 23, 8); fs(null, edge, 2.6);
+  },
   p_photo: () => {
     rr(-33, -32, 66, 65, 8); fs("#DA995E", "#8A512F");
     line([[-26, -28], [25, -28]], "#FFCD8D", 2);
@@ -1058,7 +1118,8 @@ function bedSquash(m, id) {
   ctx.scale(width * (1 + sink * .3), 1 - sink);
 }
 // Some things are much smaller than their spot: they get a closer frame in the picker.
-const PREVIEW_BOX = { y_plume: [-23, -44, 46, 48], c_sun: [-38, -31, 76, 38], m_moon: [-32, -126, 64, 132],
+const PREVIEW_BOX = { s_music: [-32, -50, 66, 54], b_quilt: [-46, -43, 92, 46],
+  y_plume: [-23, -44, 46, 48], c_sun: [-38, -31, 76, 38], m_moon: [-32, -126, 64, 132],
   kb_duck: [-31, -36, 62, 40], gy_bubbles: [-30, -42, 50, 46], gpt_berry: [-27, -62, 54, 66],
   r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
   s_trophy: [-30, -54, 60, 58], u_round: [-100, -50, 200, 100], u_stripe: [-110, -50, 220, 100], u_paw: [-100, -50, 200, 100], u_rainbow: [-104, -52, 208, 104] };
@@ -1137,7 +1198,7 @@ const PET_USES = { fir: "admire", bed: "nap", cush: "nap", ghammock: "nap", bowl
 const PET_TABLE_INSET = 21;
 const petFloor = y => 128 + .31 * (y - 330);
 const PET_BEDS = { b_box: [31, 122, 1.34], b_basket: [26, 124, 1.23], b_round: [14, 124, 1.18],
-  b_cave: [3, 120, 1.26], b_cloud: [18, 124, 1.17], c_round: [9, 138, 1.42],
+  b_cave: [3, 120, 1.26], b_cloud: [18, 124, 1.17], b_quilt: [22, 124, 1.2], c_round: [9, 138, 1.42],
   c_heart: [8, 138, 1.42], c_star: [9, 138, 1.32], c_bean: [12, 138, 1.27],
   c_sun: [11, 138, 1.37], gm_nest: [37, 140, 1],
   gm_rope: [37, 140, 1], gm_stripe: [37, 140, 1], gm_rainbow: [37, 140, 1] };
@@ -1945,7 +2006,7 @@ const petSpringToy = id => id === "gy_butterfly" || id === "y_plume";
 const PET_MEAL = {
   kb_duck: [-17, -17],
   d_basic: [0, -21], d_double: [-14, -18], d_gold: [2, -26],
-  kb_fish: [0, -16], kb_twin: [-14, -18], kb_stand: [-14, -26], kb_fountain: [-13, -14],
+  kb_blossom: [0, -16], kb_fish: [0, -16], kb_twin: [-14, -18], kb_stand: [-14, -26], kb_fountain: [-13, -14],
 };
 function petMeal(at) {
   const [x, y] = PET_MEAL[at.id];
@@ -2743,8 +2804,8 @@ function petMotion(p) {
 // curled cats still have a fingertip-sized target.
 function petBox(m = petMotion(pet)) {
   const { k, ox, oy } = roomAt, { x, y, s, wake, roll } = m;
-  const w = Math.max(44, k * s * (0.83 - 0.21 * wake + 0.18 * roll));
-  const h = Math.max(44, k * s * (0.83 + 0.13 * wake));
+  const w = Math.max(MIN_TAP, k * s * (0.83 - 0.21 * wake + 0.18 * roll));
+  const h = Math.max(MIN_TAP, k * s * (0.83 + 0.13 * wake));
   const extra = k * s * 0.42 * m.scratch;
   const box = m.box || (m.box = {});
   box.x = ox + x * k - w / 2; box.y = oy + y * k - h * .54 - extra;
@@ -3371,7 +3432,7 @@ function visitButton(sp, p) {
       site ? firRect(site) : sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
     const extra = bounds ? SPOT_AT[sp].box[1] - bounds[1] : 0;
     box = visitBoxes[sp] = { bounds, ...tapBox(ox + x * k, oy + (y - extra) * k, w * k, (h + extra) * k),
-      k, ox, oy, site, visit: sp, onTap: () => petVisit(sp) };
+      k, ox, oy, site, visit: sp, label: "Visit " + (sp === "sun" ? "sunbeam" : sp === "fir" ? "Christmas tree" : t("rs_" + sp)), onTap: () => petVisit(sp) };
   }
   if (petFront(sp)) {
     const pivot = petVisibleToy(p, sp)?.pivot;
@@ -3386,7 +3447,7 @@ function petButtons(p, box) {
   const spots = petSpots(p.spots || (p.spots = []));
   if (spots.includes("sun")) visitButton("sun", p);
   for (const sp of spots) if (sp !== "sun" && (!petFront(sp) || p.at?.sp === sp)) visitButton(sp, p);
-  box.bean = p.life; box.onTap = petCat;
+  box.bean = p.life; box.onTap = petCat; box.label = "Pet " + catName(S.hero);
   buttons.push(box);
   for (const sp of spots) if (petFront(sp) && p.at?.sp !== sp) visitButton(sp, p);
 }
@@ -3414,12 +3475,7 @@ function drawChristmasGift(x, y, w, beat) {
   drawPresent(cx + 57, y + 179, 34, true);
   fitLabel(t("xmas_set"), cx, y + 211, 16, w - 26, INK, 800);
   fitLabel(t("xmas_saved"), cx, y + 232, 14, w - 26, SOFT, 700);
-  const bw = (w - 48) / 2;
-  pillButton(x + 18, y + 252, bw, 46, t("done"), () => { overlay = null; }, false);
-  pillButton(cx + 6, y + 252, bw, 46, t("xmas_wear"), () => {
-    S.hat = "santa"; S.neck = "sweater"; tryOn = null;
-    save(); overlay = null; sfx.magic();
-  }, true);
+
 }
 
 /* ---------- the daily cat gift ----------
@@ -3484,7 +3540,7 @@ function drawRoomTabs(y) {
     pillButton(x, y, tw, 40, t("room_" + i), () => {
       if (!open) { toast(t("room_locked", t("room_" + i), ROOM_OPEN_AT[i])); sfx.no(); return; }
       if (S.roomView !== i) { S.roomView = i; save(); }
-    }, open && curRoom() === R, { fill: open ? "#FFFFFF" : "rgba(255, 255, 255, 0.5)", text: 0.34 });
+    }, open && curRoom() === R, { inset: open ? 0 : 14, state: open && curRoom() === R, label: open ? t("room_" + i) : t("room_locked", t("room_" + i), ROOM_OPEN_AT[i]), fill: open ? "#FFFFFF" : "rgba(255, 255, 255, 0.5)", text: 0.34 });
     if (!open) {                                              // a small padlock
       const lx = x + tw - 13, ly = y + 20;
       ctx.strokeStyle = SOFT; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(lx, ly - 2, 3.2, Math.PI, 0); ctx.stroke();
@@ -3513,13 +3569,13 @@ function roomLayout(side = 0) {
     const k = (side - 32) / RW;
     return { k, ox: 16, oy: (H + topY - safeArea().b - RH*k) / 2 };
   }
-  const top = topY + 104, full = tabTop() - 66 - 22 * roomHint;
+  const top = topY + (shortWide() ? 58 : 104), full = tabTop() - 66 - 22 * roomHint;
   if (roomPreviewWidth() && H < 560) {
     // Keep the navigation tabs in place, with the controls alongside the
     // room instead of taking another row out of its height.
     const k = Math.min((W - 300) / RW, Math.max(88, tabTop() - top - 14) / RH);
-    const panel = RW * k + 32;
-    return { k, ox: 16, oy: top + 3, panel };
+    const panel = Math.max(W * .45, RW * k + 32);
+    return { k, ox: (panel - RW * k) / 2, oy: top + 3, panel };
   }
   const bottom = lerp(full, Math.min(full, Math.max(H - sheetSize().h - 8, top + (full - top) * 0.75)), petEase(roomFit));
   const availH = Math.max(60, bottom - top);
@@ -3586,15 +3642,15 @@ function drawRoomScreen() {
   const R = curRoom();
   if (overlay?.kind === "roompick" && roomPreviewWidth() && cardAge(overlay) >= CARD_IN) return;
   coinPill(16, topY + 11);
-  buttons.push({ x: 16, y: topY + 6, w: 86, h: 44, onTap: () => openShop("room") });
-  fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
-  drawRoomTabs(topY + 52);
+  buttons.push({ x: 16, y: topY + 2, w: 86, h: 48, label: t("shop"), onTap: () => openShop("room") });
+  if (!shortWide()) fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
+  drawRoomTabs(topY + (shortWide() ? 5 : 52));
   const tb = tabTop();
   drawRoomView(R);
   const panel = roomAt.panel || 0, cx = (W + panel) / 2;
-  const by = panel ? (topY + 104 + tb) / 2 - 15 : tb - 56;
+  const by = panel ? (topY + 58 + tb) / 2 - 15 : tb - 56;
   if (!decorating) {
-    if (!S.feather) label(t("feather_tip"), cx, by - 12, 14, INK, 700);
+    if (!S.feather && (panel || tb > topY + 275)) label(t("feather_tip"), cx, by - 12, 14, INK, 700);
     const bw = Math.min(200, W - panel - 64);
     pillButton(cx - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
   } else drawDecorChips(R, by, panel);
@@ -3683,22 +3739,30 @@ function drawRoomView(R, side = 0) {
     const photo = R.id === "bedroom" && roomShow("pic") === "p_photo";
     const taps = order.taps;
     for (const [sp, r] of taps) buttons.push({ ...tapBox(ox + r[0] * k, oy + r[1] * k, r[2] * k, r[3] * k),
-      onTap: sp === "pic" && photo ? changeRoomPhoto : () => openPicker(sp), spotTap: true });
+      label: sp === "pic" && photo ? "Change photo" : "Decorate " + t("rs_" + sp), onTap: sp === "pic" && photo ? changeRoomPhoto : () => openPicker(sp), spotTap: true });
     if (photo && !roomPhoto) {
       const cx = ox + SPOT_AT.pic.x * k, cy = oy + 103 * k, width = Math.min(130, 150 * k);
       rr(cx - width / 2, cy - 10, width, 20, 10); fs("#FFFDF5", "#C98E58", 1.5);
       fitLabel(t("photo_add"), cx, cy + 1, 14, width - 8, INK, 800);
-      buttons.push({ x: cx - width / 2, y: cy - 22, w: width, h: 44, onTap: changeRoomPhoto, spotTap: true });
+      buttons.push({ x: cx - width / 2, y: cy - 24, w: width, h: 48, label: t("photo_add"), onTap: changeRoomPhoto, spotTap: true });
     }
   }
   petButtons(p, petBounds);
+  // The scenery has depth, but its tap areas stop at the navigation.
+  const top = side ? topY : topY + (shortWide() ? 54 : 102);
+  const bottom = side ? H - safeArea().b : tabTop() - (roomAt.panel ? 0 : 58);
+  for (const b of buttons) if (b.spotTap || b.visit || b.bean) {
+    b.w = Math.max(MIN_TAP, b.w); b.h = Math.max(MIN_TAP, Math.min(b.h, bottom - top));
+    b.x = Math.max(0, Math.min(b.x, (side || W) - b.w));
+    b.y = Math.max(top, Math.min(b.y, bottom - b.h));
+  }
 }
 // The row of names under the room while decorating: the Style first, then every spot. Too many to
 // fit: it slides, with a soft arrow at the end that has more. Tapping a name lights up its spot and
 // opens its picker. Done is always at the right.
 function drawDecorChips(R, y, panel = 0) {
   const doneW = 88, x0 = panel + 12, w = Math.max(60, W - panel - 24 - doneW - 8), ch = 44, gap = 8;
-  ctx.font = `800 13px ${FONT}`;
+  ctx.font = `800 ${readingSize(14)}px ${FONT}`;
   const list = decorList(R), sizes = list.map(d => Math.max(64, ctx.measureText(chipName(d)).width + 30));
   const total = sizes.reduce((sum, cw) => sum + cw + gap, -gap), max = Math.max(0, total - w);
   rowScroll.decor = Math.max(0, Math.min(max, rowScroll.decor || 0));
@@ -3716,7 +3780,7 @@ function drawDecorChips(R, y, panel = 0) {
       else { ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
       label(chipName(d), cx + cw / 2, y + ch / 2 + 1 + down, 13, INK, 800);
       const l = Math.max(x0, cx), r = Math.min(x0 + w, cx + cw);
-      if (r - l >= 44) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: () => openPicker(d.spots[0]) });
+      if (r - l >= MIN_TAP) buttons.push({ x: l, y, w: r - l, h: ch + 4, label: chipName(d), state: on, onTap: () => openPicker(d.spots[0]) });
     }
     cx += cw + gap;
   });
@@ -3737,6 +3801,7 @@ function changeRoomPhoto() {
   pickRoomPhoto();
 }
 function placeThing(spot, id) {
+  if (id && (!roomOwns(id) || roomItem(id).spot !== spot)) return;
   if (spot === "pic") photoRequest++; // a later choice wins over a slow decode
   if (id) S.room.put[spot] = id; else delete S.room.put[spot];
   roomTry = null;
@@ -3761,6 +3826,7 @@ function pickThing(spot, id) {
     roomPop = { spot, t: time }; sfx.peek(); return;
   }
   const it = roomItem(id), name = t("ri_" + id);
+  if (it.level) return;
   askBuy({ name, price: it.price, pic: ["room", id] }, () => {
     if (!S.room.own.includes(id)) S.room.own.push(id);
     placeThing(spot, id);
@@ -3784,14 +3850,16 @@ function pickStyle(st) {
 }
 // A name in up to two lines that fit "maxW" at 14px.
 function twoLines(text, maxW) {
-  ctx.font = `700 14px ${FONT}`;
+  ctx.font = `700 ${readingSize(14)}px ${FONT}`;
   if (ctx.measureText(text).width <= maxW) return [text];
   const words = text.split(" ");
-  for (let n = words.length - 1; n > 0; n--) {
-    const a = words.slice(0, n).join(" ");
-    if (ctx.measureText(a).width <= maxW) return [a, words.slice(n).join(" ")];
+  let best = [text], width = Infinity;
+  for (let n = 1; n < words.length; n++) {
+    const a = words.slice(0, n).join(" "), b = words.slice(n).join(" ");
+    const longest = Math.max(ctx.measureText(a).width, ctx.measureText(b).width);
+    if (longest < width) { width = longest; best = [a, b]; }
   }
-  return [text];
+  return best;
 }
 function drawRoomPick() {
   const o = overlay, d = decorOf(o.spot), R = ROOMS[roomOfSpot(o.spot)], spot = d.style ? "" : d.spots[0];
@@ -3805,7 +3873,7 @@ function drawRoomPick() {
   // Leave only the visible room spots active behind the picker.
   buttons = buttons.filter(b => b.spotTap && (side || b.y < y - 8));
   if (!side) for (const b of buttons) {
-    b.y = Math.min(b.y, y - 52);
+    b.y = Math.min(b.y, y - 56);
     b.h = Math.min(b.h, y - 8 - b.y);
   }
   rr(side, y - 5, width, h + (side ? 10 : 40), 26); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
@@ -3815,13 +3883,16 @@ function drawRoomPick() {
   const textW = width - 20 - doneW - 26;
   leftLabel(d.style ? t("style") : t("rs_" + spot), side + 20, y + 25, 20, textW, INK);
   if (trying || roomTry?.spot !== spot) {
-    const tip = trying ? t("try_buy") : spot === "pic" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
+    const level = trying && roomItem(roomTry.id)?.level;
+    const tip = level ? t("keep_wait", level) : trying ? t("try_buy") : spot === "pic" && roomPut(spot) !== "p_lullaby" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
     label(tip, side + 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
   }
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
   // the tiles, in a row that slides when there are more than fit
+  // Keep the original tile order until she earns the keepsake.
+  const free = it => it.price === 0 && roomOwns(it.id);
   const ids = d.style ? R.styles.map(q => q.id) : [""].concat(ROOM_ITEMS.filter(it => it.spot === spot && (!it.secret || S.room.own.includes(it.id)))
-    .sort((a, b) => (b.price === 0) - (a.price === 0)).map(it => it.id));
+    .sort((a, b) => free(b) - free(a)).map(it => it.id));
   const gap = 8, x0 = side + 12, w = Math.max(60, width - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
   const cur = d.style ? (now ? now.id : null) : S.room.put[spot] || "";
   if (rowScroll.pick < 0) rowScroll.pick = Math.max(0, ids.indexOf(cur)) * (tw + gap) + tw / 2 - w / 2;   // the one in use shows
@@ -3846,7 +3917,9 @@ function drawRoomPick() {
     const lines = twoLines(st ? t("st_" + id) : id ? t("ri_" + id) : t("no_hat"), tw - 10);
     const ny = top + th * 0.55 + (lines.length > 1 ? 0 : 7);
     lines.forEach((ln, j) => fitLabel(ln, tx + tw / 2, ny + j * 15, 14, tw - 8, INK, 700));
-    if (!owned) {
+    const level = !st && !owned && roomItem(id).level;
+    if (level) fitLabel(t("level", level), tx + tw / 2, top + th - 13, 14, tw - 6, "#914B10", 800);
+    else if (!owned) {
       const num = String(st ? styleCost(st) : roomItem(id).price);
       ctx.font = `800 14px ${FONT}`;
       const lx = tx + tw / 2 - (ctx.measureText(num).width + 16) / 2, ly = top + th - 13;
@@ -3854,7 +3927,9 @@ function drawRoomPick() {
       label(num, lx + 16, ly, 14, INK, 800, "left");
     }
     const l = Math.max(x0, tx), r = Math.min(x0 + w, tx + tw);
-    if (r - l >= 44) buttons.push({ x: l, y: ty, w: r - l, h: th, onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
+    if (r - l >= MIN_TAP) buttons.push({ x: l, y: ty, w: r - l, h: th, state: on,
+      label: lines.join(" ") + (level ? ", preview, " + t("keep_wait", level) : owned ? "" : (tried ? ", buy for " : ", preview, ") + (st ? styleCost(st) : roomItem(id).price) + " coins"),
+      onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
   });
   ctx.restore();
   rowArrows("pick", x0, ty, w, th, Math.max(tw + gap, w - tw - gap));
@@ -3867,7 +3942,7 @@ function drawGiftCard() {
   buttons = [];
   const cw = Math.max(220, Math.min(310, W - 40)), ch = 316;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 68);
   if (o.christmas) fitLabel(t("xmas_title"), W / 2, y + 34, 23, cw - 28, INK, 900);
   else {
     fitLabel(t("gift_from", catName(o.key)), W / 2, y + 34, 21, cw - 30, INK, 900);
@@ -3877,6 +3952,16 @@ function drawGiftCard() {
     if (o.christmas) drawChristmasGift(x, y, cw, beat);
     else drawDailyGift(o, g, x, y, cw, ch, beat);
   });
+  const base = y - cardFoot();
+  if (!S.calm && o.t < PARCEL_START + REWARD_LAND) return;
+  if (!o.christmas) return pillButton(x + 28, base + ch - 66, cw - 56, 48, t("done"), () => { overlay = null; }, true);
+  const cx = W / 2;
+  const bw = (cw - 48) / 2;
+  pillButton(x + 18, base + 252, bw, 46, t("done"), () => { overlay = null; }, false);
+  pillButton(cx + 6, base + 252, bw, 46, t("xmas_wear"), () => {
+    S.hat = "santa"; S.neck = "sweater"; tryOn = null;
+    save(); overlay = null; sfx.magic();
+  }, true);
 }
 function drawDailyGift(o, g, x, y, cw, ch, beat) {
   const cx = W / 2;
@@ -3900,7 +3985,7 @@ function drawDailyGift(o, g, x, y, cw, ch, beat) {
       rewardLabel(t("gift_item_tip", t("room_" + roomOfSpot(roomItem(g.item).spot))), cx, line + 24, cw - 30, SOFT);
     }
   }
-  pillButton(x + 28, y + ch - 66, cw - 56, 48, t("done"), () => { overlay = null; }, true);
+
 }
 
 /* ---------- the gift week: 7 days, one for each Daily nap won; day 7 a big present ---------- */
@@ -3913,9 +3998,11 @@ function drawCalendar() {
   const o = overlay;
   buttons = [];
   const cw = Math.max(220, Math.min(330, W - 32)), gap = 8, bs = Math.floor((cw - 40 - 3 * gap) / 4);
-  const ch = 60 + 2 * (bs + 18) + gap + 112;
+  const tips = [t("cal_tip"), t("cal_tip2")].flatMap(text => wrapLines(text, cw - 28, 14, 700));
+  const pitch = 18 + S.textSize * 2;
+  const ch = 60 + 2 * (bs + 18) + gap + 86 + tips.length * pitch;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 68);
   label(t("cal_title"), W / 2, y + 34, 22, INK, 900);
   // The days she won the Daily nap this week. A finished week shows full until the next day; then a new
   // week starts. The next box says Today until today's Daily nap is won, then Tomorrow.
@@ -3951,8 +4038,7 @@ function drawCalendar() {
     if (next) fitLabel(won ? t("cal_next") : t("cal_today"), cx, by + 26, 10, bw - 6, "#9C3A00", 800);
   }
   const ty = y + 58 + 2 * (bs + 18 + gap) + 10;
-  fitLabel(t("cal_tip"), W / 2, ty, 12, cw - 28, SOFT, 700);
-  fitLabel(t("cal_tip2"), W / 2, ty + 17, 12, cw - 28, SOFT, 700);
-  pillButton(x + 24, y + ch - 60, cw - 48, 44, t("done"), () => { overlay = null; }, true);
+  tips.forEach((line, i) => fitLabel(line, W / 2, ty + i * pitch, 14, cw - 28, SOFT, 700));
+  pillButton(x + 24, y + ch - 60 - cardFoot(), cw - 48, 44, t("done"), () => { overlay = null; }, true);
   if (o.t < 0.25) buttons = [];
 }

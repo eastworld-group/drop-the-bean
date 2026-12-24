@@ -35,6 +35,7 @@ function drawLoadError() {
   fitLabel("Your progress hasn’t been changed.", W / 2, y + 84, 15, w - 24, SOFT, 700);
   pillButton(W / 2 - 90, y + 120, 180, 50, repairingShell ? "Checking…" : "Retry", retryShell, true);
   if (repairingShell) buttons = [];
+  if (typeof gameAccess !== "undefined") gameAccess.sync();
 }
 
 /* ---------- shared pieces ---------- */
@@ -43,7 +44,7 @@ Object.assign(WORDS.en, {
   paw_moves: "{0} steps", paw_one: "1 step",
   h_oneway: ["New: arrow tiles go one way.", "Slide onto and off an arrow in the direction it points."],
   daily_intro: "Play your first level to meet Daily nap.",
-  upright: "Turn your phone upright to keep playing",
+  upright: "Turn your device upright to keep playing.",
 });
 
 function coinPill(x, y, value = S.coins, bump = 0) {
@@ -121,6 +122,35 @@ function showLevel(i) { page = pageOf(Math.max(0, Math.min(LEVELS.length - 1, i)
 const TAB_H = 62;
 const TABS = [["levels", "t_levels"], ["mycat", "mycat"], ["home", "t_home"], ["room", "t_room"], ["album", "album"]];
 const tabTop = () => H - safeArea().b - TAB_H;          // where the tab bar starts: screens keep above it
+// A narrow split window can lose most of a phone's height. Scroll its
+// menu above the fixed tabs, including the native inputs and their hits.
+let menuScroll = null;
+function beginMenu() {
+  const minH = (shortWide() || (screen === "mycat" && !S.setup) ? 320 : 450) + safeArea().b + topY - 8;
+  if (H >= minH || screen === "game" || screen === "chapters" || screen === "room") {
+    menuScroll = null;
+    return;
+  }
+  const end = hasTabs() ? tabTop() : H - safeArea().b;
+  const offset = Math.min(minH - H, menuScroll?.owner === screen ? menuScroll.offset : 0);
+  menuScroll = { owner: screen, height: H, end, overflow: minH - H, offset };
+  H = minH;
+  ctx.beginPath(); ctx.rect(0, 0, W, end); ctx.clip(); ctx.translate(0, -offset);
+}
+function endMenu() {
+  if (!menuScroll) return;
+  const { height, end, offset } = menuScroll;
+  H = height;
+  const input = b => b && b.y >= offset && b.y + b.h <= end + offset ? { ...b, y: b.y - offset } : null;
+  if (screen === "mycat") nameBox = input(nameBox);
+  if (screen === "backup") {
+    playerBox = input(playerBox); codeBoxAt = input(codeBoxAt); restoreBoxAt = input(restoreBoxAt);
+  }
+  buttons = buttons.map(b => {
+    const y = Math.max(0, b.y - offset);
+    return { ...b, y, h: Math.min(b.y - offset + b.h, end) - y };
+  }).filter(b => b.h >= MIN_TAP);
+}
 const TAB_SCREENS = ["home", "levels", "room", "album"];
 const hasTabs = () => TAB_SCREENS.includes(screen) || (screen === "mycat" && S.setup);
 // Keep the old indicator until the new selection has been drawn once.
@@ -194,6 +224,7 @@ function drawTabBar() {
     if (mid) { ctx.fillStyle = on ? "#FFE9C7" : "#F3EEE6"; oval(cx, y + 22, 24, 20); ctx.fill(); }
     tabIcon(id, cx, y + 21, mid ? 1.15 : 1, on ? INK : "#7C84B0");
     fitLabel(box.title, cx, y + 47, 13, w - 4, on ? INK : SOFT, on ? 900 : 700);
+    box.label = box.title; box.state = on;
     placeButton(box, w * i, y, w, TAB_H + bottom);
   }
 }
@@ -201,6 +232,7 @@ function drawTabBar() {
 /* ---------- top bar: coins (opens the Shop), stars, and a quiet gear (Settings) ---------- */
 let shopFrom = "home", catFromShop = false, shopDecorating = false, backupFrom = "home";
 function openShop(from = screen) {
+  if (S.firstPlay) shopFilter(S.shop.filter);
   if (!catFromShop) {
     shopFrom = from;
     shopDecorating = from === "room" && decorating;
@@ -223,7 +255,7 @@ function readyChest(cx, y) {
   for (let n = 0; n < chapCount(); n++) if (chestReady(n)) {
     drawChest(cx, y + 26, 30, false);
     label(t("open_chest"), cx, y + 37, 14, "#602906", 800);
-    buttons.push({ x: cx - 34, y, w: 68, h: 46, onTap: () => openChest(n) });
+    buttons.push({ x: cx - 34, y, w: 68, h: 48, label: "Open chest for chapter " + (n + 1), onTap: () => openChest(n) });
     break;
   }
 }
@@ -236,31 +268,32 @@ function noticeFavorite(win) {
 // Home controls keep their slots. Re-evaluate eligibility every draw,
 // including gift priority and the cat that currently owns the hit zone.
 const homeUI = {
-  bank: { onTap: () => openShop(screen) },
+  bank: { label: "Open shop", onTap: () => openShop(screen) },
   shop: { text: .46, box: {} }, play: { text: .36, box: {} },
-  settings: { onTap: () => { overlay = { kind: "settings", t: 0, delay: 0 }; } },
+  settings: { label: t("settings"), onTap: () => { overlay = { kind: "settings", t: 0, delay: 0 }; } },
   cat: {}, daily: { onTap: () => {
     const pick = dailyIndex();
     if (pick < 0) toast(t("daily_intro"));
     else startLevel(pick, true);
   } },
   week: { onTap: () => { overlay = { kind: "calendar", t: 0, delay: 0, at: time }; } },
+  keepsakes: { label: "Keepsakes", onTap: openKeepsakes },
   chapter: { onTap: () => { showLevel(homeUI.next); goTab("levels"); } },
   start: () => startLevel(homeUI.next),
 };
 function topBar() {
   coinPill(16, topY + 2);
-  placeButton(homeUI.bank, 16, topY - 2, 86, 44);
+  placeButton(homeUI.bank, 16, topY - 3, 86, 48);
   const middle = (W - 44) / 2;
   if (screen === "home") {
     pillButton(middle - 32, topY + 2, 64, 34, WORDS.en.shop, openShop, false, homeUI.shop);
   } else readyChest(middle, topY - 2);
   starPill(W - 16 - 44 - 86, topY + 2);
   const gx = W - 16 - 22, gy = topY + 19;                     // the gear
-  ctx.strokeStyle = SOFT; ctx.fillStyle = SOFT; ctx.lineWidth = 3.2; ctx.lineCap = "round";
+  ctx.strokeStyle = secondaryInk; ctx.fillStyle = secondaryInk; ctx.lineWidth = 3.2; ctx.lineCap = "round";
   for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(gx + Math.cos(a) * 8, gy + Math.sin(a) * 8); ctx.lineTo(gx + Math.cos(a) * 12, gy + Math.sin(a) * 12); ctx.stroke(); }
   ctx.lineWidth = 3; oval(gx, gy, 8, 8); ctx.stroke();
-  placeButton(homeUI.settings, gx - 22, topY, 44, 44);
+  placeButton(homeUI.settings, gx - 24, topY - 3, 48, 48);
 }
 
 /* ---------- the stage ---------- */
@@ -817,8 +850,25 @@ cv.addEventListener?.("pointerup", beanUp);
 cv.addEventListener?.("pointercancel", beanUp);
 
 const homeCat = { tiltAt: -9, side: 1, squishT: -9, purr: 0, neck: {}, fx: [], box: null };
+function openKeepsakes() {
+  if (!S.keepsakesSeen) { S.keepsakesSeen = true; save(); }
+  overlay = { kind: "keepsakes", t: 0, delay: 0, at: time };
+}
+let welcomePending = null;
+function welcomeHome() {
+  if (welcomePending !== S || press || toastMsg || savePending || exitFrame) return;
+  welcomePending = null;
+  if (!S.setup || S.firstPlay || introduced === S || overlay || saveBlocked || !totalStars()) return;
+  if (xmasYear && S.xmasGift !== xmasYear) giveChristmasGift();
+  else if (!S.keepsakesSeen && roomOpen(2) && KEEPSAKES.some(it => S.stars[it.level - 1])) openKeepsakes();
+  else if (!S.shapesSeen && !S.shapes) {
+    S.shapesSeen = true; save();
+    openChoice("shapes")();
+  }
+  if (overlay) introduced = S;
+}
 function homeUpdate(dt, time = stageTime()) {
-  if (xmasYear && S.xmasGift !== xmasYear && S.setup && !overlay && !toastMsg && !saveBlocked) giveChristmasGift();
+  welcomeHome();
   const h = homeCat;
   if (!h.life || h.enter !== screenAt) {
     h.life = beanLife("home"); h.enter = screenAt; h.fx.length = 0;
@@ -1025,15 +1075,21 @@ function stageBackdrop(x, y, w, h) {
 }
 // Both scenes use the same cushion and paw line.
 function homeStage() {
-  const small = H < 600, playH = small ? 52 : 64;
+  const wide = shortWide(), small = H < 600, playH = small ? 52 : 64;
   const playY = tabTop() - (small ? 14 : 30) - playH;
   const lineY = playY - (small ? 44 : 56), stageTop = topY + (small ? 74 : 86);
+  if (wide) {
+    const stageH = tabTop() - stageTop - 10, cs = Math.min(195, stageH * .74), cx = W * .24;
+    const cushY = stageTop + stageH - cs * .22 - 24;
+    return { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * .4 };
+  }
+  const keepsakes = roomOpen(2);
   const prev = homeCat.stage;
-  if (prev && prev.cx === W / 2 && prev.stageTop === stageTop && prev.playY === playY && prev.small === small) return prev;
-  const stageH = Math.max(120, lineY - 10 - stageTop);
-  const cs = Math.max(80, Math.min(W * 0.66, stageH * 0.66, 260)), cx = W / 2;
+  if (prev && prev.cx === W / 2 && prev.stageTop === stageTop && prev.playY === playY && prev.small === small && prev.keepsakes === keepsakes) return prev;
+  const stageH = Math.max(120, lineY - 10 - stageTop - (keepsakes ? 48 : 0));
+  const cs = Math.max(80, Math.min(W * 0.66, stageH * 0.66, W >= 700 ? 390 : 260)), cx = W / 2;
   const cushY = stageTop + stageH - cs * 0.22 - (small ? 24 : 34);
-  return homeCat.stage = { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
+  return homeCat.stage = { keepsakes, small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
 }
 const PINK_BED = ["#C9667F", "#F6A9C0", "#FFE1EA"];
 function drawOpening(age) {
@@ -1124,12 +1180,35 @@ function continueCaption() {
   const spot = S.spot;
   return t("continue_level", spot.level + 1) + (spot.snoozed || (spot.timer ?? S.timer) ? " · Timed" : "");
 }
+function drawKeepsakes() {
+  buttons = [];
+  const earned = KEEPSAKES.filter(it => S.stars[it.level - 1]);
+  const list = earned.length ? earned : [KEEPSAKES[0]];
+  const w = Math.min(W - 32, 350 + S.textSize * 24), x = (W - w) / 2, step = 44 + S.textSize * 3;
+  const tip = earned.length ? t("keep_tip") : t("keep_wait", list[0].level);
+  const lines = wrapLines(tip, w - 32, 14, 700), pitch = readingSize(14) + 4;
+  const h = 136 + step * list.length + pitch * lines.length, y = Math.max(topY, (H - h) / 2);
+  scrollCard(x, y, w, h, 68);
+  overlay.detail = list.map(it => t("ri_" + it.id) + ", " + t("room_" + roomOfSpot(it.spot))).join(". ") + ". " + tip;
+  fitLabel(t(earned.length ? "keepsakes" : "keep_first"), W / 2, y + 29, 22, w - 30, INK, 900);
+  list.forEach((it, i) => {
+    const cy = y + 50 + (i + .5) * step;
+    if (!(i % 2)) { rr(x + 12, cy - step / 2, w - 24, step, 12); fs("#FFF5E3"); }
+    drawThingPreview(it.spot, it.id, x + 37, cy, step * .82);
+    label(t("ri_" + it.id), x + 63, cy, 15, INK, 800, "left", w - 166);
+    label(t("room_" + roomOfSpot(it.spot)), x + w - 22, cy, 14, SOFT, 700, "right", 78);
+  });
+  lines.forEach((line, i) => fitLabel(line, W / 2, y + 70 + step * list.length + i * pitch, 14, w - 28, SOFT, 700));
+  pillButton(x + 26, y + h - 64 - cardFoot(), w - 52, 48, t("done"), () => { overlay = null; }, true);
+}
+
 function drawHome() {
   const next = nextUnsolved();
   const { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
   topBar();
-  if (!opening) logo("Drop the Bean", W / 2, topY + (small ? 56 : 64), small ? 17 : 21);
-  stageBackdrop(16, stageTop, W - 32, stageH);
+  if (!opening) logo("Drop the Bean", cx, topY + (small ? 56 : 64), small ? 17 : 21);
+  const wide = shortWide(), mid = wide ? W * .73 : W / 2, panel = wide ? W * .52 : W;
+  stageBackdrop(16, stageTop, cx * 2 - 32, stageH);
   const warmth = S.calm ? 0 : catPulse(time - screenAt, 0.55);
   if (warmth) {
     animateUntil(screenAt + .55);
@@ -1152,18 +1231,21 @@ function drawHome() {
   if (!S.calm) for (const f of h.fx) particle("heart", f.x, f.y, 18, 1 - f.life / f.max, 2);
   fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
   homeUI.cat.bean = gift ? null : h.life;
+  homeUI.cat.label = gift ? "Open gift" : "Pet " + catName(S.hero);
   homeUI.cat.onTap = gift ? openGift : purrHome;
-  placeButton(homeUI.cat, cx - cs * .36, catY - cs * .55, cs * .72, cs * .95);
-  if (gift) buttons.push({ ...tapBox(gpx - gs * 0.8, gpy - gs * 1.25, gs * 1.6, gs * 1.45), onTap: openGift });
+  // The present and cat are one action. Keep clear of the corner buttons.
+  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - (homeFavorite ? 68 : 20) : cx - 108));
+  const start = Math.max(stageTop + (homeFavorite && !wide ? 50 : 0), catY - cs * .55);
+  placeButton(homeUI.cat, cx - half, start, 2 * half, Math.max(48, cushY + cs * .1 - start));
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ui = homeUI;
   const minute = Math.floor(Date.now() / 60000);
   if (ui.minute !== minute || ui.last !== S.daily.last || ui.streak !== S.daily.streak) {
-    ui.minute = minute; ui.last = S.daily.last; ui.streak = S.daily.streak;
+    ui.minute = minute; ui.day = todayKey(); ui.last = S.daily.last; ui.streak = S.daily.streak;
     ui.ready = !dailyDone(); ui.days = dailyStreak();
   }
-  const ready = ui.ready && (next !== 0 || S.stars[0] || levelsDone() > 0 || existingDaily(todayKey()) >= 0);
-  const px = 16 + 46, py = stageTop + stageH - 58, ps = small ? 44 : 56;
+  const ready = ui.ready && (next !== 0 || S.stars[0] || levelsDone() > 0 || existingDaily(ui.day) >= 0);
+  const px = wide ? mid - 85 : 62, py = wide ? lineY - (roomOpen(2) ? 108 : 60) : stageTop + stageH - 58, ps = small ? 44 : 56;
   if (ready && warmth) {
     ctx.globalAlpha = warmth * 0.55;
     glow(px, py, ps * 0.9, "#FFDC82");
@@ -1177,37 +1259,53 @@ function drawHome() {
   const streak = ui.days;
   fitLabel(ui.ready ? WORDS.en.daily : WORDS.en.daily_done, px, py + ps * 0.3 + 12, 13, 96, INK, 800);
   if (streak && !small) fitLabel(t("streak", streak), px, py + ps * 0.3 + 28, 13, 96, SOFT, 700);
+  ui.daily.label = ui.ready ? WORDS.en.daily : WORDS.en.daily_done;
   placeButton(ui.daily, px - 44, py - ps * .5, 88, ps + 30);
   // the gift week: a small present at the bottom right of the stage, the pillow's partner.
   // Tapping it shows the week (one day for each Daily nap won; day 7 is a big one).
-  const wx = W - 16 - 46, wr = ps * 0.36;
+  const wx = wide ? mid + 16 : W - 62, wr = ps * 0.36;
   ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(wx, py + 3, wr, wr); ctx.fill();
   ctx.fillStyle = "#FFF3D6"; oval(wx, py, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
   drawPresent(wx, py + wr * 0.5, wr * 0.9, false);
   fitLabel(WORDS.en.gift_week, wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
+  ui.week.label = WORDS.en.gift_week;
   placeButton(ui.week, wx - 36, py - ps * .5, 72, ps + 30);
 
-  readyChest(W - 58, stageTop + 8);
+  readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
   const fav = homeFavorite;
   if (fav && S.favorites.includes(fav.id) && !shopOwned(fav) && shopPrice(fav) <= S.coins) {
-    const fw = Math.min(212, W - 126), fy = stageTop + 9;
-    rr(25, fy, fw, 32, 16); fs("#FFFDF9");
+    const fw = wide ? 48 : Math.min(212, W - 126), fy = stageTop + 9;
+    rr(25, fy, wide ? 34 : fw, 32, 16); fs("#FFFDF9");
     ctx.fillStyle = "#DB426D"; drawHeart(42, fy + 17, 20);
-    fitLabel(t("shop_fave", fav.name, shopPrice(fav)), 35 + fw / 2, fy + 16, 14, fw - 38, INK);
-    buttons.push({ x: 25, y: fy - 6, w: fw, h: 44, onTap: () => {
+    if (!wide) fitLabel(t("shop_fave", fav.name, shopPrice(fav)), 35 + fw / 2, fy + 16, 14, fw - 38, INK);
+    buttons.push({ x: wide ? 18 : 25, y: fy - 8, w: fw, h: 48, label: t("shop_fave", fav.name, shopPrice(fav)), onTap: () => {
       openShop(); shopFilter("favorites"); shopSelect(fav); S.shop.scroll.favorites = 0;
     } });
   }
   // the chapter she is in, with a thin bar: tapping it opens the Levels tab
   ctx.save();
   if (toastMsg && !toastMsg.sticky) ctx.globalAlpha *= 1 - clamp01(toastProgress(toastMsg));
+  if (!S.stars[next] || S.spot) prepareBed(S.spot?.level ?? next);
+  if (roomOpen(2)) {
+    const item = KEEPSAKES.find(it => !S.stars[it.level - 1]);
+    const caption = item ? t("keep_next", item.level, t("ri_" + item.id)) : t("keepsakes");
+    const cy = lineY - 31, w = Math.min(288 + 24 * S.textSize, panel - 24);
+    rr(mid - w / 2, cy - 17, w, 34, 17); fs("#FFF6DF", "#E6B979", 1.5);
+    if (item) drawThingPreview(item.spot, item.id, mid - w / 2 + 23, cy, 26);
+    else drawStar(mid - w / 2 + 23, cy, 10, true);
+    fitLabel(caption, mid + 6, cy, 15, w - 68, "#834012", 800);
+    const end = mid + w / 2 - 17;
+    line([[end - 3, cy - 4], [end + 1, cy], [end - 3, cy + 4]], "#A46029", 2.3);
+    ui.keepsakes.label = t("keepsakes") + (item ? ", next " + caption : "");
+    placeButton(ui.keepsakes, mid - w / 2, cy - 24, w, 48);
+  }
   if (S.stars[next]) {
-    const title = "All " + LEVELS.length.toLocaleString("en-US") + " levels complete";
+    const title = "All " + counted(LEVELS.length.toLocaleString("en-US"), "level") + " complete";
     const choose = () => goTab("levels"), side = S.spot ? 134 : 88;
-    fitLabel(title, (W - side) / 2, lineY + 15, 16, W - side - 42, INK, 800);
-    pillButton(W - side - 16, lineY - 4, side, 36, S.spot ? "Choose a level" : t("album"), S.spot ? choose : openAlbum, false);
+    fitLabel(title, mid - side / 2, lineY + 15, 16, panel - side - 30, INK, 800);
+    pillButton(mid + panel / 2 - side - 12, lineY - 4, side, 36, S.spot ? "Choose a level" : t("album"), S.spot ? choose : openAlbum, false);
     ctx.restore();
-    pillButton(W / 2 - 130, playY, 260, playH, S.spot ? continueCaption() : "Choose a level", S.spot ? resumeSpot : choose, true, ui.play);
+    pillButton(mid - 130, playY, 260, playH, S.spot ? continueCaption() : "Choose a level", S.spot ? resumeSpot : choose, true, ui.play);
     return;
   }
   const ch = pageOf(next), from = ch * CHAPTER_SIZE, count = Math.min(CHAPTER_SIZE, LEVELS.length - from);
@@ -1218,20 +1316,21 @@ function drawHome() {
     ui.line = t("chapter_line", ch + 1, chapterName(ch), done, count);
     ui.caption = S.spot ? continueCaption() : t("play", next + 1);
   }
-  fitLabel(ui.line, W / 2, lineY + 10, 15, W - 40, INK, 800);
-  const bw = Math.min(200, W - 80);
-  rr(W / 2 - bw / 2, lineY + 24, bw, 6, 3); ctx.fillStyle = "rgba(20, 28, 90, 0.12)"; ctx.fill();
-  rr(W / 2 - bw / 2, lineY + 24, Math.max(6, bw * done / CHAPTER_SIZE), 6, 3); ctx.fillStyle = "#5C9E6E"; ctx.fill();
+  fitLabel(ui.line, mid, lineY + 10, 15, panel - 20, INK, 800);
+  const bw = Math.min(200, panel - 60);
+  rr(mid - bw / 2, lineY + 24, bw, 6, 3); ctx.fillStyle = "rgba(20, 28, 90, 0.12)"; ctx.fill();
+  rr(mid - bw / 2, lineY + 24, Math.max(6, bw * done / CHAPTER_SIZE), 6, 3); ctx.fillStyle = "#5C9E6E"; ctx.fill();
   ctx.restore();
-  placeButton(ui.chapter, W / 2 - bw / 2 - 20, lineY - 6, bw + 40, 44);
-  pillButton(W / 2 - 130, playY, 260, playH, ui.caption, S.spot ? resumeSpot : ui.start, true, ui.play);
+  ui.chapter.label = ui.line;
+  placeButton(ui.chapter, mid - bw / 2 - 20, lineY - 6, bw + 40, 48);
+  pillButton(mid - 130, playY, 260, playH, ui.caption, S.spot ? resumeSpot : ui.start, true, ui.play);
 }
 
 /* ---------- the Levels tab: the chapter banner and its 25 beds ---------- */
 function drawLevelsTab() {
   topBar();
   const next = nextUnsolved();
-  drawLevels(S.stars[next] ? -1 : next, topY + 52, tabTop() - 10);
+  drawLevels(S.stars[next] ? -1 : next, topY + (shortWide() ? 49 : 52), tabTop() - (shortWide() ? 5 : 10));
 }
 
 // Each level is a little cat bed. Finished levels have a cat asleep in them;
@@ -1255,18 +1354,18 @@ function levelBed(x, y, s, n, stars, isNext, pressed) {
   const text = String(n + 1);
   if (!stars && !isNext) {                                  // an empty bed, waiting
     ctx.fillStyle = mix(cushionCol, INK, 0.3); paw(x + s / 2, y + s * 0.3, s * 0.14);
-    label(text, x + s / 2, y + s * 0.6, Math.round(s * (text.length > 2 ? 0.27 : 0.32)), INK);
+    label(text, x + s / 2, y + s * 0.6, Math.round(s * (text.length > 2 ? 0.27 : 0.32)), INK, 800, "center", s - 6);
     return;
   }
   if (isNext && !stars) drawCat(x + s / 2, y + s * 0.5, s * 0.66, S.hero, { wake: 1, still: true, hop: 0, wag: 0, breath: 0, hat: S.hat, neck: S.neck, noShadow: true });
   else drawCat(x + s / 2, y + s * 0.44, s * 0.64, skin(CAST[(n * 3 + 1) % CAST.length]), { seed: n, noShadow: true, hat: hatFor(skin(CAST[(n * 3 + 1) % CAST.length])), neck: neckFor(skin(CAST[(n * 3 + 1) % CAST.length])) });
   // number tag
-  const numSize = Math.max(12, Math.round(s * 0.2)), th = numSize + 5;
-  ctx.font = `800 ${numSize}px ${FONT}`;
-  const tw = Math.max(th, Math.ceil(ctx.measureText(text).width) + 8);
+  const numSize = Math.max(12, Math.round(s * 0.2)), th = readingSize(numSize) + 3;
+  ctx.font = `800 ${readingSize(numSize)}px ${FONT}`;
+  const tw = Math.min(s + 2, Math.max(th, Math.ceil(ctx.measureText(text).width) + 8));
   rr(x - 2, y - 4, tw, th, th / 2); ctx.fillStyle = rim; ctx.fill();
   rr(x, y - 2, tw - 4, th - 4, th / 2); ctx.fillStyle = "#FFFFFF"; ctx.fill();
-  label(text, x + tw / 2 - 2, y + th / 2 - 4, numSize, INK);
+  label(text, x + tw / 2 - 2, y + th / 2 - 3, numSize, INK, 800, "center", tw - 6);
   if (stars) for (let k = 0; k < 3; k++) drawStar(x + s / 2 + (k - 1) * s * 0.22, y + s * 0.86, s * 0.095, k < stars);
   if (stars && S.perfect[n]) {                               // 3 stars with no powerups: a paw stamp
     const pr = s * 0.15, px = x + s - pr * 0.8, py = y + pr * 0.8;
@@ -1282,8 +1381,8 @@ function drawLevels(next, y0, y1) {
   const TH = look();                                        // the page being shown sets the colors of the whole screen
 
   // which chapter, with arrows to turn the page
-  roundButton(18, y0 + 2, 40, "back", () => { page--; }, { dim: page === 0 });
-  roundButton(W - 18 - 40, y0 + 2, 40, "fwd", () => { page++; }, { dim: page === pages - 1 });
+  roundButton(18, y0 + 2, 40, "back", () => { page--; }, { label: "Previous chapter", dim: page === 0 });
+  roundButton(W - 18 - 40, y0 + 2, 40, "fwd", () => { page++; }, { label: "Next chapter", dim: page === pages - 1 });
   // the banner: tapping it opens the list of every chapter
   ctx.save();
   const bw = Math.max(60, W - 2 * (18 + 40 + 10)), bx = W / 2 - bw / 2, down = pressFeedback(bx, y0 + 2, bw, 40);
@@ -1291,16 +1390,16 @@ function drawLevels(next, y0, y1) {
   rr(bx, y0 + 2 + down, bw, 40, 20); ctx.fillStyle = TH.tray; ctx.fill();
   fitLabel(chapterName(page), W / 2 - 8, y0 + 16 + down, 15, bw - 44, "#FFFFFF", 800);
   const from = page * CHAPTER_SIZE + 1, to = Math.min(LEVELS.length, (page + 1) * CHAPTER_SIZE);
-  label(`${from} - ${to}`, W / 2 - 8, y0 + 32 + down, 12, "#FFFFFF", 700);
+  label(`${from} - ${to}`, W / 2 - 8, y0 + 33 + down, 12, "#FFFFFF", 700);
   ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round";   // a small "list" sign
   for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(bx + bw - 30, y0 + 15 + k * 6 + down); ctx.lineTo(bx + bw - 16, y0 + 15 + k * 6 + down); ctx.stroke(); }
   ctx.restore();
-  buttons.push({ x: bx, y: y0 + 2, w: bw, h: 44, onTap: openChapters });
+  buttons.push({ x: bx, y: y0, w: bw, h: 48, label: "Choose chapter, " + chapterName(page), onTap: openChapters });
 
   // 25 level buttons
   const room = y1 - (y0 + 54), landscape = room < 256 && W >= 500;
   const colsN = landscape ? 9 : 5, rowsN = Math.ceil(CHAPTER_SIZE / colsN), gap = landscape ? 6 : 10;
-  const bs = Math.max(24, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (room - gap * (rowsN - 1)) / rowsN)));
+  const bs = Math.max(MIN_TAP - gap, Math.floor(Math.min(62, (W - 40 - gap * (colsN - 1)) / colsN, (room - gap * (rowsN - 1)) / rowsN)));
   const gw = colsN * bs + (colsN - 1) * gap, x0 = (W - gw) / 2;
   const top = y0 + 54 + Math.max(0, Math.floor((room - rowsN * bs - (rowsN - 1) * gap) / 2));
   for (let i = 0; i < CHAPTER_SIZE; i++) {
@@ -1322,7 +1421,7 @@ function drawLevels(next, y0, y1) {
       animateUntil(screenAt + 0.56);
     }
     ctx.restore();
-    buttons.push({ ...tapBox(bx, by, bs, bs + 4), onTap: () => startLevel(n) });
+    buttons.push({ ...tapBox(bx, by, bs, bs + 4), label: "Level " + (n + 1) + ", " + (S.stars[n] || 0) + (S.stars[n] === 1 ? " star" : " stars"), onTap: () => startLevel(n) });
   }
 }
 
@@ -1388,14 +1487,12 @@ const pickHat = id => pickWear("hat", id);
 
 // One row of cells, "cw" wide each. Too many to fit: the row slides, a soft arrow shows at each
 // end that has more, and tapping an arrow slides one screenful. cell(i, cx, y) draws cell i
-// centred on cx and returns what a tap on it does. "focus": the cell to show when the page opens.
+// centred on cx and returns its button details. "focus": the cell to show when the page opens.
 function drawRow(key, n, focus, y, cw, ch, cell) {
-  if (key === "outfits" && !S.setup && tryOn) {
-    label(S.coins + " coins to start", W - 20, y - 12, 14, INK, 800, "right");
-  }
-  const total = n * cw, fits = total <= W - 24;
-  const w = fits ? total : Math.max(1, Math.floor((W - 96) / cw)) * cw;
-  const x0 = (W - w) / 2, max = total - w;
+  const start = shortWide() ? Math.min(300, W * .39) : 0, width = W - start;
+  const total = n * cw, fits = total <= width - 24;
+  const w = fits ? total : Math.max(1, Math.floor((width - 96) / cw)) * cw;
+  const x0 = start + (width - w) / 2, max = total - w;
   if (myCatFresh) rowScroll[key] = (focus - Math.floor(w / cw / 2)) * cw;
   rowScroll[key] = Math.max(0, Math.min(max, rowScroll[key] || 0));
   const left = max > 0 ? x0 - rowScroll[key] : x0 + (w - total) / 2;
@@ -1409,7 +1506,7 @@ function drawRow(key, n, focus, y, cw, ch, cell) {
     const tap = cell(i, cx + cw / 2, y);
     ctx.restore();
     const l = Math.max(x0, cx), r = Math.min(x0 + w, cx + cw);
-    if (r - l >= 44) buttons.push({ x: l, y, w: r - l, h: ch + 4, onTap: tap });
+    if (r - l >= MIN_TAP) buttons.push({ x: l, y, w: r - l, h: ch + 4, ...tap });
   }
   ctx.restore();
   rowArrows(key, x0, y, w, ch, Math.max(cw, w - cw));
@@ -1421,7 +1518,8 @@ function rowArrows(key, x0, y, w, ch, page) {
   const back = rowScroll[key] > 1, forward = rowScroll[key] < max - 1;
   // Room rows draw to the edge. Trim drawing and taps to the same gutters.
   if (key === "pick" || key === "decor") {
-    const left = x0 + (back ? 38 : 0), right = x0 + w - (forward ? 38 : 0);
+    const gutter = key === "decor" ? 42 : 38;
+    const left = x0 + (back ? gutter : 0), right = x0 + w - (forward ? gutter : 0);
     const tile = key === "pick" ? sheetSize().tw : 0;
     let first = right, last = left;
     for (let i = buttons.length - 1; i >= 0; i--) {
@@ -1430,7 +1528,7 @@ function rowArrows(key, x0, y, w, ch, page) {
       const end = Math.min(b.x + b.w, right);
       b.x = Math.max(b.x, left);
       b.w = end - b.x;
-      if (b.w < 44 || (tile && !rowDrag && b.w < tile - .01)) {
+      if (b.w < MIN_TAP || (tile && !rowDrag && b.w < tile - .01)) {
         buttons.splice(i, 1);
         continue;
       }
@@ -1452,7 +1550,8 @@ function rowArrows(key, x0, y, w, ch, page) {
     ctx.fillStyle = "#FFFFFF"; oval(ax, ay, 14, 14); ctx.fill();
     ctx.strokeStyle = SOFT; ctx.lineWidth = 2.6; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath(); ctx.moveTo(ax - d * 2.5, ay - 5.5); ctx.lineTo(ax + d * 3, ay); ctx.lineTo(ax - d * 2.5, ay + 5.5); ctx.stroke();
-    buttons.push({ x: ax - 22, y, w: 44, h: ch + 4,
+    buttons.push({ x: ax - 24, y, w: MIN_TAP, h: ch + 4,
+      label: (d < 0 ? "Previous " : "More ") + (key === "pick" ? "items" : key === "decor" ? "spots" : key),
       onTap: () => { rowScroll[key] = Math.max(0, Math.min(max, rowScroll[key] + d * page)); } });
   }
 }
@@ -1473,28 +1572,28 @@ function cellPrice(cx, ly, num, star) {
 // Show the free cats first without changing anyone's Home animation seed.
 const PICKER_CATS = HEROES.slice().sort((a, b) => CAT_STARS[a] - CAT_STARS[b]);
 function drawMyCat() {
-  const s = safeArea(), setup = !S.setup;
+  const s = safeArea(), setup = !S.setup, choosing = setup || S.firstPlay;
   if (catFromShop) {
     roundButton(16, topY + 6, 44, "back", () => openShop("mycat"));
     coinPill(W - 102, topY + 11);
-    buttons.push({ x: W - 102, y: topY + 6, w: 86, h: 44, onTap: () => openShop("mycat") });
-  } else if (!setup) {
+    buttons.push({ x: W - 102, y: topY + 4, w: 86, h: 48, label: t("shop"), onTap: () => openShop("mycat") });
+  } else if (!choosing) {
     coinPill(16, topY + 11);
-    buttons.push({ x: 16, y: topY + 6, w: 86, h: 44, onTap: () => openShop("mycat") });
+    buttons.push({ x: 16, y: topY + 4, w: 86, h: 48, label: t("shop"), onTap: () => openShop("mycat") });
   }
   label(setup ? t("pick_cat") : t("mycat"), W / 2, topY + 28, 26, INK, 900);
 
   // Everything sits between the title and the tab bar (or the Start button). The big cat takes
   // whatever room is left, and no size can drop below its smallest value.
   const top = topY + 56 + (H >= 700 ? 18 : 4), bottom = setup ? H - s.b - 76 : tabTop() - 8, room = Math.max(0, bottom - top);
-  const tight = room < 300;
-  const cw = Math.max(68, Math.min(76, (W - 24) / 5.4));            // leave room for names like Wizard hat
-  const cellH = Math.max(tight ? 44 : 50, Math.min(80, room * 0.13)), head = tight ? 18 : 22, gap = tight ? 6 : 10;
-  const tipH = room >= 420 ? 24 : 0, bioH = room >= 520 ? 22 : 0;
-  const fixed = 50 + bioH + 2 * (head + cellH + gap) + tipH;
-  const preview = Math.max(56, Math.min(230, W * 0.6, room - fixed - 8));
+  const wide = shortWide(), panel = wide ? Math.min(300, W * .39) : W, tight = room < 300;
+  const cw = choosing ? Math.min(104, (W - (wide ? panel : 0) - 32) / 3) : S.textSize ? 92 : Math.max(68, Math.min(76, (W - 24) / 5.4));
+  const cellH = wide ? Math.max(48, Math.min(76, room / (choosing ? 1 : 2) - 30)) : Math.max(tight ? 44 : 50, Math.min(choosing ? 96 : 80, room * (choosing ? .21 : .13))), head = tight ? 18 : 22, gap = tight ? 6 : 10;
+  const tipH = !choosing && room >= 420 ? 24 : 0, bioH = choosing && room >= 220 || room >= 520 ? 22 : 0;
+  const fixed = 50 + bioH + (choosing ? 1 : 2) * (head + cellH + gap) + tipH;
+  const preview = wide ? Math.min(room - 62 - bioH, panel * .65) : Math.max(choosing ? 32 : 56, Math.min(W >= 700 ? 320 : 230, W * 0.6, room - fixed - 8));
   const spare = Math.max(0, room - fixed - preview), more = Math.min(14, spare * 0.12);   // a tall phone spreads things out a little
-  let y = top + Math.min(30, spare * 0.25);
+  let y = top + (choosing ? spare * .38 : Math.min(30, spare * 0.25));
 
   // Keep her paws in place while she tries on hats. A pointy one needs a little more room.
   const tryHat = tryOn?.slot === "hat" ? tryOn.id : inFlight(S.hat) ? purchase.before : S.hat;
@@ -1507,8 +1606,8 @@ function drawMyCat() {
     return Math.min(preview, (base - topY - 50) / height);
   }
   const ps = previousLook ? lerp(previousLook.size, sizeFor(tryHat), blend) : sizeFor(tryHat);
-  if (purchase) wearTarget(W / 2, base - ps * 0.52, ps);
-  cushion(W / 2, base - ps * 0.32, ps, PINK_BED);
+  if (purchase) wearTarget(panel / 2, base - ps * 0.52, ps);
+  cushion(panel / 2, base - ps * 0.32, ps, PINK_BED);
   if (myCatFresh || !portraitLife) {
     portraitLife = beanLife("mycat", () => .5);
     // Start the first touch from the unposed outfit preview.
@@ -1561,22 +1660,25 @@ function drawMyCat() {
   ctx.save();
   if (purchase) scaleAt(...purchase.target, purchaseScale());
   const hop = !S.calm && life.reaction?.zone === "surprised" ? beanOffsets(life).hop : 0;
-  contactShadow(W / 2, base - ps * .14, ps * .34, ps * .055, hop / 7);
-  beanDraw(life, W / 2, base - ps * .52, ps, S.hero, pose);
+  contactShadow(panel / 2, base - ps * .14, ps * .34, ps * .055, hop / 7);
+  beanDraw(life, panel / 2, base - ps * .52, ps, S.hero, pose);
   ctx.restore();
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
-  nameBox = { x: W / 2 - 105, y, w: 210, h: 44 };
+  const nameW = Math.min(210, panel - 20);
+  nameBox = { x: (panel - nameW) / 2, y, w: nameW, h: 48 };
   y += 50;
-  if (bioH) { fitLabel(t("b_" + S.hero), W / 2, y + 6, 14, W - 40, SOFT, 700); y += bioH; }
-  y += more;
+  if (bioH) { fitLabel(t(choosing ? "name_cat" : "b_" + S.hero), panel / 2, y + 6, 14, panel - 28, SOFT, 700); y += bioH; }
+  y = wide ? top : y + more;
+  const headingX = 20 + (wide ? panel : 0);
 
   // the cats: her own shows the name she gave it, the others their own names
-  label(t("tab_cats"), 20, y + head / 2 - 1, 15, INK, 800, "left");
+  const choices = choosing ? PICKER_CATS.filter(catOpen) : PICKER_CATS;
+  if (!choosing) label(t("tab_cats"), headingX, y + head / 2 - 1, 15, INK, 800, "left");
   y += head;
-  drawRow("cats", PICKER_CATS.length, Math.max(0, PICKER_CATS.indexOf(S.hero)), y, cw, cellH, (i, cx, yy) => {
-    const k = PICKER_CATS[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
+  drawRow("cats", choices.length, Math.max(0, choices.indexOf(S.hero)), y, cw, cellH, (i, cx, yy) => {
+    const k = choices[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
     cellBox(cx, yy, cw, cellH, on, false, locked);
     ctx.globalAlpha = locked ? 0.5 : 1;
     const was = previousLook ? previousLook.hero === k : on;
@@ -1584,13 +1686,23 @@ function drawMyCat() {
     drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k,
       { seed: HEROES.indexOf(k) * 1.7, wake, still: true, noShadow: true, wag: 0 });
     ctx.globalAlpha = 1;
-    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catName(k), cx, ly, 14, cw - 8, INK, 700);
-    return () => pickCat(k);
+    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(albumPreview(catName(k), cw - 6), cx, ly, 14, cw - 6, INK, 700);
+    return { label: locked ? t("cat_locked", CATS[k].name, CAT_STARS[k]) : catName(k), state: on, onTap: () => pickCat(k) };
   });
   y += cellH + gap + more;
+  if (choosing) {
+    myCatFresh = false;
+    delete myRows.outfits;
+    if (setup) pillButton(W / 2 - 120, H - s.b - 66, 240, 50, t("start"), () => {
+      S.setup = true;
+      S.firstPlay = !totalStars();
+      startLevel(0);
+    }, true);
+    return;
+  }
 
   // the outfits: hats first, then neck things. One of each can be worn together.
-  label(t("outfits"), 20, y + head / 2 - 1, 15, INK, 800, "left");
+  label(t("outfits"), headingX, y + head / 2 - 1, 15, INK, 800, "left");
   y += head;
   const outfits = OUTFITS.filter(q => !q.season || S[q.slot + "s"].includes(q.id));
   const wornAt = Math.max(0, outfits.findIndex(q => q.id === (S.hat || S.neck)));
@@ -1601,15 +1713,13 @@ function drawMyCat() {
     cellBox(cx, yy, cw, cellH, on, trying, false);
     drawCat(cx, yy + cellH * 0.46, Math.min(cw * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5, wag: 0,
       hat: hat ? q.id : "", neck: hat ? "" : q.id });
-    if (owned) fitLabel(t((hat ? "hat_" : "neck_") + q.id), cx, ly, 14, cw - 8, INK, 700); else cellPrice(cx, ly, String(q.price), false);
-    return () => pickWear(q.slot, q.id);
+    if (owned) fitLabel(q.id === "sweater" ? "Sweater" : t((hat ? "hat_" : "neck_") + q.id), cx, ly, 14, cw - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
+    return { label: t(q.slot + "_" + q.id) + (owned ? "" : (trying ? ", buy for " : ", preview, ") + q.price + " coins"), state: on, onTap: () => pickWear(q.slot, q.id) };
   });
   y += cellH + 4;
   if (tipH) fitLabel(tryOn ? t("buy_tip") : t("wear_tip"), W / 2, y + 12, 14, W - 32, SOFT, 700);
   myCatFresh = false;
 
-  // the first visit has a Start button; after that the tab bar takes you anywhere
-  if (setup) pillButton(W / 2 - 120, H - s.b - 66, 240, 50, t("start"), () => { S.setup = true; save(); go("home"); }, true);
 }
 
 /* ==================================================================
@@ -1633,7 +1743,10 @@ function agoText(ms) {
   const days = Math.floor((new Date(todayKey()) - new Date(todayKey(new Date(ms)))) / 86400000);
   return days <= 0 ? t("today") : days === 1 ? t("yesterday") : t("days_ago", days);
 }
-function markSaved() { S.saved.at = Date.now(); S.saved.levels = Object.keys(S.stars).length; save(); }
+function markSaved(owner, levels) {
+  if (owner !== S) return;
+  S.saved.at = Date.now(); S.saved.levels = levels; save();
+}
 
 // Save: a small text file holding the backup code. On an iPhone the share sheet
 // offers "Save to Files", Notes, Telegram and so on. Elsewhere the file downloads.
@@ -1642,19 +1755,23 @@ function saveToFile() {
   const text = "Drop the Bean save, " + day + (S.player ? ", " + S.player : "") + "\n\n" + code + "\n\n" +
     t("backup_skip") + " " + t("backup_photo") + "\nTo load it: Settings, then Name and saving, then Load a saved file.\n";
   const name = "drop-the-bean-save-" + day + ".txt";
-  const done = () => { markSaved(); toast(t("saved_ok")); sfx.coin(); };
+  const owner = S, levels = Object.keys(S.stars).length;
+  const done = () => {
+    if (owner !== S) return;
+    markSaved(owner, levels); toast(t("saved_ok")); sfx.coin();
+  };
   let file = null;
   try { file = new File([text], name, { type: "text/plain" }); } catch (e) { file = null; }
   if (file && navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
     navigator.share({ files: [file], title: "Drop the Bean save" }).then(done, err => {
       if (err && err.name === "AbortError") return;          // she closed the share sheet: nothing saved, no fuss
-      downloadFile(text, name, done);
+      if (owner === S) downloadFile(text, name);
     });
     return;
   }
-  downloadFile(text, name, done);
+  downloadFile(text, name);
 }
-function downloadFile(text, name, done) {
+function downloadFile(text, name) {
   try {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
     const a = document.createElement("a");
@@ -1663,7 +1780,8 @@ function downloadFile(text, name, done) {
   } catch (e) {                                              // last resort: copy the code itself
     return copyCode();
   }
-  done();
+  // A click gives no receipt. She can still copy the code to confirm a backup.
+  toast("Download requested. Check your files.");
 }
 // Load: she picks the saved file; if it holds a good save, a card asks before replacing anything.
 function loadFromFile() { fileInput.value = ""; fileInput.click(); }
@@ -1690,18 +1808,33 @@ function offerConflict() {
       // Also recover single, writer-specific copies made by earlier releases.
       const copies = record.local ? [record.local, record.remote] : [record];
       const choices = [S], seen = new Set([progressOf(JSON.parse(saveBody(S)))]);
-      let badges = S.legacyChapterStickers;
+      let badges = S.legacyChapterStickers, best = S.stats.bestChain, played = S.stats.time;
       for (const copy of copies) {
         const game = unpackSave(parseSave(JSON.stringify(copy)), null);
         badges = Math.max(badges, game.legacyChapterStickers);
+        best = Math.max(best, game.stats.bestChain);
+        played = Math.max(played, game.stats.time);
         const data = JSON.parse(saveBody(game)), id = progressOf(data);
         if (seen.has(id)) continue;
         seen.add(id);
         const merged = withPreferences(data, game, game, S);
         choices.push(unpackSave(merged, null));
       }
+      if (choices.length === 1) {
+        // Only retire a duplicate against a durable copy, under the writer lock.
+        const head = currentSave();
+        if (!head.stored || head.raw !== saveOrigins.get(S)?.raw || !seen.has(progressOf(parseSave(head.body)))) continue;
+        if (badges > head.game.legacyChapterStickers || best > head.game.stats.bestChain || played > head.game.stats.time) {
+          S.legacyChapterStickers = badges; S.stats.bestChain = best; S.stats.time = played;
+          try { if (!writeSave(head, saveBody(S))) continue; }
+          catch (e) { saveFailed(); continue; }
+        }
+        if (localStorage.getItem(key) === pair) localStorage.removeItem(key);
+        continue;
+      }
       opening = null;
       buttons = [];
+      introduced = S;
       overlay = { kind: "loadsave", key, pair, choices, badges, t: 0, delay: 0, at: time };
       return;
     } catch (e) { /* leave an unreadable recovery record intact */ }
@@ -1737,58 +1870,64 @@ async function useSave(got) {
   if (card?.key) savePending = true; // offer any remaining recovery copies on Home
 }
 function drawConflict(o) {
-  const w = Math.min(336, W - 24), h = Math.min(H - 12, 105 + 82 * o.choices.length);
-  const x = (W - w) / 2, y = (H - h) / 2;
-  card(x, y, w, h);
+  const w = Math.min(336, W - 24), h = 105 + 106 * o.choices.length;
+  const x = (W - w) / 2, y = Math.max(topY, (H - h) / 2);
+  const footer = y + h > H - safeArea().b - 8 ? 68 : 0;
+  scrollCard(x, y, w, h + footer, footer);
   fitLabel("Which game should we keep?", W / 2, y + 27, 19, w - 20, INK, 900);
   fitLabel("Only the game you choose will stay.", W / 2, y + 51, 14, w - 20, SOFT, 700);
   const row = (h - 91) / o.choices.length;
   o.choices.forEach((game, i) => {
     const p = game.spot || game.dailySpot;
-    const board = p ? (p.daily ? "Daily " : "Level ") + (p.level + 1) + " · " + p.board.slides + " steps" : "No open board";
+    const board = p ? (p.daily ? "Daily " : "Level ") + (p.level + 1) + " · " + counted(p.board.slides, "step") : "No open board";
     const top = y + 64 + i * row;
-    fitLabel(starSum(game) + " stars · " + game.coins + " coins · " + board, W / 2, top + 9, 14, w - 18, INK, 800);
-    pillButton(x + 24, top + 22, w - 48, Math.min(44, row - 24), i ? "Reopen game " + (i + 1) : "Keep current game",
-      () => useSave(game), i === 0);
+    fitLabel(counted(starSum(game), "star") + " · " + counted(game.coins, "coin"), W / 2, top + 9, 14, w - 18, INK, 800);
+    fitLabel(board, W / 2, top + 30, 14, w - 18, INK, 800);
+    pillButton(x + 24, top + 46, w - 48, Math.min(44, row - 24), i ? "Reopen game " + (i + 1) : "Keep current game",
+      () => useSave(game), i === 0, { label: (i ? "Reopen game " + (i + 1) : "Keep current game") + ", " + counted(starSum(game), "star") + ", " + counted(game.coins, "coin") + ", " + board });
   });
   if (o.error) fitLabel(o.error, W / 2, y + h - 17, 14, w - 16, INK, 800);
+  const end = y + h - cardFoot();
+  // Closing a short comparison must leave every recovery copy on disk.
+  if (footer) pillButton(x + 24, end + 6, w - 48, 44, "Decide later", () => { overlay = null; }, false);
   if (o.saving || time - o.at < 0.3) buttons = [];
 }
 const cardWake = o => S.calm || o.skipped ? 1 : easeInOutSine(cardAge(o) / 0.26);
 function drawLoadCard() {
   const o = overlay;
-  const stars = n => n + (n === 1 ? " star" : " stars");
+  const stars = n => counted(n, "star");
   buttons = [];
   if (o.choices) return drawConflict(o);
-  const cw = Math.max(220, Math.min(332, W - 32)), ch = Math.min(H - 8, 350);
+  const cw = Math.max(220, Math.min(332, W - 32)), ch = 350;
   const x = (W - cw) / 2, y = Math.max(4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 128);
   drawCat(W / 2, y + 42, 52, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
   fitLabel(t("load_sure"), W / 2, y + 88, 18, cw - 26, INK, 900);
   fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
   fitLabel(t("load_incoming", stars(starSum(o.got))), W / 2, y + 140, 16, cw - 26, INK, 800);
   backupLimits(y + 169, cw - 20);
   if (o.error) fitLabel(o.error, W / 2, y + 209, 14, cw - 16, INK, 800);
-  const by = y + 226;
+  const by = y + 226 - cardFoot();
   pillButton(x + 28, by, cw - 56, 46, t("load_yes"), () => useSave(o.got), true);
   pillButton(x + 28, by + 56, cw - 56, 40, t("load_no"), () => { overlay = null; }, false);
   if (o.saving || time - o.at < 0.3) buttons = [];           // no accidental double tap
 }
 
 async function copyCode() {
-  const code = makeCode();
+  const code = makeCode(), owner = S, levels = Object.keys(S.stars).length;
   codeBox.value = code;
   let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(code); copied = true; }
   } catch (e) { /* try the older way below */ }
+  if (owner !== S) return;
   if (!copied) {
     codeBox.focus(); codeBox.select();
     try { copied = document.execCommand("copy"); } catch (e) { /* she can still copy by hand */ }
     codeBox.blur();
   }
   if (!copied) { showCode = true; toast("Press and hold your code to copy it."); return; }
-  markSaved(); toast(t("saved_copy"));
+  markSaved(owner, levels); toast(t("saved_copy"));
 }
 function restoreFromCode() {
   const got = readCode(restoreBox.value);
@@ -1799,22 +1938,47 @@ function restoreFromCode() {
 
 function backupLimits(y, w) {
   fitLabel(t("backup_skip"), W / 2, y, 14, w, SOFT, 700);
-  fitLabel(t("backup_photo"), W / 2, y + 18, 14, w, SOFT, 700);
+  fitLabel(t("backup_photo"), W / 2, y + 21, 14, w, SOFT, 700);
 }
 function drawBackup() {
   const s = safeArea(), height = H - s.b - topY;
-  const codesOnly = showCode && height < 610;
+  const wide = shortWide(), codesOnly = showCode && (height < 654 || wide);
   roundButton(16, topY + 6, 44, "back", () => { if (codesOnly) showCode = false; else go(backupFrom); });
   fitLabel(t("backup"), W / 2, topY + 28, 24, W - 2 * 76, INK, 900);
   const bw = Math.min(320, W - 40), x = (W - bw) / 2;
   let y = topY + 74;
+  if (wide) {
+    const half = Math.min(340, W / 2 - 30), left = W / 2 - half - 12, right = W / 2 + 12;
+    if (codesOnly) {
+      playerBox = null;
+      backupLimits(y, W - 48);
+      [left, right].forEach((x, i) => {
+        fitLabel(t(i ? "have_code" : "your_code"), x + half / 2, y + 56, 15, half - 8);
+        const box = { x, y: y + 72, w: half, h: 58 };
+        if (i) restoreBoxAt = box; else codeBoxAt = box;
+        pillButton(x, y + 142, half, 44, t(i ? "restore" : "copy"), i ? restoreFromCode : copyCode, false);
+      });
+    } else {
+      codeBoxAt = restoreBoxAt = null;
+      const cx = left + half / 2;
+      label(t("your_name"), cx, y, 15);
+      playerBox = { x: left, y: y + 16, w: half, h: 48 };
+      const lines = [S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved"),
+        t("save_file_note"), t("backup_skip"), t("backup_photo")];
+      lines.forEach((line, i) => fitLabel(line, cx, y + 85 + i * 24, 14, half + 4, i ? SOFT : INK));
+      pillButton(right, y, half, 48, t("save_now"), saveToFile, true);
+      pillButton(right, y + 64, half, 48, t("load_file"), loadFromFile, false);
+      pillButton(right, y + 128, half, 44, t("or_code"), () => { showCode = true; codeBox.value = makeCode(); }, false);
+    }
+    return;
+  }
   if (codesOnly) {
     playerBox = null;
     backupLimits(y, bw);
     y += 44;
   } else {
     label(t("your_name"), W / 2, y, 14, INK, 800);
-    playerBox = { x, y: y + 12, w: bw, h: 44 };
+    playerBox = { x, y: y + 14, w: bw, h: 48 };
     y += 80;
     const short = height < 420;
     if (short) {
@@ -1840,13 +2004,13 @@ function drawBackup() {
   const room = H - s.b - y;
   const boxH = room > 300 ? 64 : 48;
   label(t("your_code"), W / 2, y, 13, INK, 800);
-  codeBoxAt = { x, y: y + 10, w: bw, h: boxH };
-  y += boxH + 18;
+  codeBoxAt = { x, y: y + 13, w: bw, h: boxH };
+  y += boxH + 21;
   pillButton(x, y, bw, 38, t("copy"), copyCode, false, { fill: "#FFFFFF", text: 0.42 });
-  y += 54;
+  y += 60;
   label(t("have_code"), W / 2, y, 13, INK, 800);
-  restoreBoxAt = { x, y: y + 10, w: bw, h: boxH };
-  y += boxH + 18;
+  restoreBoxAt = { x, y: y + 13, w: bw, h: boxH };
+  y += boxH + 21;
   pillButton(x, y, bw, 38, t("restore"), restoreFromCode, false, { fill: "#FFFFFF", text: 0.42 });
 }
 
@@ -1906,7 +2070,9 @@ function shopUsing(q) {
   return false;
 }
 const shopRetail = q => q.kind === "style" ? q.item.put.reduce((sum, id) => sum + roomItem(id).price, 0) : q.item.price;
+const shopLocked = q => q.kind === "room" && q.item.level && !shopOwned(q);
 function shopPrice(q) {
+  if (shopLocked(q)) return Infinity; // exclude from affordable items and coin reminders
   if (q.kind === "style") return styleCost(q.item);
   if (q.kind === "set") {
     const credit = q.parts.reduce((sum, p) => sum + shopRetail(p) - shopPrice(p), 0);
@@ -1954,6 +2120,7 @@ function shopSelect(q) {
   if (shopWear(q)) shopTry[q.kind] = q.id;
 }
 function shopFilter(filter) {
+  if (S.firstPlay && ["hat", "neck", "sets"].includes(filter)) filter = "help";
   if (S.shop.filter !== "favorites") lastFilter = S.shop.filter;
   if (["hat", "neck", "sets"].includes(filter)) S.shop.outfits = filter;
   if (ROOMS.some(r => r.id === filter)) S.shop.room = filter;
@@ -2023,7 +2190,7 @@ function drawPurchase() {
 function shopAction(id) {
   if (overlay || screen !== "shop") return;
   const q = shopList(S.shop.filter).find(it => it.id === id);
-  if (!q || shopUsing(q)) return;
+  if (!q || shopUsing(q) || shopLocked(q)) return;
   if (q.kind === "set") {
     if (!shopOwned(q)) askBuy({ name: q.name, price: shopPrice(q), pic: ["set", id] }, () => takeCollection(q));
   } else if (q.kind === "pu") buyPowerup(id);
@@ -2082,12 +2249,14 @@ function shopArt(q, x, y, size) {
   }
 }
 function shopStatus(q) {
+  if (shopLocked(q)) return t("level", q.item.level);
   if (shopUsing(q)) return t(shopWear(q) ? "wearing" : "placed");
   if (shopOwned(q)) return t("owned");
   if (shopPrice(q) > S.coins) return t("shop_need", shopPrice(q) - S.coins);
   return "";
 }
 function shopButtonText(q) {
+  if (shopLocked(q)) return t("keep_wait", q.item.level);
   if (shopUsing(q) || (q.kind === "set" && shopOwned(q))) return shopStatus(q);
   if (shopOwned(q)) return t(shopWear(q) ? "shop_wear" : "shop_place");
   const price = shopPrice(q);
@@ -2099,18 +2268,21 @@ function shopCard(q, x, y, w, h, selected) {
   const cx = x + w / 2;
   rr(x, y + 3, w, h, 17); fs(selected ? "#DE8D42" : "#A5BADF");
   rr(x, y, w, h, 17); fs(selected ? "#FFF1C6" : "#FFFDF9", selected ? "#E97F20" : null, 2.5);
-  const price = shopPrice(q), short = price > S.coins;
-  shopArt(q, cx, y + (short ? 21 : 29), short ? 32 : 43);
+  const price = shopPrice(q), short = !shopLocked(q) && price > S.coins;
+  const tight = h < 103;
+  shopArt(q, cx, y + (tight ? 16 : short ? 21 : 29), tight ? 25 : short ? 32 : 43);
   if (S.favorites.includes(q.id)) { ctx.fillStyle = "#D64069"; drawHeart(x + w - 14, y + 15, 19); }
-  const lines = twoLines(q.name, w - 10);
-  lines.forEach((line, i) => fitLabel(line, cx, y + (short ? 51 : 66) + (i - (lines.length - 1) / 2) * 15, 14, w - 8, INK, 800));
-  if (shopOwned(q) || !price) fitLabel(shopOwned(q) ? shopStatus(q) : t("get"), cx, y + 92, 14, w - 8, "#297454", 800);
+  const lines = twoLines(q.name, w - 10), extra = h - 105;
+  lines.forEach((line, i) => fitLabel(line, cx, y + (tight ? 43 : short ? 51 : 66) + extra / 3 + (i - (lines.length - 1) / 2) * (15 + 2 * S.textSize), 14, w - 8, INK, 800));
+  const status = shopLocked(q) || shopOwned(q) ? shopStatus(q) : !price ? t("get") : "";
+  if (status) fitLabel(status, cx, y + 92 + extra, 14, w - 8, shopLocked(q) ? "#914B10" : "#297454", 800);
   else {
-    const py = y + (short ? 75 : 92);
+    const py = y + extra + (short ? 74 : 92);
     drawCoin(cx - (price >= 1000 ? 21 : 16), py - 1, 8);
     label(String(price), cx + 10, py, 15, short ? SOFT : "#904415", 800);
-    if (short) fitLabel(t("shop_short", price - S.coins), cx, y + 93, 14, w - 8, SOFT);
+    if (short) fitLabel(t("shop_short", price - S.coins), cx, y + 93 + extra, 14, w - 6, SOFT);
   }
+  return q.name + ", " + (status || price + " coins");
 }
 // Her room, cropped around the chosen spot. Draw directly in room units, without moving her pet.
 function shopRoomPreview(q, x, y, w, h) {
@@ -2135,7 +2307,7 @@ function shopRoomPreview(q, x, y, w, h) {
   } finally { roomTry = null; ctx.restore(); }
 }
 function shopPreview(q, x, y, w, h) {
-  const artW = Math.floor(w * 0.47), cx = x + artW / 2, tx = x + artW + (w - artW) / 2;
+  const artW = Math.floor(w * (w < 315 ? .41 : .47)), cx = x + artW / 2, tx = x + artW + (w - artW) / 2;
   const textW = w - artW - 16, mid = y + h / 2, small = h < 135;
   rr(x, y, w, h, 22); fs("#FFF8EA");
   if (!q) return;
@@ -2165,12 +2337,12 @@ function shopPreview(q, x, y, w, h) {
     if (set) q.parts.filter(shopDecor).forEach((p, i) => shopArt(p, cx + (i ? 1 : -1) * artW * 0.26, y + h * 0.81, h * 0.3));
   }
   ctx.restore();
-  const fx = x + w - 24, fy = y + 23, liked = S.favorites.includes(q.id);
+  const fx = x + w - 24, fy = y + 24, liked = S.favorites.includes(q.id);
   ctx.fillStyle = liked ? "#E74771" : "#FFFDF9"; drawHeart(fx, fy + 1, 29);
   ctx.lineWidth = 2.2; ctx.strokeStyle = "#C83C65"; ctx.stroke();
-  buttons.push({ x: fx - 22, y: fy - 22, w: 44, h: 44, onTap: () => shopFavorite(q) });
-  fitLabel(q.name, tx - 18, fy, 18, textW - 36, INK, 900);
-  const priceLine = shopStatus(q) || t("shop_cost", shopPrice(q));
+  buttons.push({ x: fx - 24, y: fy - 24, w: 48, h: 48, label: "Favorite " + q.name, state: liked, onTap: () => shopFavorite(q) });
+  rewardLabel(q.name, tx - 18, fy, textW - 36, INK, 18);
+  const priceLine = shopPrice(q) > S.coins && textW < 150 ? t("shop_short", shopPrice(q) - S.coins) : shopStatus(q) || t("shop_cost", shopPrice(q));
   if (shopWear(q)) {
     if (!small) {
       fitLabel(catName(S.hero), tx, mid - 10, 18, textW, INK, 800);
@@ -2204,29 +2376,31 @@ function shopTabs(labels, active, x, y, w, choose, secondary) {
     const left = x + i * step, on = id === active;
     fitLabel(t(name), left + step / 2, y + (unlock ? 14 : secondary ? 22 : 19), secondary ? 15 : 18, step - 9, on ? "#602906" : INK, on ? 900 : 700);
     if (unlock) fitLabel(t("shop_after", unlock), left + step / 2, y + 30, 14, step - 8, SOFT);
-    buttons.push({ x: left, y, w: step, h: 44, onTap: () => choose(id) });
+    buttons.push({ x: left, y, w: step, h: MIN_TAP, label: t(name) + (unlock ? ", " + t("shop_after", unlock) : ""), state: on, onTap: () => choose(id) });
   });
 }
 function drawShop() {
   const m = S.shop, f = m.filter, favorites = f === "favorites", ri = ROOMS.findIndex(r => r.id === f);
   const locked = ri >= 0 && !roomOpen(ri), help = f === "help";
-  const bottom = H - safeArea().b, wide = W > 570 && H < 520;
+  const bottom = H - safeArea().b, wide = shortWide();
   const w = Math.min(440, W - 28), x = (W - w) / 2;
-  roundButton(x + 3, topY + 2, 42, "back", leaveShop);
-  coinPill(x + w - 86, topY + 6);
-  label(t("shop"), W / 2, topY + 23, 26, INK, 900);
-  let y = topY + (bottom < 520 ? 48 : 51);
-  shopTabs([[m.outfits, "outfits"], [m.room, "t_room"], ["help", "shop_help"]], f, x, y, w, shopFilter);
-  y += 44;
+  roundButton(wide ? 13 : x + 3, topY + 2, 42, "back", leaveShop);
+  coinPill(wide ? W - 98 : x + w - 86, topY + 6);
+  if (!wide) label(t("shop"), W / 2, topY + 23, 26, INK, 900);
+  let y = topY + (wide ? 0 : 54);
+  const tabs = [[m.room, "t_room"], ["help", "shop_help"]];
+  if (!S.firstPlay) tabs.unshift([m.outfits, "outfits"]);
+  shopTabs(tabs, f, wide ? 74 : x, y, wide ? W - 182 : w, shopFilter);
+  y += MIN_TAP;
   if (!help && !favorites) {
     shopTabs(ri >= 0 ? ROOMS.map((r, i) => [r.id, "room_" + i, !roomOpen(i) && ROOM_OPEN_AT[i]]) :
       [["hat", "tab_hats"], ["neck", "neckwear"], ["sets", "collections"]], f, x, y, w, shopFilter, true);
-    y += 44;
+    y += MIN_TAP;
   }
   const list = shopList(f).filter(q => !m.affordable || shopPrice(q) <= S.coins);
   const selected = list.find(q => q.id === m.picks[f]) || list[0];
   const foot = bottom - (bottom < 520 ? 64 : 68), px = wide ? 12 : x, pw = wide ? W / 2 - 20 : w;
-  const ph = Math.max(92, Math.min(foot - y - (wide ? 12 : 160), bottom < 700 ? 170 : 184));
+  const ph = Math.max(100, Math.min(foot - y - (wide ? 12 : S.textSize ? 182 : 165), bottom < 700 ? 170 : 184));
   shopPreview(selected, px, y + 4, pw, ph);
   if (!selected) {
     fitLabel(locked ? t("shop_open", ROOM_OPEN_AT[ri], t("room_" + ri)) :
@@ -2239,25 +2413,27 @@ function drawShop() {
     rr(cx - 61, y + 13, 18, 18, 5); fs(on ? "#37775D" : "#FFFFFF", on ? "#37775D" : SOFT, 1.8);
     if (on) line([[cx - 57, y + 22], [cx - 53, y + 26], [cx - 47, y + 18]], "#FFFFFF", 2.5);
     fitLabel(name, cx + 13, y + 22, 15, width / 2 - 35, INK);
-    buttons.push({ x: left, y, w: width / 2, h: 44, onTap: action });
+    buttons.push({ x: left, y, w: width / 2, h: MIN_TAP, label: name, state: on, onTap: action });
   };
   toggle(gridX, t("affordable"), m.affordable, () => { m.affordable = !m.affordable; m.scroll = {}; shopVel = 0; });
   toggle(gridX + width / 2, t("favorites"), favorites, () => shopFilter(favorites ? lastFilter : "favorites"));
-  y += 44;
-  const step = 116, cw = (width - 18) / 3, height = foot - y;
-  shopBox = { x: gridX, y, w: width, h: height, max: Math.max(0, Math.ceil(list.length / 3) * step - height - 5) };
+  y += MIN_TAP;
+  const columns = width < 300 || S.textSize && width < 380 ? 2 : 3;
+  const height = foot - y, cw = (width + 9) / columns - 9;
+  const step = Math.min(S.textSize ? 128 : 116, Math.max(100, height + 4));
+  shopBox = { x: gridX, y, w: width, h: height, max: Math.max(0, Math.ceil(list.length / columns) * step - height - 5) };
   shopScroll(m.scroll[f] || 0);
   const scroll = m.scroll[f];
   ctx.save(); ctx.beginPath(); ctx.rect(gridX - 3, y, width + 6, height); ctx.clip();
-  const first = Math.floor(scroll / step) * 3, end = Math.min(list.length, Math.ceil((scroll + height) / step) * 3);
+  const first = Math.floor(scroll / step) * columns, end = Math.min(list.length, Math.ceil((scroll + height) / step) * columns);
   for (let i = first; i < end; i++) {
-    const q = list[i], left = gridX + i % 3 * (cw + 9), top = y + 2 + Math.floor(i / 3) * step - scroll;
+    const q = list[i], left = gridX + i % columns * (cw + 9), top = y + 2 + Math.floor(i / columns) * step - scroll;
     ctx.save();
-    pressFeedback(left, top, cw, 105);
-    shopCard(q, left, top, cw, 105, q === selected);
+    pressFeedback(left, top, cw, step - 11);
+    const label = shopCard(q, left, top, cw, step - 11, q === selected);
     ctx.restore();
-    const hit = Math.max(y, top), h = Math.min(foot, top + 109) - hit;
-    if (h >= 44) buttons.push({ x: left, y: hit, w: cw, h, onTap: () => { shopSelect(q); sfx.peek(); } });
+    const hit = Math.max(y, top), h = Math.min(foot, top + step - 7) - hit;
+    if (h >= MIN_TAP) buttons.push({ x: left, y: hit, w: cw, h, label, state: q === selected, onTap: () => { shopSelect(q); sfx.peek(); } });
   }
   ctx.restore();
   if (shopBox.max > 0) {
@@ -2276,7 +2452,7 @@ function drawShop() {
   if (disabled) {
     rr(x, foot + 5, w, 52, 26); fs("#FFF8EC");
     fitLabel(caption, W / 2, foot + 31, 18, w - 20, INK, 800);
-  } else pillButton(x, foot + 5, w, 52, caption, action, !!selected);
+  } else pillButton(x, foot + 5, w, 52, caption, action, !!selected, { label: selected ? caption + ", " + selected.name : caption });
 }
 
 /* ==================================================================
@@ -2345,15 +2521,15 @@ function drawChapters() {
     const [got, max] = chapterStars(n), tx = rx + h + 6, starsW = 84;
     const room = rw - h - starsW - 14;
     const season = n >= 60 && n < 72 ? " · " + (n < 66 ? "Bunk Beds" : "Sweet Dreams") : "";
-    leftLabel(t("chapter_n", n + 1) + (mine ? ".  " + t("you_here") : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
+    leftLabel(t("chapter_n", n + 1) + (mine ? (room < 180 ? " · Here" : ".  " + t("you_here")) : room < 200 ? "" : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterName(n), tx, y + 38 + down, 16, room, INK);
     const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);
-    if (bottom - top >= 44) buttons.push({ x: rx, y: top, w: rw, h: bottom - top, onTap: () => { page = n; go("levels"); } });
+    if (bottom - top >= MIN_TAP) buttons.push({ x: rx, y: top, w: rw - (chestReady(n) ? starsW : 0), h: bottom - top, label: t("chapter_n", n + 1) + ", " + chapterName(n) + ", " + t("stars_of", got, max), onTap: () => { page = n; go("levels"); } });
     if (chestReady(n)) {                                    // 3 stars on all 25: a treasure chest waits here
       const cx = rx + rw - starsW / 2, cy = y + h / 2 + down;
       drawChest(cx, cy + 4, 34, false);
       label(t("open_chest"), cx, cy + 22, 14, "#9C3A00", 800);
-      if (bottom - top >= 44) buttons.push({ x: rx + rw - starsW, y: top, w: starsW, h: bottom - top, onTap: () => openChest(n) });
+      if (bottom - top >= MIN_TAP) buttons.push({ x: rx + rw - starsW, y: top, w: starsW, h: bottom - top, label: "Open chest for chapter " + (n + 1), onTap: () => openChest(n) });
     } else {
       drawStar(rx + rw - starsW + 6, y + h / 2 + down, 9, got > 0);
       label(`${got} / ${max}`, rx + rw - starsW + 20, y + h / 2 + 1 + down, 14, INK, 800, "left");
@@ -2407,55 +2583,92 @@ function drawGuide() {
 // While a Helping Paw or a Hint is being aimed, this bar says what to tap. It takes the
 // place of the undo / timer / restart row, so nothing there can be hit by mistake.
 function drawAimBar() {
-  const x = 16, w = Math.max(120, W - 32), y = topY + 62, h = 44;
+  const { mid: center, w: width, y: top, compact } = controls;
+  const w = width - (compact ? 108 : 32), x = center - w / 2, y = top + (compact ? 0 : 62), h = 44;
   rr(x, y + 4, w, h, 22); ctx.fillStyle = "rgba(10, 16, 60, 0.25)"; ctx.fill();
   rr(x, y, w, h, 22); ctx.fillStyle = INK; ctx.fill();
   ctx.fillStyle = "#FFFFFF"; oval(x + 24, y + 22, 15, 15); ctx.fill();
   drawIcon(PU_ICON[aim][0], x + 24, y + 22, 0.62, PU_ICON[aim][1]);
   const mid = x + 44 + (w - 58) / 2;
-  fitLabel(t("aim_" + aim), mid, y + 15, 15, w - 62, "#FFFFFF", 800);
-  fitLabel(t("aim_cancel"), mid, y + 32, 12, w - 62, "rgba(255, 255, 255, 0.82)", 700);
+  const brief = w < 270;
+  const action = aim === "swipe" ? "Pick a block" : aim === "hint" ? "Pick a bed for a hint" : "Pick a bed for Paw";
+  fitLabel(brief ? action : t("aim_" + aim), mid, y + 13, 15, w - 62, "#FFFFFF", 800);
+  fitLabel(brief ? "Tap away to cancel" : t("aim_cancel"), mid, y + 33, 12, w - 62, "rgba(255, 255, 255, 0.82)", 700);
 }
 
-// A square counts as one step. Past the target the count stands on its own.
+// Keep the next star target visible until only one star is left.
 function stepCount() {
-  const goal = starMarks(L.best)[0];
-  const count = slides + (slides === 1 ? " step" : " steps");
-  return slides <= goal ? count + " · " + goal + " for" : count;
+  const goal = starMarks(L.best)[3 - starsNow()];
+  const count = counted(slides, "step");
+  return goal ? count + " · " + goal + " for" : count;
 }
-function drawClockPill(py) {
+function starTarget(mid, y, w, h) {
+  if (!overlay && !assist) buttons.push({ ...tapBox(mid - w / 2, y, w, h),
+    label: "Stars and treasure, " + counted(starsNow(), "star") + ", " + (attemptTimer ? clock(timeLeft) : counted(slides, "step")),
+    onTap: () => { paused = true; overlay = { kind: "stars", t: 0, delay: 0 }; } });
+}
+function drawClockPill(py, W) {
   const now = starsNow();
+  const width = attemptTimer ? Math.max(120, Math.min(208, W - 138)) : Math.min(234, W - 132);
+  starTarget(controls.mid, py, width, 38);
   if (!attemptTimer) {
-    const width = Math.min(234, W - 132), cy = py + 19;
+    const cy = py + 19;
     pill((W - width) / 2, py, width, 38);
-    const text = stepCount();
-    if (now < 3) label(text, W / 2, cy + 1, 16);
-    else {
-      const spacing = width < 200 ? 17 : 20;
-      const room = width - 3 * spacing - 20;
-      ctx.font = `800 15px ${FONT}`;
-      const left = (W - Math.min(room, ctx.measureText(text).width) - 3 * spacing - 6) / 2;
-      label(text, left, cy + 1, 15, INK, 800, "left", room);
-      for (let i = 0; i < 3; i++) drawStar(W - left - (2.5 - i) * spacing, cy, spacing * .42, true);
-    }
+    const text = width < 184 && now > 1 ? counted(slides, "step") + " / " + starMarks(L.best)[3 - now] : stepCount();
+    const spacing = width < 184 ? 14 : width < 200 ? 17 : 20, room = width - now * spacing - 20;
+    ctx.font = `800 ${readingSize(15)}px ${FONT}`;
+    const left = (W - Math.min(room, ctx.measureText(text).width) - now * spacing - 6) / 2;
+    label(text, left, cy + 1, 15, INK, 800, "left", room);
+    for (let i = 0; i < now; i++) drawStar(W - left - (i + .5) * spacing, cy, spacing * .42, true);
     return;
   }
   if (now < meterStars) meterJump = time;
   meterStars = now;
   const low = timeLeft <= 10 && timerOn;
-  const ph = 38, pw = Math.max(120, Math.min(208, W - 138)), px = W / 2 - pw / 2;
+  const ph = 38, pw = width, px = W / 2 - pw / 2;
   rr(px, py + 3, pw, ph, ph / 2); ctx.fillStyle = low ? "#C28430" : now === 3 ? "#8FB4E3" : now === 2 ? "#D9A441" : "#D9788A"; ctx.fill();
   rr(px, py, pw, ph, ph / 2); ctx.fillStyle = low ? "#FFD17A" : now === 3 ? "#FFFFFF" : now === 2 ? "#FFEDB8" : "#FFD9DE"; ctx.fill();
-  const tc = low ? "#734100" : INK, cx = px + 20, cy = py + ph / 2, sx = px + pw - 46;
+  const spacing = pw < 160 ? 15 : 22, sx = px + pw - spacing * 2;
+  const tc = low ? "#734100" : INK, cx = px + 18, cy = py + ph / 2;
   ctx.strokeStyle = tc; ctx.lineWidth = 2.4; ctx.lineCap = "round";
   oval(cx, cy, 8.5, 8.5); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(cx, cy - 4.5); ctx.lineTo(cx, cy); ctx.lineTo(cx + 3.5, cy + 2); ctx.stroke();
-  label(clock(timeLeft), px + 34, cy + 1, 18, tc, 800, "left");
+  label(clock(timeLeft), px + 32, cy + 1, 18, tc, 800, "left", sx - spacing - px - 44);
   const jump = S.calm ? 0 : Math.max(0, 1 - (time - meterJump) / 0.5);
   ctx.save();
   if (jump > 0) { const k = 1 + Math.sin(jump * Math.PI) * 0.12; ctx.translate(sx, py + ph / 2); ctx.scale(k, k); ctx.translate(-sx, -py - ph / 2); }
-  for (let k = 0; k < 3; k++) drawStar(sx + (k - 1) * 22, py + ph / 2, 8.5, k < now);
+  for (let k = 0; k < 3; k++) drawStar(sx + (k - 1) * spacing, cy, spacing * .4, k < now);
   ctx.restore();
+}
+
+function drawStarCard() {
+  buttons = [];
+  const w = Math.min(332, W - 32), x = (W - w) / 2, cx = W / 2, h = 352, y = Math.max(topY, (H - h) / 2);
+  scrollCard(x, y, w, h, 70);
+  label("Stars and treasure", cx, y + 34, 22, INK, 900);
+  const goals = attemptTimer ? [L.time / 2, L.time / 5] : starMarks(L.best);
+  const descriptions = [];
+  goals.forEach((goal, i) => {
+    const cy = y + 79 + i * 37;
+    for (let j = 0; j < 3; j++) drawStar(x + 32 + j * 22, cy, 10, j < 3 - i);
+    const text = attemptTimer ? "At least " + goal + " sec left" : counted(goal, "step") + " or fewer";
+    const rule = !i && snoozed ? "2 stars at most after Snooze" : text;
+    descriptions.push(counted(3 - i, "star") + ", " + rule);
+    label(rule, x + 103, cy, 16, INK, 800, "left", w - 115);
+  });
+  rr(x + 16, y + 146, w - 32, 48, 16); fs("#FFF1D3");
+  pawIcon(x + 40, y + 170, .88, "#B34A05");
+  label("Perfect", x + 66, y + 161, 15, INK, 900, "left");
+  label("3 stars with no helpers", x + 66, y + 180, 14, INK, 700, "left", w - 90);
+  const n = pageOf(levelIndex), [got, max] = chapterStars(n);
+  overlay.detail = descriptions.join(". ") + ". Perfect needs 3 stars with no helpers. Chapter " + (n + 1) +
+    " treasure needs 3 stars on every level. " + (S.chests.includes(n) ? "Chest opened" : t("stars_of", got, max));
+  drawChest(x + 44, y + 254, 40, S.chests.includes(n));
+  label("Chapter " + (n + 1) + " treasure", x + 78, y + 219, 16, INK, 900, "left", w - 94);
+  label("3 stars on every level", x + 78, y + 241, 14, SOFT, 700, "left", w - 94);
+  label(S.chests.includes(n) ? "Chest opened" : chestReady(n) ? "Ready to open" : t("stars_of", got, max),
+    x + 78, y + 262, 14, INK, 800, "left", w - 94);
+  pillButton(x + 22, y + h - 65 - cardFoot(), w - 44, 48, t("resume"), resumePlay, true);
 }
 
 // One cat on the floor: asleep, under a blanket, or behind a gate.
@@ -2463,7 +2676,8 @@ function drawFloorCat(r, c, cat, sc, wake) {
   const cx = gx + (c + 0.5) * cell, cy = gy + (r + 0.5) * cell, key = skin(cat.color);
   if (cat.hidden && !peeking()) { ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc); drawBlanket(0, 0, cell * 0.95, cat.seed); ctx.restore(); }
   else {
-    if (drag && drag.bed.color === cat.color) {                      // the held bed can take this one: soft glow
+    const match = drag && drag.bed.color === cat.color && !gateShut(cat);
+    if (match) {
       ctx.fillStyle = CATS[key].bed; ctx.globalAlpha = S.calm ? 0.28 : 0.28 + Math.sin(time * 7) * 0.1;
       rr(cx - cell / 2 + 3, cy - cell / 2 + 3, cell - 6, cell - 6, cell * 0.16); ctx.fill(); ctx.globalAlpha = 1;
     }
@@ -2474,21 +2688,26 @@ function drawFloorCat(r, c, cat, sc, wake) {
     const stir = S.calm ? 0 : 4 * wake * (1 - wake);
     // A nudge rocks her. When her own bed is picked up, she hears it: one ear, then the other.
     const jolt = S.calm ? 9 : time - (cat.joltT ?? -9), rock = catPulse(jolt, 0.2) - 0.5 * catPulse(jolt - 0.16, 0.2);
-    const mine = !S.calm && drag && drag.bed.color === cat.color ? (time - (drag.bed.popT ?? time) - cat.seed * 0.37 % 0.22) % 2.3 : 9;
+    const mine = !S.calm && match ? (time - (drag.bed.popT ?? time) - cat.seed * 0.37 % 0.22) % 2.3 : 9;
     const hear = catPulse(mine, 0.16) + 0.8 * catPulse(mine - 0.2, 0.18), hop = 0.05 * catPulse(mine - 0.02, 0.3);
     drawCat(cx + rock * (cat.joltX || 0) * cell * 0.055, cy + rock * (cat.joltY || 0) * cell * 0.055 + cell * (0.35 * press + 0.3 * (0.05 * Math.max(0, rock) - hop)), cell * 0.95, key, {
       seed: cat.seed, still: true, scale: sc * peek, hat: hatFor(key), neck: neckFor(key),
       nap: true, wake, wag: 0, breath: 1, breathe: S.calm ? 1 : undefined, sy: 1 - press - 0.05 * Math.max(0, rock) + hop, sx: 1 + 0.33 * press + 0.04 * Math.max(0, rock) - hop * 0.5,
       tilt: 0.085 * stir + 0.07 * rock * (cat.joltX || 0), earL: 0.58 * stir + 0.5 * rock + 0.7 * hear, earR: 0.28 * stir + 0.3 * rock + 0.45 * catPulse(mine - 0.2, 0.2),
     });
-    if (S.shapes) {
+    if (!S.shapes && (levelIndex < 2 || key === "f")) {
       const sx = cx + cell * 0.3, sy = cy + cell * 0.3, sr = cell * 0.15;
       ctx.fillStyle = CATS[key].dark; oval(sx, sy, sr + 1.5, sr + 1.5); ctx.fill();
       ctx.fillStyle = "#FFFFFF"; oval(sx, sy, sr, sr); ctx.fill();
-      ctx.fillStyle = key === "w" ? INK : CATS[key].bed; drawShape(key, sx, sy, sr * 0.58);
+      ctx.fillStyle = key === "w" ? INK : CATS[key].bed;
+      paw(sx, sy, sr * .87);
     }
   }
   if (gateShut(cat)) drawGate(cx, cy, cell * sc, skin(cat.gate));
+  if (S.shapes && (!cat.hidden || peeking())) {
+    const d = Math.min(cell * .29, cell / 2 - 10);
+    colorBadge(key, cx + d, cy + d, cell);
+  }
 }
 
 // The board, weather and transient UI share this frame's allowance.
@@ -2565,9 +2784,9 @@ const easeOutCubic = u => 1 - easeInCubic(1 - u);
 function comboLane(p, inset = safeArea().b) {
   const bed = p.bed, left = gx + bed.c * cell, top = gy + bed.r * cell;
   const [cx, cy] = bedCenter(bed, left, top);
-  const minY = topY + 112, maxY = H - inset - 100 - (hintWordsShown() ? 56 : 0);
+  const minY = controls?.side ? topY : controls?.compact ? topY + 52 : topY + 112, maxY = controls?.side ? H - inset : H - inset - 100 - (hintWordsShown() ? lessonHeight() : 0);
   const clear = (x, y, w, h) => {
-    if (x - w < 3 || x + w > W - 3 || y - h < minY || y + h > maxY) return false;
+    if (x - w < 3 || x + w > (controls?.side ? W - controls.w : W) - 3 || y - h < minY || y + h > maxY) return false;
     const hits = (px, py, r) => Math.abs(px - x) < w + r && Math.abs(py - y) < h + r;
     const tile = (r, c, pad = 0) => hits(gx + (c + .5) * cell, gy + (r + .5) * cell, cell * .5 + pad);
     const occupied = b => {
@@ -2627,7 +2846,7 @@ function comboLane(p, inset = safeArea().b) {
     if (best) {
       // Prefer the word to a bare number when it fits on a phone.
       if (mode === 3 && fallback && cell >= 36) break;
-      if (cell >= 50 || (Math.abs(best.x - cx) <= cell * 1.5 && Math.abs(best.y - cy) <= cell * 2))
+      if (Math.abs(best.x - cx) <= cell * 1.5 && Math.abs(best.y - cy) <= cell * 2)
         return p.lane = best;
       if (!fallback) fallback = best;
     }
@@ -2744,10 +2963,15 @@ function drawTurnCard() {
   rr(cx - 17, y + 22, 34, 54, 8); fs("#FFF1D3", INK, 2.5);
   pawIcon(cx, y + 46, 1, "#B34A05");
   line([[cx - 4, y + 69], [cx + 4, y + 69]], INK, 2);
-  fitLabel(t("upright"), cx, y + 104, 20, w - 36, INK, 800);
+  rewardLabel(t("upright"), cx, y + 104, w - 36, INK, 20);
   pillButton(cx - 104, y + 134, 208, 46, t("home"), goHome, true);
 }
 
+function pauseGame() {
+  if (overlay || finished || assist) return;
+  cancelCombo();
+  paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
+}
 function drawGame() {
   if (beforeTurn) {
     if (turnPrompt()) drawTurnCard();
@@ -2759,26 +2983,35 @@ function drawGame() {
   const hud = resultCard ? 1 - catEase(overlay.t, 0.22) : 1;
   ctx.save();
   ctx.globalAlpha = hud;
-  roundButton(16, topY + 6, 44, "pause", () => {
-    if (overlay || finished || assist) return;
-    cancelCombo();
-    paused = true; overlay = { kind: "pause", t: 0, delay: 0 };
-  });
-  drawJarButton(W - 60, topY + 6, 44);
-  if (H - topY >= 540) ctx.globalAlpha = 1;
-  if (overlay && overlay.kind === "route" && overlay.warn) {
-    fitLabel(t(starsNow() === 3 ? "route_short" : "route_warn"), W / 2, topY + 28, 16, W - 134, INK, 900);
-  } else fitLabel(isDaily ? t("daily") : t("level", levelIndex + 1), W / 2, topY + 28, 24, W - 144, INK, 900);
+  const { side, compact, w, mid, y, by } = controls;
+  const left = W - w, pauseSize = compact ? 36 : 44, inset = compact ? 7 : 16;
+  const py = y + (compact ? 5 : 6), jarX = W - inset - pauseSize;
+  roundButton(left + inset, py, pauseSize, "pause", pauseGame);
+  if (newRules.length && !overlay) ruleDot(left + inset + pauseSize - 4, py + 3);
+  drawJarButton(jarX, py, pauseSize);
+  const title = overlay?.kind === "route" && overlay.warn ? t(starsNow() === 3 ? "route_short" : "route_warn") :
+    isDaily ? t("daily") : t("level", levelIndex + 1);
+  if (!compact) fitLabel(title, mid, y + 28, 24, w - 130, INK, 900);
 
-  ctx.globalAlpha = hud;
-  // second row: undo, the clock with its stars, restart (or what to tap, while a powerup is being aimed).
-  // Each bed shows how many cats it still needs, so there is no "cats left" count.
   if (aim) drawAimBar();
   else {
-    const py = topY + 66;
-    roundButton(18, py - 1, 40, "undo", undo, { dim: !undoStack.length || !!overlay || !!assist });
-    roundButton(W - 18 - 40, py - 1, 40, "restart", requestRestart, { dim: !!overlay || !!assist });
-    drawClockPill(py);
+    const yy = compact ? py : y + 65, gap = compact ? 56 : 18, size = compact ? 36 : 40;
+    roundButton(left + gap, yy, size, "undo", undo, { dim: !undoStack.length || !!overlay || !!assist });
+    roundButton(W - gap - size, yy, size, "restart", requestRestart, { dim: !!overlay || !!assist });
+    if (compact) {
+      const width = w - 202;
+      starTarget(mid, y - 1, width, 48);
+      pill(mid - width / 2, y - 1, width, 48);
+      fitLabel(title, mid, y + 11, 16, width - 8, INK, 900);
+      const goal = starMarks(L.best)[3 - starsNow()], target = !attemptTimer && goal;
+      const value = attemptTimer ? clock(timeLeft) : counted(slides, "step") + (target ? " / " + goal : "");
+      const spacing = attemptTimer ? 16 : width < 140 ? 11 : 13;
+      const icons = spacing * 3;
+      fitLabel(value, mid - icons / 2 - 1, y + 33, 15, width - icons - 10, timeLeft <= 10 && attemptTimer ? "#A02740" : INK, 800);
+      if (icons) for (let i = 0; i < 3; i++) drawStar(mid + width / 2 - 3 - (2.5 - i) * spacing, y + 32, spacing * .46, i < starsNow());
+    } else {
+      ctx.save(); ctx.translate(left, 0); drawClockPill(yy + 1, w); ctx.restore();
+    }
   }
   ctx.restore();
 
@@ -2818,7 +3051,7 @@ function drawGame() {
   }
   for (const b of leaving) bedShine(b);
   for (const b of leaving) if (!b.under) drawBed(b, false);                          // under the others, so nothing hides a live bed
-  const keyBed = !aim && !drag && !overlay && beds.find(b => time < b.keyUntil);
+  const keyBed = !aim && !overlay && beds.find(b => time < b.keyUntil);
   for (const b of beds) if (b !== keyBed && b !== drag?.bed) {
     // Build each bitmap at its entrance cue, instead of all at once for
     // the tiny pre-entrance pose. A press can still pick up any bed.
@@ -2826,14 +3059,23 @@ function drawGame() {
     drawBed(b, false, bedIn(b.id));
   }
   if (keyBed) {
+    if (drag && drag.bed !== keyBed) drawBed(drag.bed, true);
     dimBoard();
     drawBed(keyBed, false, bedIn(keyBed.id));
   }
   // Let the filled top lift off briefly. Input already belongs to the lower bed.
   if (!aim && !keyBed) for (const b of leaving) if (b.under && b.leaveT < .5) drawBed(b, false);
-  if (drag) drawBed(drag.bed, true);
+  if (drag && !keyBed) drawBed(drag.bed, true);
   for (const fl of flying) drawTuck(fl);
 
+  if (avoid && !aim && !overlay) {
+    const x = gx + (avoid.c + .5) * cell, y = gy + (avoid.r + .5) * cell, s = Math.min(12, cell * .24);
+    ctx.save();
+    ctx.globalAlpha = clamp01(avoid.left * 2);
+    oval(x, y, s, s); fs("#FFE8ED", "#B35270", 1.5);
+    for (const d of [-1, 1]) line([[x - s * .36, y - d * s * .36], [x + s * .36, y + d * s * .36]], "#A54461", 2.5);
+    ctx.restore();
+  }
   if (arrowLesson >= 0 && !aim) {
     const x = gx + (arrowLesson % cols) * cell, y = gy + Math.floor(arrowLesson / cols) * cell;
     rr(x + 2, y + 2, cell - 4, cell - 4, cell * .18);
@@ -2852,10 +3094,11 @@ function drawGame() {
 
   if (aim === "swipe") drawSwipeTargets(beat);
   else if (aim) {                                                      // every bed glows and can be tapped
+    const target = aim;
     for (const b of beds) {
       ctx.fillStyle = `rgba(255, 255, 255, ${0.12 + 0.2 * beat})`;
       bedPath(gx + b.x * cell, gy + b.y * cell, b.cells, cell * 0.05, cell * 0.26); ctx.fill();
-      for (const [dr, dc] of b.cells) buttons.push({ x: gx + (b.c + dc) * cell, y: gy + (b.r + dr) * cell, w: cell, h: cell, onTap: () => hintBed(b) });
+      for (const [dr, dc] of b.cells) buttons.push({ x: gx + (b.c + dc) * cell, y: gy + (b.r + dr) * cell, w: cell, h: cell, target, label: "Choose " + catName(skin(b.color)) + " bed", targetBed: b, onTap: () => hintBed(b, target) });
     }
   }
   drawSwipe();
@@ -2865,14 +3108,13 @@ function drawGame() {
     const d = f.type === "puff" ? 22 : f.type === "splinter" ? cell * 0.18 : cell * 0.29;
     particle(f.type, f.x, f.y, d, 1 - f.life / f.max, f.tint, f.type === "heart" ? 0 : f.rot, true);
   }
-  drawJarHearts(W - 38, topY + 28);
+  drawJarHearts(jarX + pauseSize / 2, py + pauseSize / 2);
   if (!keyBed) drawGuide();
 
   // Keep Peek next to Hint only as long as there is a blanket.
-  const by = H - s.b - 92;
   if (finished || overlay || assist) {
     buttons = [];
-    if (assist) fitLabel(t("paw_busy"), W / 2, by + 36, 17, W - 30, INK, 800);
+    if (assist) fitLabel(t("paw_busy"), mid, by + 36, 17, w - 30, INK, 800);
     return;
   }
   const free = learning() || freeGuideActive() || thinking?.id === "guide";
@@ -2881,40 +3123,48 @@ function drawGame() {
   if (puOpen("swipe") && L.map.some(row => row.includes("#"))) pus.push("swipe");
   if (puOpen("bell") && levelShuts()) pus.push("bell");
   const use = { hint: useHint, treat: useTreat, peek: usePeek, swipe: useSwipe, bell: useBell };
-  const step = Math.min(free ? 112 : 92, (W - 18) / pus.length);
+  const step = Math.min(free ? 118 : 92, (w - 12) / pus.length);
+  const size = Math.min(compact ? 40 : 54, step - 5);
   pus.forEach((id, i) => {
-    const x = W / 2 + (i - (pus.length - 1) / 2) * step - 27, count = S.pu[id];
+    const cx = mid + (i - (pus.length - 1) / 2) * step, x = cx - size / 2, count = S.pu[id];
     const guide = free && id === "hint";
     const think = thinking && thinking.id === (guide ? "guide" : id), active = id === "peek" && peeking();
     if (aim === id || think || active) {                                       // the one being aimed (or thinking) wears a ring
-      ctx.fillStyle = PU_ICON[id][1]; ctx.globalAlpha = 0.3 + 0.25 * beat; oval(x + 27, by + 29, 35, 35); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.fillStyle = PU_ICON[id][1]; ctx.globalAlpha = 0.3 + 0.25 * beat; oval(cx, by + size / 2, size * .62, size * .62); ctx.fill(); ctx.globalAlpha = 1;
     }
     const disabled = active || (id === "bell" && !anythingShut()) || (id === "swipe" && !hasWalls()) || (guide && (freeGuideActive() || think));
-    roundButton(x, by, 54, PU_ICON[id][0], use[id],
-      { color: PU_ICON[id][1], badge: think || guide ? undefined : active ? Math.ceil((peekUntil - performance.now()) / 1000) : count > 0 ? count : "+", dim: disabled });
+    roundButton(x, by, size, PU_ICON[id][0], use[id],
+      { label: guide ? WORDS.en.guide_again : WORDS.en["pu_" + id] + (think ? ", thinking" : count ? ", " + count + " left" : ", buy"),
+        state: aim === id, color: PU_ICON[id][1], badge: think || guide ? undefined : active ? Math.ceil(peekLeft) : count > 0 ? count : "+", dim: disabled });
     if (!disabled) {
       const target = buttons[buttons.length - 1];
-      target.x = x + 27 - step / 2 + 1; target.w = step - 2; target.h = 88;
+      target.x = cx - step / 2; target.w = step; target.h = size + 28;
     }
     if (think) {                                                       // thinking: three dots take the place of the count
-      const bx = x + 54 - 6, bdy = by + 6;
+      const bx = x + size - 6, bdy = by + 6;
       rr(bx - 16, bdy - 9, 32, 18, 9); ctx.fillStyle = INK; ctx.fill();
       for (let k = 0; k < 3; k++) {
         const hop = S.calm ? 0 : Math.max(0, Math.sin(time * 9 - k * 0.9)) * 3;
         ctx.fillStyle = "#FFFFFF"; oval(bx - 8 + k * 8, bdy - hop, 2.6, 2.6); ctx.fill();
       }
     }
-    fitLabel(guide && freeGuideActive() ? "Guiding" : t(think ? "thinking" : guide ? "guide_again" : (pus.length > 2 && id !== "hint" && id !== "peek" ? "pu_short_" : "pu_") + id), x + 27, by + 70, 14, step - 4, INK, 800);
+    fitLabel(guide && freeGuideActive() ? "Guiding" : t(think ? "thinking" : guide ? "guide_again" : (pus.length > 2 && id !== "hint" && id !== "peek" ? "pu_short_" : "pu_") + id), cx, by + size + 16, 14, step - 3, INK, 800);
   });
 
-  if (rugLesson() && !slides && !overlay && gy + bh + 36 < by) {
-    fitLabel(t("rug_hint"), W / 2, by - 32, 15, W - 28, INK, 700);
+  if (rugLesson() && !slides && (side || gy + bh + 36 < by)) {
+    fitLabel(t("rug_hint"), mid, by - 28, 15, w - 20, INK, 700);
   }
   if (hintWordsShown() && !overlay) {                                  // words for the first two teaching levels
-    const explain = L.hint === "h_drag" && free;
-    const lines = explain ? ["Drag the bed over cats of its color.", "Each square is a step. Undo reverses the drag."] : t(L.hint);
-    const hy = by - 52;
-    if (Array.isArray(lines)) lines.forEach((line, i) => fitLabel(line, W / 2, hy + i * 22, 15, W - 28, INK, 700));
+    const match = S.hero === "f" ? t("teal_bed", catName("f")) : "Drag the bed over cats of its color.";
+    const copy = L.hint === "h_drag" ? [match, t("bed_count"), "Each square is a step. Undo reverses the drag."] :
+      L.hint === "h_block" && catsLeft === 1 ? [S.hero === "f" ? match : "Slide the other bed to its cat."] : t(L.hint);
+    let lines = copy.flatMap(line => wrapLines(line, w - 20, 15, 700));
+    const pitch = 18 + S.textSize * 2;
+    const room = by - (side ? y + 110 : gy + bh + 22);
+    if (lines.length * pitch + 14 > room) {
+      lines = copy;
+    }
+    lines.forEach((line, i) => fitLabel(line, mid, by - 22 - (lines.length - i - 1) * pitch, 15, w - 20, INK, 700));
   }
 }
 
@@ -2934,12 +3184,22 @@ function drawTwistPic(kind, cx, cy, s) {
   else if (kind === "bell") bellIcon(cx, cy, s / 34, "#F0AE1C");
   else if (kind === "blanket") drawBlanket(cx, cy, s * 0.95, 1);
   else if (kind === "gate") { drawCat(cx, cy, s * 0.9, "o", { still: true, noShadow: true, seed: 1 }); drawGate(cx, cy, s, "b"); }
+  else if (kind === "match") drawCat(cx, cy, s * .92, S.hero, { still: true, noShadow: true, seed: 1 });
+  else if (kind === "undo") drawIcon("undo", cx, cy, s / 42, INK);
+  else if (kind === "wall") drawWallBlock(x, y, s, TH);
+  else if (kind === "picture") {
+    ctx.save(); ctx.translate(cx, cy); ctx.fillStyle = L?.picture === "moon" ? "#9290CC" : "#EB9EB5";
+    drawMotif(L?.picture || "heart", s * .32); ctx.restore();
+  }
   else {                                                    // a little bed: rails (arrows) or a padlock with its key
-    const C = CATS[kind === "rail" ? "o" : "b"], m = s * 0.1;
+    const C = CATS[kind === "number" ? S.hero : kind === "rail" ? "o" : "b"], m = s * 0.1;
     rr(x + m, y + m, s - 2 * m, s - 2 * m, s * 0.24); ctx.fillStyle = C.dark; ctx.fill();
     rr(x + m * 1.6, y + m * 1.6, s - 3.2 * m, s - 3.2 * m, s * 0.2); ctx.fillStyle = C.bed; ctx.fill();
     ctx.fillStyle = "#FFFFFF";
-    if (kind === "rail") {
+    if (kind === "number") {
+      oval(cx, cy, s * .23, s * .23); fs("#FFFFFF");
+      label("2", cx, cy + 1, s * .34, INK, 900);
+    } else if (kind === "rail") {
       rr(cx - s * 0.3, cy - s * 0.12, s * 0.6, s * 0.24, s * 0.12); ctx.fill();
       ctx.fillStyle = C.dark;
       for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(cx + d * s * 0.24, cy); ctx.lineTo(cx + d * s * 0.08, cy - s * 0.09); ctx.lineTo(cx + d * s * 0.08, cy + s * 0.09); ctx.closePath(); ctx.fill(); }
@@ -2955,12 +3215,13 @@ function drawTwistCard() {
   const cw = Math.min(320, W - 40), x = (W - cw) / 2, words = t(tw[0]);
   const lines = wrapLines(words[0], cw - 40, 17, 800).concat(wrapLines(words[1], cw - 40, 14, 700));
   const ch = 214 + lines.length * 22 + 66, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
-  label(t(tw[1] === "jar" ? "h_jar_title" : FUN_CARDS.includes(tw[1]) ? "helper_new" : "twist_new"), W / 2, y + 36, 22, INK, 900);
+  scrollCard(x, y, cw, ch, 70);
+  const title = tw[1] === "picture" ? "Picture tiles" : t(tw[1] === "jar" ? "h_jar_title" : FUN_CARDS.includes(tw[1]) ? "helper_new" : "twist_new");
+  label(title, W / 2, y + 36, 22, INK, 900);
   drawTwistPic(tw[1], W / 2, y + 120, 96);
   const first = wrapLines(words[0], cw - 40, 17, 800).length;
   lines.forEach((line, i) => fitLabel(line, W / 2, y + 196 + i * 22, i < first ? 17 : 14, cw - 30, i < first ? INK : SOFT, i < first ? 800 : 700));
-  pillButton(x + 28, y + ch - 66, cw - 56, 48, t("ok"), closeTwist, true);
+  pillButton(x + 28, y + ch - 66 - cardFoot(), cw - 56, 48, t("ok"), closeTwist, true);
   if (time - o.at < 0.3) buttons = [];                                  // the tap that opened it can't also close it
 }
 
@@ -2969,11 +3230,13 @@ function drawTwistCard() {
 =================================================================== */
 function leaveResult(o, then) {
   if (o?.kind === "win" && o.note >= 0 && !o.noteShown) {
+    introduced = S;
     o.noteShown = true;
     openNote(o.note, then);
   } else then();
 }
 const goHome = () => leaveResult(overlay, () => {
+  if (overlay?.kind === "win") welcomePending = S;
   const advance = overlay?.kind === "win" && !isDaily && !S.stars[nextUnsolved()];
   showLevel(levelIndex + (advance ? 1 : 0));
   if (!isDaily) S.lastChapter = page;
@@ -2986,6 +3249,9 @@ const STAR_AT = [0.10, 0.24, 0.38]; // start of each rise, chime and crest 0.18 
 // streak. Perfect gets a separate stamp. (A chapter's love note shows itself as she leaves the card.)
 function winNews(o) {
   const news = [];
+  // Every milestone also gives a helper on its first clear only.
+  const item = o.gift && KEEPSAKES.find(it => it.level === levelIndex + 1);
+  if (item) news.push(t("keep_won", t("ri_" + item.id), t("room_" + roomOfSpot(item.spot))));
   if (o.unlocked) news.push(t("new_cat", CATS[o.unlocked].name));
   if (o.room) news.push(t("new_room", t("room_" + o.room)));
   for (const id of o.purr?.gifts || []) news.push(t("jar_full", t("pu_" + id)));
@@ -3021,11 +3287,11 @@ function drawRoute(o) {
     ctx.restore();
   }
   if (!S.calm) ctx.translate(0, 16 * (1 - easeOutBackK(o.t / CARD_IN)));
-  const w = Math.min(W - 24, 380), x = (W - w) / 2, y = H - safeArea().b - 96;
+  const mid = controls.mid, w = Math.min(controls.w - 12, 380), x = mid - w / 2, y = H - safeArea().b - 96;
   rr(x, y, w, 90, 24); ctx.fillStyle = INK; ctx.fill();
-  const moves = t(o.count === 1 ? "paw_one" : "paw_moves", o.count);
+  const moves = counted(o.count, "step");
   const title = o.id === "hint" ? t("pu_hint") : t(o.wait ? "paw_first" : "paw_route") + " · " + moves;
-  fitLabel(title, W / 2, y + 17, 15, w - 22, "#FFFFFF", 800);
+  fitLabel(title, mid, y + 17, 15, w - 22, "#FFFFFF", 800);
   const yes = o.cost ? t("buy_use", o.cost) : t(o.id === "hint" ? "hint_use" : "paw_slide");
   const left = Math.round(w * 0.34);
   pillButton(x + 10, y + 33, left, 44, t("buy_no"), () => { overlay = null; }, false);
@@ -3035,7 +3301,7 @@ function drawRoute(o) {
 function drawGameChoice(o) {
   buttons = [];
   const dead = o.kind === "stuck", replace = o.kind === "replace";
-  const w = Math.min(326, W - 32), h = dead ? 192 : 208, x = (W - w) / 2, y = (H - h) / 2;
+  const w = Math.min(326, W - 32), h = dead ? (o.suggestion ? 252 : 192) : 208, x = (W - w) / 2, y = (H - h) / 2;
   card(x, y, w, h);
   if (dead) {
     const pulse = S.calm ? 0 : catPulse(o.t, 0.52);
@@ -3044,6 +3310,7 @@ function drawGameChoice(o) {
     fitLabel(t("stuck"), W / 2, y + 68, 18, w - 28, INK, 800);
     fitLabel(t(attemptTimer ? "stuck2" : "stuck_free"), W / 2, y + 94, 14, w - 32, SOFT, 700);
     pillButton(x + 22, y + 116, w - 44, 52, t(recovery ? "thinking" : "go_back"), goBackSafe, true, { dim: !!recovery });
+    if (o.suggestion) pillButton(x + 22, y + 184, w - 44, 46, t("free_step"), () => goBackSafe(true), false);
     return;
   }
   fitLabel(replace ? t("replace_spot", S.spot.level + 1) : t("restart_q"), W / 2, y + 35, 22, w - 28, INK, 900);
@@ -3062,7 +3329,7 @@ const winDuration = o => Math.max(1.00, lastCoin(o) + 0.20, o.party || o.perfect
 
 function winRewards(o, y, news) {
   const cx = W / 2, cy = y + 193, age = S.calm ? 2 : o.t;
-  const text = t(o.coins === 1 ? "coin_won" : "coins_won", o.coins);
+  const text = "+" + counted(o.coins, "coin");
   ctx.font = '800 18px ' + FONT;
   const left = cx - (o.perfect ? 49 : 0), coinX = left - ctx.measureText(text).width / 2 - 10;
   drawCoin(coinX, cy, 10);
@@ -3107,6 +3374,34 @@ function winRewards(o, y, news) {
   if (n) glints(px + 19, py + 17, 24, 19, land, 5, 5, 0.20);
 }
 
+// Keep the exit outside the clip. Only the visible part of a scrolling
+// row is live, and a sliver never becomes a tiny button.
+let cardScroll = null;
+function scrollCard(x, y, w, h, footer, header = 0) {
+  const bottom = H - safeArea().b - 8, overflow = Math.max(0, y + h - bottom);
+  card(x, y, w, h - overflow);
+  cardScroll = null;
+  if (!overflow) return;
+  const top = y + header, end = bottom - footer;
+  const offset = overlay.scroll = Math.min(overflow, Math.max(0, overlay.scroll || 0));
+  cardScroll = { owner: overlay, top, end, overflow, offset, right: x + w };
+  ctx.save(); ctx.beginPath(); ctx.rect(x, top, w, end - top); ctx.clip();
+  ctx.translate(0, -offset);
+}
+function cardFoot() {
+  if (!cardScroll) return 0;
+  const { top, end, offset, overflow, right } = cardScroll;
+  ctx.restore();
+  buttons = buttons.filter(b => {
+    const y = b.y - offset;
+    b.y = Math.max(y, top); b.h = Math.min(y + b.h, end) - b.y;
+    return b.h >= MIN_TAP;
+  });
+  const h = end - top - 14, thumb = Math.max(18, h * h / (h + overflow));
+  rr(right - 9, top + 7 + (h - thumb) * offset / overflow, 4, thumb, 2); fs("#8494BC");
+  return overflow;
+}
+
 function drawOverlay() {
   if (turnPrompt()) return;
   const o = overlay, u = clamp01(cardAge(o) / CARD_IN);
@@ -3128,12 +3423,15 @@ function drawCardContents(o) {
   if (o.kind === "choose") return drawChoose();
   if (o.kind === "settings") return drawSettings();
   if (o.kind === "pause") return drawPause();
+  if (o.kind === "rules") return drawRules(o);
+  if (o.kind === "stars") return drawStarCard();
   if (o.kind === "buy") return drawBuy();
   if (o.kind === "note") return drawNote();
   if (o.kind === "loadsave") return drawLoadCard();
   if (o.kind === "chest") return drawChestCard();
   if (o.kind === "gift") return drawGiftCard();
   if (o.kind === "calendar") return drawCalendar();
+  if (o.kind === "keepsakes") return drawKeepsakes();
   if (o.kind === "twist") return drawTwistCard();
   buttons = [];                                 // nothing behind the card can be tapped
   const win = o.kind === "win";
@@ -3141,10 +3439,13 @@ function drawCardContents(o) {
     particle(c.soft ? "glint" : "paper", c.x, c.y, c.soft ? c.r * 2.5 : 13, 1 - c.life / c.max, c.tint, c.rot, true);
   }
   // the news on a win card: two lines at most, the biggest first (see winNews)
+  if (win && !isDaily) prepareBed(levelIndex + 1);
   const news = win ? winNews(o) : [], more = Math.max(0, news.length - 1) * 22;
-  const wide = H < 460 && W >= 480;
+  const wide = shortWide();
+  const banner = win && (o.party || o.note >= 0);
+  const trim = wide && win && !banner && H - safeArea().b - topY < 346 ? 42 : 0;
   const cw = Math.min(wide ? 460 : 320, W - 40);
-  const ch = wide ? (win ? 290 + more : 260) : win ? 372 + more : o.relax ? 376 : 332;
+  const ch = wide ? (win ? 290 - trim + more : 260) : win ? 372 + more : o.relax ? 376 : 332;
   const x = (W - cw) / 2, y = Math.max(topY + 50, (H - ch) / 2 + 20);
 
   // Save the middle seat for her own cat on every win, even with an odd number of friends.
@@ -3156,9 +3457,8 @@ function drawCardContents(o) {
   kinds.forEach((k, i) => {
     drawResultCat(W / 2 + (i - middle) * step, y - 22, k, i, win, o.t, i === middle ? o.stars : 0);
   });
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, wide ? 64 : win ? 140 : o.relax ? 116 : 72);
   if (win) winCardLight(x, y, cw, ch);
-  const banner = win && (o.party || o.note >= 0);
   if (banner) {
     const elapsed = S.calm ? 2 : o.t - STAGGER, beat = rewardBeat(elapsed);
     ctx.save();
@@ -3170,7 +3470,7 @@ function drawCardContents(o) {
     glints(0, 0, 100, 13, elapsed - REWARD_LAND, 6, 5, 0.20);
     ctx.restore();
   }
-  label(win ? t("win") : t("lose"), W / 2, y + (banner ? 48 : 42), 28, win ? INK : "#50588E", 900);
+  label(win ? t("win") : t("lose"), W / 2, y + (banner ? 48 : trim ? 24 : 42), trim ? 24 : 28, win ? INK : "#50588E", 900);
 
   const bw = cw - 56;
   if (win) {
@@ -3178,7 +3478,7 @@ function drawCardContents(o) {
     const compact = y - topY < 100, rad = compact ? 20 : 26;
     for (let i = 0; i < 3; i++) {
       const age = S.calm ? 2 : o.t - STAR_AT[i], sx = W / 2 + (compact ? 45 : 0) + (i - 1) * (compact ? 49 : 64);
-      const sy = y + 106 - (i === 1 ? 10 : 0);
+      const sy = y + 106 - trim * .82 - (i === 1 ? 10 : 0);
       drawStar(sx, sy, rad - 2, false);
       if (i >= o.stars || age < 0) continue;
       const rise = easeInOutSine(age / 0.18);
@@ -3190,22 +3490,23 @@ function drawCardContents(o) {
       ctx.restore();
     }
     // time left, and how stars are won
+    const detailsY = y - trim;
     const head = attemptTimer ? t("time_left", clock(o.left)) : t("move_done", slides);
     const offset = o.chain ? 26 : 0;
-    fitLabel(head, W / 2 - offset, y + 148, 15, cw - 30 - offset * 2, INK, 800);
+    fitLabel(head, W / 2 - offset, detailsY + 148, 15, cw - 30 - offset * 2, INK, 800);
     if (o.chain) {
-      const bx = W / 2 + Math.min(cw / 2 - 42, 84), by = y + 147;
+      const bx = W / 2 + Math.min(cw / 2 - 42, 84), by = detailsY + 147;
       rr(bx - 23, by - 10, 46, 20, 10); fs("#FFEDB7");
       comboShine(bx, by, 46, 20, o.t - Math.max(.12, o.shineAt - .12));
       label("x" + o.chain, bx, by + 1, 16, "#873A06", 900);
     }
-    fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + 167, 14, cw - 30, SOFT, 700);
+    fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, detailsY + 167, 14, cw - 30, SOFT, 700);
     // rewards
-    winRewards(o, y, news);
+    winRewards(o, detailsY, news);
     // On the first clear of the last bed, show its note before moving on.
     const leave = fn => () => leaveResult(o, fn);
     const hasNext = levelIndex + 1 < LEVELS.length;
-    const b1 = y + (wide ? 230 : 236) + more, b2 = wide ? b1 : y + 306 + more;
+    const b1 = detailsY + (wide ? 230 : 236) + more - cardFoot(), b2 = wide ? b1 : b1 + 70;
     const firstW = wide ? 145 : bw, firstH = wide ? 44 : 54;
     const secondX = x + 28 + (wide ? firstW + 10 : 0), secondW = bw - (secondX - x - 28);
     ctx.save();
@@ -3237,38 +3538,105 @@ function drawCardContents(o) {
     const right = wide ? W / 2 + 6 : x + 28;
     pillButton(x + 28, y + 130, actionW, 50, t("use_snooze"), useSnooze, have, { dim: !have, text: 0.34 });
     pillButton(right, y + (wide ? 130 : 198), actionW, 50, t("retry"), () => startLevel(levelIndex, isDaily), !have);
-    pillButton(x + 28, y + (wide ? 198 : 266), o.relax ? actionW : bw, 44, t("home"), goHome, false);
+    const homeY = y + (wide ? 198 : 266) - cardFoot();
+    pillButton(x + 28, homeY, o.relax ? actionW : bw, 44, t("home"), goHome, false);
     // the first time time runs out: one tap turns the clock off (Settings, Timer) and tries again
-    if (o.relax) pillButton(right, y + (wide ? 198 : 318), actionW, 44, t("relax_q"), () => { S.timer = false; save(); startLevel(levelIndex, isDaily); }, false, { fill: "#FFF4CC" });
+    if (o.relax) pillButton(right, homeY + (wide ? 0 : 52), actionW, 44, t("relax_q"), () => { S.timer = false; save(); startLevel(levelIndex, isDaily); }, false, { fill: "#FFF4CC" });
   }
   ctx.globalAlpha = 1;
 }
 
+function ruleDot(x, y) {
+  oval(x, y, 6, 6); fs("#E75277", "#FFFFFF", 2);
+}
+function drawRules(o) {
+  buttons = [];
+  const rules = ["match", "number", ...boardRules, ...(L.picture ? ["picture"] : []), ...(L.map.some(r => r.includes("#")) ? ["wall"] : []), "undo"];
+  const notes = {
+    match: ["Matching cats", S.hero === "f" ? "Drag beds over matching cats. " + catName("f") + " has a teal bed." : "Drag a bed over cats of its color."],
+    number: ["Bed number", t("bed_count")],
+    rail: ["Rails", "Follow the arrows on the bed."],
+    lock: ["Locks and keys", t("h_lock")[1]],
+    gate: ["Gates", "Fill the bed that matches the gate to open it."],
+    blanket: ["Blankets", "Slide a bed alongside to see the cat."],
+    bunk: t("h_bunk"), picture: t("h_picture"),
+    rug: ["Rugs", "Only a matching bed can cross."],
+    creaky: ["Creaky boards", "When a bed leaves, the board breaks into a hole."],
+    oneway: ["Floor arrows", t("h_oneway")[1]],
+    yarn: ["Yarn", "Push a ball one square onto plain floor."],
+    wall: ["Blocks", "Slide around these."],
+    undo: ["Undo", "Each square is a step. Undo reverses the drag."],
+  };
+  const w = Math.min(368 + 18 * S.textSize, W - 28), x = (W - w) / 2, available = H - safeArea().b - topY - 16;
+  const pitch = readingSize(14) + 3;
+  const rowH = Math.max(78, ...rules.map(id => 36 + pitch * wrapLines(notes[id][1], w - 98, 14, 700).length));
+  const pages = Math.ceil(rules.length / Math.max(1, Math.floor((available - 136) / rowH)));
+  const p = Math.min(o.page || 0, pages - 1), per = rules.length / pages;
+  const visible = rules.slice(Math.ceil(p * per), Math.ceil((p + 1) * per));
+  const h = 136 + Math.ceil(per) * rowH, y = topY + Math.max(0, (available + 16 - h) / 2);
+  scrollCard(x, y, w, h, 70);
+  o.visible = visible;
+  o.detail = visible.map(id => notes[id].join(". ")).join(" ");
+  label(t("how_play"), W / 2, y + 32, 22, INK, 900);
+  visible.forEach((id, i) => {
+    const cy = y + 66 + rowH * (i + .5), textW = w - 98, [title, body] = notes[id];
+    if (i) line([[x + 18, cy - rowH / 2], [x + w - 18, cy - rowH / 2]], "#EFE4D5", 1);
+    drawTwistPic(id, x + 44, cy, 54);
+    if (newRules.includes(id)) ruleDot(x + 66, cy - 22);
+    const lines = wrapLines(body, textW, 14, 700), top = cy - pitch * lines.length / 2;
+    label(title, x + 82, top, 16, INK, 900, "left", textW);
+    lines.forEach((v, j) => label(v, x + 82, top + 4 + (j + 1) * pitch, 14, SOFT, 700, "left", textW));
+  });
+  const turn = page => {
+    rememberRules(visible.filter(id => newRules.includes(id)));
+    if (page === null) overlay = o.prev;
+    else { o.page = page; o.scroll = 0; }
+    buttons = [];
+  };
+  if (pages > 1) label(t("page_of", p + 1, pages), W / 2, y + 56, 14, SOFT);
+  const bottom = y + h - 62 - cardFoot();
+  if (pages > 1) {
+    roundButton(x + 18, bottom, 44, "back", () => turn(p - 1), { label: "Previous page", dim: !p });
+    roundButton(x + w - 62, bottom, 44, "fwd", () => turn(p + 1), { dim: p + 1 === pages });
+  }
+  const side = pages > 1 ? 76 : 22;
+  pillButton(x + side, bottom, w - side * 2, 44, t("back"), () => turn(null), true);
+}
+const openChoice = what => () => {
+  overlay = { kind: "choose", what, t: 1, delay: 0, at: time, prev: overlay };
+};
 function drawPause() {
   buttons = [];
-  const wide = W > H, cw = Math.min(wide ? 514 : 320, W - 40);
-  const rows = wide ? 4 : L.guide ? 8 : 7, available = H - safeArea().b - topY - 12;
-  const head = Math.max(66, Math.min(96, available - rows * 45 - 12));
-  const rowH = Math.max(45, Math.min(54, (available - head - 12) / rows));
+  const wide = W > H && W >= 480, cw = Math.min(wide ? 514 : 320, W - 40);
+  const rows = wide ? (L.guide ? 5 : 4) : L.guide ? 9 : 8, available = H - safeArea().b - topY - 12;
+  const head = Math.max(66, Math.min(96, available - rows * 49 - 12));
+  const rowH = Math.max(49, Math.min(54, (available - head - 12) / rows));
   const ch = head + rows * rowH + 12;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - safeArea().b - ch) / 2);
-  card(x, y, cw, ch);
-  fitLabel(t(wide ? "upright" : "paused"), W / 2, y + head * .35, wide ? 20 : 26, cw - 28, INK, 900);
-  fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + head * .73, 15, cw - 32, SOFT, 700);
   const width = wide ? (cw - 60) / 2 : cw - 48;
-  const row = (i, text, fn, primary) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
-    y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, rowH - 10, text, fn, primary);
-  row(0, t("resume"), resumePlay, true);
-  row(1, t("restart"), requestRestart);
+  const row = (i, text, fn, primary, next, state) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
+    y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, rowH - 9, text, fn, primary, { next, state });
+  // Pin the first row, including Resume, above the scroll area.
+  scrollCard(x, y, cw, ch, 6, head + rowH - 2);
   row(2, t("home"), goHome);
-  row(3, t("s_sound", S.sound ? t("on") : t("off")), flipSetting("sound"));
-  row(4, t("s_music", S.music ? t("on") : t("off")), toggleMusic);
+  row(3, t("s_sound", S.sound ? t("on") : t("off")), flipSetting("sound"), false, false, S.sound);
+  row(4, musicLabel(), openChoice("music"), false, true);
   if (L.guide) row(5, freeGuideActive() ? "Hide guide" : t("guide_again"), freeGuideActive() ? () => {
     setGuide([]); resumePlay();
   } : showGuideAgain);
   const first = L.guide ? 6 : 5;
-  row(first, t("s_calm", S.calm ? t("on") : t("off")), flipSetting("calm"));
-  row(first + 1, t("s_shapes", S.shapes ? t("on") : t("off")), flipSetting("shapes"));
+  row(first, t("s_calm", S.calm ? t("on") : t("off")), flipSetting("calm"), false, false, S.calm);
+  row(first + 1, t("s_shapes", S.shapes ? t("on") : t("off")), flipSetting("shapes"), false, false, S.shapes);
+  row(first + 2, t("how_play"), () => { overlay = { kind: "rules", t: 0, delay: 0, prev: overlay }; });
+  const help = buttons[buttons.length - 1];
+  if (newRules.length) ruleDot(help.x + help.w - 12, help.y + 8);
+  if (!wide) row(1, t("restart"), requestRestart);
+  cardFoot();
+  fitLabel(t(beforeTurn ? "upright" : "paused"), W / 2, y + head * .35, beforeTurn ? 20 : 26, cw - 20, INK, 900);
+  fitLabel(attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0]), W / 2, y + head * .73, 15, cw - 32, SOFT, 700);
+  row(0, t("resume"), resumePlay, true);
+  if (wide) row(1, t("restart"), requestRestart);
+  buttons.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 // "Buy this?": every purchase stops here first. Nothing is spent until she taps Buy.
@@ -3277,7 +3645,7 @@ function drawBuy() {
   buttons = [];                                                         // nothing behind the card can be tapped
   const cw = Math.max(200, Math.min(300, W - 40)), ch = 294;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 76);
   rewardLabel(t(it.price ? "buy_q" : "shop_get", it.name), W / 2, y + 34, cw - 36, INK, 20);
   // what it is: the powerup's sign, or her cat wearing it
   const py = y + 106;
@@ -3299,8 +3667,9 @@ function drawBuy() {
   label(text, W / 2 + 12, y + 177, 22, INK, 800);
   fitLabel(t("buy_left", S.coins - it.price), W / 2, y + 202, 14, cw - 36, SOFT, 700);
   const bw = (cw - 48 - 10) / 2;
-  pillButton(x + 24, y + 222, bw, 46, t("buy_no"), buyNo, false);
-  pillButton(x + 24 + bw + 10, y + 222, bw, 46, t(it.price ? "buy_yes" : "get"), buyYes, true);
+  const foot = y + 222 - cardFoot();
+  pillButton(x + 24, foot, bw, 46, t("buy_no"), buyNo, false);
+  pillButton(x + 24 + bw + 10, foot, bw, 46, t(it.price ? "buy_yes" : "get"), buyYes, true);
   if (time - o.at < 0.3) buttons = [];                                  // a stray double tap can never buy by accident
 }
 
@@ -3312,12 +3681,12 @@ const MUSIC_GROUPS = [
 ];
 function drawMusicPicker(o) {
   if (!o.group) o.group = MUSIC_GROUPS.find(g => g.ids.includes(S.track)) || MUSIC_GROUPS[0];
-  const wide = W > H, cols = wide ? 3 : 2, rows = 6 / cols;
+  const wide = W > H && W >= 480, cols = wide ? 3 : 2, rows = 6 / cols;
   const cw = Math.min(wide ? 576 : 364, W - 24), x = (W - cw) / 2;
-  const bottom = H - safeArea().b, rowH = Math.min(58, Math.max(46, (bottom - topY - 196) / rows));
-  const ch = 180 + rows * rowH, y = topY + (bottom - topY - ch) / 2;
+  const bottom = H - safeArea().b, rowH = Math.min(58, Math.max(52, (bottom - topY - 196) / rows));
+  const ch = 180 + rows * rowH, y = topY + Math.max(0, (bottom - topY - ch) / 2);
   const left = x + 14, width = cw - 28, tabW = width / MUSIC_GROUPS.length;
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 66);
   const recordings = o.group.ids.filter(id => TRACK_FILES[id]);
   if (recordings.length && !o.checkedDownloads) {
     o.checkedDownloads = true;
@@ -3327,7 +3696,7 @@ function drawMusicPicker(o) {
   fitLabel(musicLabel(), W / 2, y + (needsDownload ? 18 : 30), 21, width, INK, 900);
   if (needsDownload) {
     const text = "Needs first download";
-    ctx.font = "700 14px " + FONT;
+    ctx.font = "700 " + readingSize(14) + "px " + FONT;
     downloadMark(W / 2 - ctx.measureText(text).width / 2 - 7, y + 39, secondaryInk);
     label(text, W / 2 + 9, y + 40, 14, SOFT, 700);
   }
@@ -3335,16 +3704,16 @@ function drawMusicPicker(o) {
   MUSIC_GROUPS.forEach((group, i) => {
     const tx = left + i * tabW, active = group === o.group;
     if (active) { rr(tx + 3, y + 57, tabW - 6, 38, 19); fs("#FFE7AA", "#EEAF51", 1.5); }
-    pillButton(tx + 1, y + 54, tabW - 2, 39, group.title, () => { o.group = group; }, false, { quiet: true, text: .4 });
+    pillButton(tx + 1, y + 54, tabW - 2, 39, group.title, () => { o.group = group; }, false, { quiet: true, text: .4, state: active });
   });
   const bw = (width + 8) / cols - 8;
   o.group.ids.forEach((id, i) => {
     const bx = left + (i % cols) * (bw + 8), by = y + 112 + Math.floor(i / cols) * rowH;
     pillButton(bx, by, bw, rowH - 10, t("m_" + id), () => chooseTrack(id),
-      S.music && S.track === id, { fill: "#FFFFFF", text: .36, download: TRACK_FILES[id] && !downloadedMusic.has(id) });
+      S.music && S.track === id, { fill: "#FFFFFF", text: .36, wrap: true, state: S.music && S.track === id, download: TRACK_FILES[id] && !downloadedMusic.has(id) });
   });
-  const side = Math.floor((width - 16) * .26), footer = y + ch - 63;
-  pillButton(left, footer, side, 44, t("off"), () => chooseTrack(-1), !S.music);
+  const side = Math.floor((width - 16) * .26), footer = y + ch - 63 - cardFoot();
+  pillButton(left, footer, side, 44, t("off"), () => chooseTrack(-1), !S.music, { state: !S.music });
   pillButton(left + side + 8, footer, width - 2 * side - 16, 44,
     S.quietMusic ? "Volume: Quiet" : "Volume: Normal", toggleMusicLevel, false, { text: .34 });
   pillButton(left + width - side, footer, side, 44, t("done"), () => { overlay = o.prev || null; }, true);
@@ -3359,56 +3728,73 @@ function drawChoose() {
     if (time - o.at < 0.25) buttons = [];
     return;
   }
+  if (o.what === "shapes") return drawShapeOffer();
   const opts = MEOW_FILES.map((_, i) => i);
-  const wide = W > H;
+  const wide = W > H && W >= 480;
   const colsN = wide ? 3 : 1, rowsN = Math.ceil(opts.length / colsN);
   const cw = Math.max(220, Math.min(wide ? 600 : 340, W - 32));
-  const rowH = Math.max(45, Math.min(48, (H - safeArea().b - topY - 148) / rowsN));
-  const ch = 60 + rowsN * rowH + 76;
+  const rowH = 52, head = S.sound ? 60 : 82;
+  const ch = head + rowsN * rowH + 76;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
-  card(x, y, cw, ch);
+  scrollCard(x, y, cw, ch, 68);
+  if (!S.sound) fitLabel("Turn on Sound to hear a preview.", W / 2, y + 60, 15, cw - 20, SOFT);
   label(t("pick_meow"), W / 2, y + 34, 22, INK, 900);
   const bw = (cw - 40 - (colsN - 1) * 8) / colsN;
   opts.forEach((id, i) => {
-    const bx = x + 20 + (i % colsN) * (bw + 8), by = y + 58 + Math.floor(i / colsN) * rowH;
+    const bx = x + 20 + (i % colsN) * (bw + 8), by = y + head + Math.floor(i / colsN) * rowH;
     pillButton(bx, by, bw, rowH - 8, t("w_" + id), () => {
       S.meow = id; save(); meow(0, 1);
-    }, (S.meow || 0) === id, { fill: "#FFFFFF", text: 0.42 });
+    }, (S.meow || 0) === id, { state: (S.meow || 0) === id, fill: "#FFFFFF", text: 0.42 });
   });
-  pillButton(x + 24, y + ch - 64, cw - 48, 48, t("done"), () => { overlay = o.prev || null; }, true);
+  pillButton(x + 24, y + ch - 64 - cardFoot(), cw - 48, 48, t("done"), () => { overlay = o.prev || null; }, true);
   if (time - o.at < 0.25) buttons = [];                                 // the tap that opened it can't also choose
 }
 
-const flipSetting = key => () => { S[key] = !S[key]; save(); };
+const flipSetting = key => () => { S[key] = !S[key]; if (key === "shapes") S.shapesSeen = true; save(); };
+function drawShapeOffer() {
+  const w = Math.min(346, W - 24), x = (W - w) / 2, y = Math.max(topY, (H - 288) / 2);
+  scrollCard(x, y, w, 288, 68);
+  fitLabel("Hard to tell the colors apart?", W / 2, y + 28, 20, w - 20, INK, 900);
+  fitLabel("Match each cat to its bed.", W / 2, y + 56, 15, w - 24, SOFT);
+  for (const [i, key] of ["b", "p"].entries()) {
+    const cx = W / 2 + (i - .5) * 136;
+    drawCat(cx - 30, y + 113, 56, key, { wake: 1, still: true, noShadow: true });
+    ctx.drawImage(bedArt(key, [[0, 0]], 58 * cv.width / W).face, cx + 3, y + 84, 58, 58);
+    if (S.shapes) colorBadge(key, cx + 32, y + 113, 58);
+    else { ctx.fillStyle = bedding[key].print; paw(cx + 32, y + 113, 14); }
+    if (S.shapes) colorBadge(key, cx - 14, y + 130, 58);
+  }
+  pillButton(x + 24, y + 160, w - 48, 44, t("s_shapes", t(S.shapes ? "on" : "off")), flipSetting("shapes"), false, { state: S.shapes });
+  pillButton(x + 24, y + 220 - cardFoot(), w - 48, 48, t("done"), () => { overlay = null; }, true);
+}
+const TEXT_SIZES = ["Normal", "Large", "Extra large"];
 function drawSettings() {
   buttons = [];
-  const wide = W > H, cw = Math.min(wide ? 560 : 330, W - 32);
-  const compact = H < 520;
-  const rows = wide ? 4 : 7, head = wide || compact ? 48 : 62, foot = wide ? 44 : compact ? 74 : 92;
-  const available = H - safeArea().b - topY - 14;
-  const rowH = Math.max(45, Math.min(52, (available - head - foot) / rows));
+  const wide = W > H && W >= 480, cw = Math.min(wide ? 560 : 330, W - 32);
+  const rows = wide ? 4 : 8, head = wide ? 52 : 64, foot = wide ? 56 : 84;
+  const available = H - safeArea().b - topY - 12;
+  const rowH = Math.max(wide ? 48 : 50, Math.min(S.textSize ? 58 : 52, (available - head - foot) / rows));
   const ch = head + rows * rowH + foot;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - safeArea().b - ch) / 2);
-  card(x, y, cw, ch);
-  label(t("settings"), W / 2, y + head / 2 - 8, 25, INK, 900);
-  label("Version " + GAME_VERSION + "  ·  " + LEVELS.length.toLocaleString("en-US") + " levels", W / 2, y + head / 2 + 13, 13, SOFT, 700);
-  const onOff = v => (v ? t("on") : t("off"));
+  scrollCard(x, y, cw, ch, foot - 2);
+  label(t("settings"), W / 2, y + head / 2 - 9, 24, INK, 900);
+  fitLabel("Version " + GAME_VERSION + "  ·  " + counted(LEVELS.length.toLocaleString("en-US"), "level"), W / 2, y + head / 2 + 14, 13, cw - 24, SOFT, 700);
+  const onOff = v => t(v ? "on" : "off");
   const width = wide ? (cw - 60) / 2 : cw - 48;
-  const row = (i, text, fn, primary = false) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
-    y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, rowH - 10, text, fn, primary);
-  row(0, t("s_sound", onOff(S.sound)), flipSetting("sound"));
-  row(1, musicLabel(), () => { overlay = { kind: "choose", what: "music", t: 1, delay: 0, at: time, prev: overlay }; });
-  row(2, "Timer for new games: " + onOff(S.timer), flipSetting("timer"));
-  row(3, t("s_shapes", onOff(S.shapes)), flipSetting("shapes"));
-  row(4, t("s_calm", onOff(S.calm)), flipSetting("calm"));
-  row(5, t("s_meow", t("w_" + (S.meow || 0))), () => { overlay = { kind: "choose", what: "meow", t: 1, delay: 0, at: time, prev: overlay }; });
-  row(6, t("backup"), openBackup);
-  const next = nextCat();                                               // stars open up new cats
-  const end = y + head + rows * rowH;
-  fitLabel(next ? t("next_cat", CATS[next].name, CAT_STARS[next]) : t("all_cats"), W / 2, end + 10, 14, cw - 30, SOFT, 700);
-  const done = () => { overlay = null; };
-  if (wide) row(7, t("done"), done, true);
-  else pillButton(x + 24, end + (compact ? 22 : 28), cw - 48, compact ? 40 : 48, t("done"), done, true);
+  const row = (i, text, fn, next, state) => pillButton(x + 24 + (wide ? i % 2 : 0) * (width + 12),
+    y + head + (wide ? Math.floor(i / 2) : i) * rowH, width, Math.max(40, rowH - 10), text, fn, false, { next, state });
+  row(0, t("s_sound", onOff(S.sound)), flipSetting("sound"), false, S.sound);
+  row(1, musicLabel(), openChoice("music"), true);
+  row(2, "Timer for new games: " + onOff(S.timer), flipSetting("timer"), false, S.timer);
+  row(3, t("s_shapes", onOff(S.shapes)), flipSetting("shapes"), false, S.shapes);
+  row(4, t("s_calm", onOff(S.calm)), flipSetting("calm"), false, S.calm);
+  row(5, t("s_meow", t("w_" + (S.meow || 0))), openChoice("meow"), true);
+  row(6, "Text size: " + TEXT_SIZES[S.textSize], () => { S.textSize = (S.textSize + 1) % 3; save(); });
+  row(7, t("backup"), openBackup, true);
+  const next = nextCat(), end = y + head + rows * rowH - cardFoot();
+  fitLabel(next ? t("next_cat", CATS[next].name, CAT_STARS[next]) : t("all_cats"), wide ? x + 24 + width / 2 : W / 2,
+    end + (wide ? 27 : 10), 14, wide ? width : cw - 30, SOFT, 700);
+  pillButton(wide ? W / 2 + 6 : x + 24, end + (wide ? 3 : 24), width, wide ? 44 : 48, t("done"), () => { overlay = null; }, true);
 }
 
 function toastProgress({ t: age, sticky }) {
@@ -3418,25 +3804,30 @@ function toastProgress({ t: age, sticky }) {
 function drawToast() {
   if (!toastMsg || noticesPaused()) return;
   const { text, sticky } = toastMsg;
-  const game = screen === "game", margin = game ? (sticky ? 32 : 70) : 16;
+  const game = screen === "game", side = game && controls?.side, center = side ? controls.mid : W / 2;
+  const span = side ? controls.w : W, margin = game && !side ? (sticky ? 32 : 70) : 16;
   const padding = sticky ? 42 : 24;
-  const lines = wrapLines(text, W - 2 * margin - padding, 15, 800);
+  const lines = wrapLines(text, span - 2 * margin - padding, 15, 800), pitch = 18 + S.textSize * 2;
   const width = Math.max(...lines.map(line => ctx.measureText(line).width));
-  const w = Math.min(W - 2 * margin, Math.max(88, width + padding)), h = Math.max(44, lines.length * 18 + 16);
+  const w = Math.min(span - 2 * margin, Math.max(88, width + padding)), h = Math.max(44, lines.length * pitch + 16);
   const homeLane = tabTop() - (H < 600 ? 14 + 52 : 30 + 64) - h - 6;
-  const x = (W - w) / 2, y = game || sticky ? topY + 2 : screen === "home" ? homeLane :
+  const x = center - w / 2, y = game || sticky ? topY + 2 : screen === "home" ? homeLane :
     (hasTabs() ? tabTop() : H - safeArea().b) - h - 10;
   ctx.save();
   const show = toastProgress(toastMsg);
   ctx.globalAlpha = clamp01(show);
   if (!S.calm) ctx.translate(0, (game || sticky ? -6 : 6) * (1 - show));
   rr(x, y, w, h, 18); fs("rgba(37, 42, 92, 0.96)");
-  lines.forEach((line, i) => fitLabel(line, W / 2 - (sticky ? 9 : 0), y + h / 2 + 1 + (i - (lines.length - 1) / 2) * 18, 15, w - padding, "#FFFFFF", 800));
+  lines.forEach((line, i) => fitLabel(line, center - (sticky ? 9 : 0), y + h / 2 + 1 + (i - (lines.length - 1) / 2) * pitch, 15, w - padding, "#FFFFFF", 800));
   if (sticky) {
     const cx = x + w - 16, cy = y + h / 2;
     for (const d of [-1, 1]) line([[cx - 4, cy - d * 4], [cx + 4, cy + d * 4]], "#FFFFFF", 2);
   }
   ctx.restore();
   // Include the six-pixel entrance and exit travel in the shield.
-  if (buttons.length || sticky) buttons.push({ x, y: y - 6, w, h: h + 12, notice: toastMsg, onTap: dismissToast });
+  if (buttons.length || sticky) {
+    const top = y - 6, bottom = y + h + 6;
+    buttons = buttons.filter(b => b.y >= bottom || b.y + b.h <= top || b.x >= x + w || b.x + b.w <= x);
+    buttons.push({ x, y: top, w, h: bottom - top, notice: toastMsg, label: "Dismiss message, " + text, onTap: dismissToast });
+  }
 }

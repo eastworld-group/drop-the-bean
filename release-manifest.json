@@ -1,73 +1,77 @@
 {
-  "release": "drop-the-bean-v46",
+  "release": "drop-the-bean-v47",
   "entries": {
     "./": {
-      "size": 3510,
-      "sha256": "f0ca4a78bab54ae7de8ae24587b6e3bb3bf568bf4a139d4e83c515ca931e36e5"
+      "size": 5457,
+      "sha256": "933892268e0432125e52028a20e0eb932f9d10e22c1749680ce9322e063bcca9"
     },
     "index.html": {
-      "size": 3510,
-      "sha256": "f0ca4a78bab54ae7de8ae24587b6e3bb3bf568bf4a139d4e83c515ca931e36e5"
+      "size": 5457,
+      "sha256": "933892268e0432125e52028a20e0eb932f9d10e22c1749680ce9322e063bcca9"
     },
     "levels-data.js": {
-      "size": 977968,
-      "sha256": "b3bd5c530b2ea81f4fbb896f593e1b5cf8ee9c73e88fd0b0914025fef7e466b0"
+      "size": 979981,
+      "sha256": "26c12c7f2fb59aff667903bc995850a6442bdec49c9af81ce7e5a0f24c93ea14"
     },
     "js/core.js": {
-      "size": 119867,
-      "sha256": "14a4cd69cd9c5e2fc502246b2abfcc1ee826fec358e3db0de9b627b9962a03b4"
+      "size": 127068,
+      "sha256": "15006c93a2ff376fcbb6203d13f8ff6a19f9624d3a6a8af35d17e345c295f94f"
     },
     "js/art.js": {
-      "size": 143526,
-      "sha256": "2a036c59310a4772d24b11392f06370901c1b6bdabffcd3400ed0f9c518f66c0"
+      "size": 148500,
+      "sha256": "61429c8d543a253e96f7173183c568965b094fcf7c88d9ddd90c43fee9c67549"
     },
     "js/board-art.js": {
-      "size": 14339,
-      "sha256": "2f4acd4ffb4f2aafc9f40a4c0aea1e45498926f9085403cde91e408ee4cf698a"
+      "size": 14482,
+      "sha256": "82a097276f53827f6a20f2bafe8a2ddbb36918eb39e1e29e6f827a6d874f8211"
     },
     "js/play.js": {
-      "size": 65929,
-      "sha256": "e4b06662fb2407b26fe0edd5633adba20916db48b728335fe1df281ae147965f"
+      "size": 72837,
+      "sha256": "926f6b1a72db6fa379d1ee864d2032c8e2aa1a85c532e4c6e075762004fd83e2"
     },
     "js/screens.js": {
-      "size": 179300,
-      "sha256": "a635f23793d387094d61e35892c8cae8143c458afb55c4db94b1c3ac3114f2dc"
+      "size": 204148,
+      "sha256": "1d2c035855049d7350ef7b1e36ca80bb41318aacde738cd390b4618c0679c9e9"
     },
     "js/fun.js": {
-      "size": 17639,
-      "sha256": "14abdb3946ab0b65352dac0c1c778f16ee7eb4c93ba892e099556c17744c0d6d"
+      "size": 18107,
+      "sha256": "21e4291775c9201d503e4c911796b7652b31cf94aba2529bbcc111c3a29752e0"
     },
     "js/room.js": {
-      "size": 204319,
-      "sha256": "bf916488b48529c1b62c56f4ffb1eecc164fbbf600ccfe910a033c3830f30c5a"
+      "size": 209338,
+      "sha256": "038b3ab4dda476371f09538eff6fcb9326fb2ed00629d76b9de9610527a11ae3"
     },
     "js/kitchen.js": {
       "size": 9468,
       "sha256": "d348ac489d9b509f0d2a1f80d90b9d2ec0b46b874f1d3149f6018f9eabb2873a"
     },
     "js/kitchen-things.js": {
-      "size": 12463,
-      "sha256": "82200ea006c67e413cd830e0ca7d140cfa3aefb8cc5c4f6401f84523fa0fee85"
+      "size": 13949,
+      "sha256": "8aa36bfc864d91dd1859e90b1c6071446c62160a3d62246bc9ea7d1fd96b871a"
     },
     "js/garden.js": {
       "size": 9754,
       "sha256": "7942ffb65ad8a3f951c637476a2c569828681ba24c8eaa3516b00d4e1cfc6794"
     },
     "js/garden-things.js": {
-      "size": 16479,
-      "sha256": "6d83f0b60b64979adbf1bb4dfd6a11b556d112b1b9a1ce8227e4634f096e9bb3"
+      "size": 19233,
+      "sha256": "e114d603a1ea4f4d68ae6730275f800c02a4a3f619c50bba0a32689d225adb1d"
     },
     "js/notes.js": {
       "size": 9485,
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
-      "size": 28987,
-      "sha256": "806a8d356dbafa40216b2f04794d6fa23c1b1512b577c8e3e672e3f409f51789"
+      "size": 29638,
+      "sha256": "d11994ec668dbf55d66cd78510f303653af92f38cbacf408445a296d749d2362"
+    },
+    "js/access.js": {
+      "size": 24166,
+      "sha256": "ed78b21574d84471ef4cbc888d9d08d896b3ae7611a8285bcec0c502f0814fae"
     },
     "js/main.js": {
-      "size": 26505,
-      "sha256": "438f7f4d107fb94ff27f39ccf245d5e490e9fe6a0ce03ce7dae002b18014aa62"
+      "size": 30064,
+      "sha256": "a218efd892ff26a98b7185471f563a0a049b288ec6433b2b50e9987074859d8d"
     },
     "manifest.webmanifest": {
       "size": 488,

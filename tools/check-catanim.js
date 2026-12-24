@@ -1419,6 +1419,7 @@ function companionGame(ref, seed = 34, suite = companionChecks) {
   const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
     .map(m => read(m[1])).join("\n").split("/* ---------- start ---------- */")[0];
   const cv = createCanvas(375,667), listeners = {};
+  cv.style = {}; // resize() also positions the canvas between landscape safe areas.
   cv.addEventListener = (type, fn) => (listeners[type] ||= []).push(fn);
   const dispatch = (type,x,y) => listeners[type].forEach(fn => fn({ type, pointerId: 7, isPrimary:true, clientX:x, clientY:y }));
   const element = () => ({style:{},dataset:{},addEventListener(){}});

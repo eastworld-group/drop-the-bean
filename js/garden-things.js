@@ -191,6 +191,70 @@ Object.assign(THINGS, {
     rr(-38, 26, 76, 8, 3); fs("#FFB7C5", "#C2456E", 2.2); rr(-38, 10, 76, 16, 4); fs("#FFE3EE", "#C2456E", 2);
     ctx.restore();
   },
+  gp_boats: () => {
+    oval(0, 0, 71, 25); fs("#E0C3AC", "#916352", 2.6);
+    oval(0, 0, 64, 19); fs("#84DBD6", "#388C9C", 2);
+    for (const d of [-1, 1]) {
+      const x = 24 * d, y = 4 + 5 * d;
+      oval(x, y, 22, 5); fs(null, "#DFF8E5", 1.8);
+      poly([[x - 12, y - 5], [x, y - 21], [x + 12, y - 5]]); fs("#FFF9DE", "#795683", 2);
+      poly([[x - 18, y - 11], [x - 9, y], [x + 9, y], [x + 18, y - 11], [x, y - 6]]);
+      fs(d < 0 ? "#FFA5AD" : "#FFCF79", "#795683", 2);
+      line([[x, y - 6], [x - 9, y]], "#795683", 1.4);
+    }
+    for (const x of [-48, 0, 48]) { starPath(x, x > 0 ? -6 : 9, 4); fs("#FFFAC5"); }
+  },
+  gl_comets: () => {
+    lampString("#725376");
+    for (let i = 1; i < 10; i++) {
+      const [x, y] = lampAt(i / 10);
+      oval(x, y, 3, 3); fs("#FFF6BA", "#A5672E", 1.5);
+      line([[x, y], [x, y + 13]], "#995F52", 1.6);
+      if (i % 2) {
+        starPath(x, y + 15, i === 5 ? 15 : 11, .57); fs("#FFCD62", "#AC622F", 2);
+        starPath(x - 1, y + 14, 5); fs("#FFF7CC");
+      } else {
+        poly([[x, y + 5], [x + 6, y + 14], [x, y + 23], [x - 6, y + 14]]);
+        fs(i % 4 ? "#F5A7BC" : "#B4AAFF", "#725376", 2);
+      }
+    }
+  },
+  gpt_cat: () => {
+    const rim = "#706273";
+    for (const d of [-1, 1, 0]) {
+      leaf(d * 5, -24, 32, 10, d * .72 - Math.PI / 2, d ? "#83CC95" : "#B8E584", "#398565");
+    }
+    for (const d of [-1, 1]) {
+      poly([[d * 21, -16], [d * 20, -35], [d * 5, -24]]); fs("#FFCF89", rim, 2.2);
+    }
+    rr(-22, -25, 44, 25, 10); fs("#FFF7E5", rim, 2.4);
+    for (const d of [-1, 1]) {
+      oval(d * 14, -9, 4, 2); fs("#F8ABA4");
+      ctx.beginPath(); ctx.arc(d * 9, -13, 3, Math.PI, 2 * Math.PI); fs(null, rim, 2);
+      oval(d * 9, -1, 5, 3); fs("#FFF7E5", rim, 1.8);
+    }
+    heartPath(0, -10, 7); fs("#AF625E");
+  },
+  gt_wish: () => {
+    trunk();
+    for (const d of [-1, 1]) {
+      leaf(d * 10, 0, 22, 9, d * .85 - Math.PI / 2, "#9BDD99", "#388377");
+      starPath(d * 14, -8, 6); fs("#FFDB75", "#AB663A", 1.6);
+    }
+    rr(-12, -91, 24, 10, 3); fs("#FFAAAB", "#9D515A", 2);
+    heartPath(0, -84, 24); fs("#FFF3BF", "#9D515A", 2);
+    canopy(1, -213, 55, "#8ED9C0", "#388377");
+    canopy(-14, -179, 39, "#70C5AD", "#388377");
+    for (const [x, y] of [[-33, -222], [-12, -242], [8, -200], [32, -228], [-14, -171], [32, -176]]) {
+      line([[x, y], [x, y + 14]], "#7E524B", 1.6);
+      starPath(x, y, 6); fs("#FFEA95", "#AC703A", 1.6);
+      ctx.save(); ctx.translate(x, y + 11); ctx.rotate(x * .008);
+      rr(-6, 0, 12, 23, 3); fs(x < 0 ? "#FFD5DD" : "#FFF3BF", "#AE6265", 1.7);
+      heartPath(0, 8, 10); fs("#E87973");
+      line([[-2, 16], [2, 16]], "#AE6265", 1.5);
+      ctx.restore();
+    }
+  },
   gp_small: () => pond(false, false),
   gp_lily: () => pond(true, false),
   gp_koi: () => pond(true, true),
@@ -288,5 +352,6 @@ Object.assign(THINGS, {
   },
 });
 Object.assign(PREVIEW_BOX, { gf_white: [0, -64, 120, 68], gf_wood: [0, -64, 120, 68], gf_hedge: [0, -64, 120, 68], gf_bamboo: [0, -64, 120, 68],
+  gl_comets: [-62, 0, 124, 88], gp_boats: [-74, -40, 148, 80],
   gl_bulbs: [-90, 0, 120, 64], gl_paper: [-90, 0, 120, 64], gl_star: [-110, 0, 130, 64],
   gp_small: [-74, -40, 148, 80], gp_lily: [-74, -40, 148, 80], gp_koi: [-74, -40, 148, 80], gy_ball: [-18, -26, 36, 30] });

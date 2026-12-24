@@ -3,6 +3,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { originalSlots } = require("./rhythm.js");
 const { bedLayers, packBalls, prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast,
   keptBreathers, safeEverywhere, plainPlayer, timeFor, switchesOf } = require("./levels.js");
 global.window = {};
@@ -28,12 +29,18 @@ if (levels.length !== TOTAL) problem(`there are ${levels.length} levels, there s
 if (solutions.length !== levels.length) problem(`there are ${solutions.length} stored solutions for ${levels.length} levels`);
 // every chapter file must hold exactly 25 levels, and the game file must be those chapters in order
 let at = 0;
+const originalLevels = [], originalSolutions = [], source = [];
 for (let n = 1; n <= CHAPTERS; n++) {
   const file = path.join(__dirname, `chapter-${n}.json`);
   if (!fs.existsSync(file)) { problem(`chapter ${n}: the file tools/chapter-${n}.json is missing`); at += PER_CHAPTER; continue; }
   const ch = JSON.parse(fs.readFileSync(file, "utf8"));
   if (ch.levels.length !== PER_CHAPTER) problem(`chapter ${n} has ${ch.levels.length} levels, it should have ${PER_CHAPTER}`);
+  // Undo only the published permutations for the existing release checks.
+  source.push(...originalSlots(n).map(slot => at + slot - 1));
   ch.levels.forEach((lv, j) => {
+    const original = source[at + j];
+    originalLevels[original] = lv;
+    originalSolutions[original] = ch.solutions[j];
     if (JSON.stringify(ch.solutions[j]) !== JSON.stringify(solutions[at + j])) problem(`chapter ${n}, level ${j + 1} has a stale merged solution`);
     if (JSON.stringify(lv) !== JSON.stringify(levels[at + j])) problem(`chapter ${n}, level ${j + 1} is not the same as level ${at + j + 1} in levels-data.js (run merge again)`);
   });
@@ -56,13 +63,59 @@ if (CHAPTERS >= FIRST_YARN) {
   const intro = levels[(FIRST_YARN - 1) * PER_CHAPTER];
   if (intro && (intro.hint !== "h_yarn" || !intro.map.join("").includes("y"))) problem(`the first level of chapter ${FIRST_YARN} must teach yarn balls (hint "h_yarn" and a ball on the map)`);
 }
-// creaky boards and one-way tiles are never in every level of a chapter
+// Exercise the game's actual version check against the original release.
+const play = fs.readFileSync(path.join(__dirname, "..", "js/play.js"), "utf8");
+const spotVersion = require("node:vm").runInNewContext(play + "\nspotVersion", { window, S: {}, document: { addEventListener() {} } });
+const versionOne = [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999];
+// Keep both the lesson and its practice boards, including the trap bridges.
+const lessons = [[501, 508], [701, 708], [901, 908], [1101, 1105], [1501, 1509]];
+const introductions = [
+  lv => lv.beds.some(b => b.axis), lv => lv.beds.some(b => b.lock !== undefined),
+  lv => lv.blankets?.length, lv => lv.gates?.length, lv => lv.beds.some(b => b.need === 6),
+  lv => lv.picture === "heart", lv => lv.picture === "moon", lv => lv.beds.some(b => b.under?.axis),
+  lv => lv.beds.some(b => b.lock >= lv.beds.length), lv => lv.beds.filter(b => b.under).length > 1,
+];
+for (const uses of introductions) {
+  const first = originalLevels.findIndex(uses);
+  if (first >= 0 && (levels.findIndex(uses) !== first || source[first] !== first)) fail(first, "moved a first use");
+}
+
+// Check the whole run, including transitions across chapter boundaries.
+const isRest = i => i >= 175 && [4, 9, 14, 19].includes(source[i] % PER_CHAPTER);
+let jumps = 0, peak = 0, long = 0;
+levels.forEach((lv, i) => {
+  const delta = i ? lv.best - levels[i - 1].best : 0;
+  peak = Math.max(peak, delta);
+  if (delta >= 30) jumps++;
+  if (delta > 40) fail(i, "jump over 40 steps");
+  long = lv.best >= 65 ? long + 1 : 0;
+  if (long >= 3) fail(i, "three long boards in a row");
+  if (isRest(i - 1) && lv.best >= 65) fail(i, "long board after a breather");
+  const moved = source[i] !== i, n = i + 1;
+  if (spotVersion(i) !== (moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
+  if (moved && (n <= 100 || n % PER_CHAPTER === 0 || lv.hint || lv.guide ||
+      lessons.some(([start, end]) => n >= start && n <= end))) fail(i, "moved a protected level");
+  const clock = timeFor(lv.best, switchesOf(solutions[i]), Math.floor(i / 25) + 1, i % 25 + 1);
+  if (lv.time !== Math.max(lv.hint ? 75 : 30, clock)) fail(i, "incorrect clock");
+});
+if (jumps >= 15) problem(`${jumps} jumps of 30+ steps (keep below 15)`);
+console.log(`Rhythm: ${jumps} jumps of 30+ steps, largest increase ${peak}`);
+
+// Creaky boards and one-way tiles are never in every level of a chapter.
+let lastBreaks = "";
 for (let n = 1; n <= CHAPTERS; n++) {
   const ls = levels.slice((n - 1) * PER_CHAPTER, n * PER_CHAPTER);
-  if (n >= 41 && ls.length === PER_CHAPTER) {
-    for (const slot of [5, 10, 15, 20]) {
-      if (ls[slot - 1].best > 0.75 * Math.min(ls[slot - 2].best, ls[slot].best)) problem(`chapter ${n}: slot ${slot} is too long for a breather`);
+  if (n >= 8 && ls.length === PER_CHAPTER) {
+    const breaks = [];
+    for (let j = 0; j < ls.length; j++) {
+      const i = (n - 1) * PER_CHAPTER + j;
+      if (!isRest(i)) continue;
+      breaks.push(j + 1);
+      if (!keptBreathers.includes(i + 1) && (!j || j === 24 || ls[j].best > 0.75 * Math.min(ls[j - 1].best, ls[j + 1].best)))
+        fail(i, "breather too close to a neighbour");
     }
+    if (breaks.length !== 4 || breaks.join() === lastBreaks) problem(`chapter ${n}: vary the four breather slots`);
+    lastBreaks = breaks.join();
   }
   if (ls.length && ls.every(lv => lv.map.join("").includes("c"))) problem(`chapter ${n}: every level has creaky boards`);
   if (ls.length && ls.every(lv => /[\^v<>]/.test(lv.map.join("")))) problem(`chapter ${n}: every level has one-way tiles`);
@@ -98,8 +151,8 @@ function checkBreathers() {
       const n = (chapter - 1) * 25 + slot, i = n - 1, lv = levels[i];
       run = lv.best > 35 ? run + 1 : 0;
       longest = Math.max(longest, run);
-      const rest = [5, 10, 15, 20].includes(slot), kept = keptBreathers.includes(n);
-      if (!rest || kept) unchanged.push([n, lv, solutions[i]]);
+      const rest = isRest(i), kept = keptBreathers.includes(n);
+      if (!rest || kept) unchanged.push([source[i] + 1, lv, solutions[i]]);
       if (!rest) continue;
       const flat = lv.map.join("");
       const kinds = [lv.beds.some(b => b.axis) && "rail", lv.beds.some(b => b.lock !== undefined) && "lock",
@@ -113,11 +166,9 @@ function checkBreathers() {
       const C = compile(lv), plain = C && plainPlayer(C);
       if (!plain || plain.dead) fail(i, "plain player cannot finish breather");
       if (!C || solveFast(C, 32).d !== lv.best) fail(i, "incorrect breather best");
-      if (lv.time !== timeFor(lv.best, switchesOf(solutions[i]), chapter, slot)) fail(i, "incorrect breather time");
       if (kept) continue; // short season introductions predate the gap and safety rules
       replacements.add(i);
       if (lv.hint || lv.guide) fail(i, "breather replaced a lesson");
-      if (4 * lv.best > 3 * Math.min(levels[i - 1].best, levels[i + 1].best)) fail(i, "breather too close to a neighbour");
       if (/[c^v<>y]/.test(flat) && !safeEverywhere(lv)) fail(i, "breather has a dead end or exceeded the search budget");
       if (flat.includes("y") && solve({ ...lv, map: lv.map.map(row => row.replaceAll("y", "#")) }).d !== -1)
         fail(i, "breather needs a real yarn push");
@@ -131,6 +182,7 @@ function checkBreathers() {
     if (mixes.size !== 4 || lengths.size < 3) problem(`chapter ${chapter}: vary the breather twists and lengths`);
   }
   // Pin the other boards and their solutions to the pre-breather release.
+  unchanged.sort((a, b) => a[0] - b[0]);
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(unchanged)).digest("hex");
   if (digest !== "82bb0b83326c2ba98088109560a84d1d4ed82e3580b84b992c8c96d94717c7d1")
     problem("a protected board or solution in chapters 8–40 changed");
@@ -139,9 +191,15 @@ function checkBreathers() {
 }
 if (levels.length >= 1000) checkBreathers();
 if (levels.length >= 1500) {
-  const first = require("node:crypto").createHash("sha256").update(JSON.stringify(levels.slice(0, 1500))).digest("hex");
+  const first = require("node:crypto").createHash("sha256").update(JSON.stringify(originalLevels.slice(0, 1500))).digest("hex");
   if (first !== "0bf834346895d2bd5a48199fc91bff59862d06881813fb21858fa127c1b5b3ee")
     problem("a level in chapters 1–60 changed");
+}
+if (levels.length >= 1800) {
+  const v46 = [originalLevels.slice(0, 1800), originalSolutions.slice(0, 1800)];
+  const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(v46)).digest("hex");
+  if (digest !== "3eb6be05f70b51560e4ced5a55cb781f491fa84659d5f2c6815b668c0ac89e5a")
+    problem("chapter order does not restore the original 1800 boards and solutions");
 }
 
 const seenBoards = new Map();
@@ -221,8 +279,6 @@ levels.forEach((lv, i) => {
   const compiled = i >= 1500 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
   if (i >= 1500) {
     if (!compiled || lv.best > 75 || solveFast(compiled, 75).d !== lv.best) fail(i, "bad best or over 75 slides");
-    const clock = timeFor(lv.best, switchesOf(solutions[i]), Math.floor(i / 25) + 1, i % 25 + 1);
-    if (lv.time !== Math.max(lv.hint ? 75 : 30, clock)) fail(i, "incorrect clock");
   }
   if (i >= 1000) {
     if (lv.time < 2.3 * lv.best) fail(i, "short clock");
