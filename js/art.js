@@ -1870,7 +1870,9 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       if (lidWeight < 1) ctx.globalAlpha = alpha * lidWeight;
       ctx.strokeStyle = lid; ctx.lineWidth = lw * 0.97;
       ctx.beginPath();
-      const edge = 0.4 + 3.6 * smile, arch = 4.8 - 7.5 * smile;
+      // A half smile used to cancel the sleep curve into a straight dash.
+      const happyLid = o.pupil ? +(smile > .60 && !(o.curl > .5)) : smile;
+      const edge = .4 + 3.6 * happyLid, arch = 4.8 - 7.5 * happyLid;
       ctx.moveTo(x - 5.2, edge);
       ctx.bezierCurveTo(x - 3, arch, x + 3, arch, x + 5.2, edge);
       if (C.rim) brush.rim(); ctx.stroke();

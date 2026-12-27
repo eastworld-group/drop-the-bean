@@ -73,7 +73,7 @@ const CatRig = (() => {
     return {kind,t,body:a.body.slice(),head:V(...a.head),tail:a.tail.slice(),yaw:a.yaw,roll:a.roll,
       legs,root:0,height:0,air:0,sink:0,gait:+["walk","bow","fly"].includes(k),stand:+(k==="reach"),
       curl:+(k==="curl"),loaf:+(k==="loaf"),bow:+(k==="bow"),fly:+(k==="fly"),facing:1,
-      blink:k==="curl"?1:k==="loaf"?.422:0,earL:0,earR:k==="curl"?.57:0,pupil:1,look:a.yaw,
+      blink:k==="curl"?1:k==="loaf"?.19:0,earL:0,earR:k==="curl"?.57:0,pupil:1,look:a.yaw,
       content:k==="curl"?1:0,smile:0,gazeY:0,postAngle:0,wipe:+(id==="wipe"),lick:+(id==="groom"),drag:0};
   }
   // Blend authored contours and targets before solving the legs.
@@ -478,10 +478,10 @@ const CatRig = (() => {
   }
   function neckFrame(q){
     const nap=q.curl+.8*q.loaf,side=q.gait*q.facing,low=max(q.bow,q.curl,q.loaf);
-    return {x:q.head.x-(21+6*q.bow)*side+q.stand*3+nap*30-4*q.roll,
-      y:q.head.y+27-13*q.curl-7*q.loaf-7*q.gait-10*q.bow,
+    return {x:q.head.x-(21+10*q.bow)*side+q.stand*3+nap*34-4*q.roll,
+      y:q.head.y+27-16*q.curl-7*q.loaf-7*q.gait-10*q.bow,
       angle:q.roll*.48-.49*side+.11*q.stand-.76*nap,
-      size:26-6*q.gait-8*low+3*q.bow};
+      size:26-5*q.gait-8*low+10*q.bow};
   }
   function layout(pose,view){
     const {x=0,y=0,scale=1,flip=false,targets={},coat="k",outfit={}}=view;
@@ -528,7 +528,7 @@ const CatRig = (() => {
         return hy<-19&&abs(hx)>13?"ear":"head";
       }
       const body=inside(bodyPath(q.body)),tail=inside(tailPath(q.tail));
-      if(tail&&q.curl>.65&&p.y>-16)return "tail";
+      if(tail&&max(q.curl,q.loaf)>.65&&p.y>-16)return "tail";
       for(const i of [1,0,3,2]){
         const foot=q.legs[i];
         if(!foot.visible||(!foot.front&&body&&!q.stand)||(foot.far&&q.gait&&body))continue;
@@ -634,9 +634,10 @@ const CatRig = (() => {
       // One inverse mitten at a time. A union through even-odd would let
       // the scarf through wherever the front paws overlap each other.
       for(const p of q.legs){
-        if(!p.front||!p.visible)continue;
+        if(!p.visible || (p.far && q.gait && p.y < -18))continue;
         const cut=P();cut.rect(-160,-180,320,240);
-        cut.moveTo(p.x+8.2,p.y);cut.ellipse(p.x,p.y,8.2,5.8,0,0,2*PI);ctx.clip(cut,"evenodd");
+        cut.moveTo(p.x+8.8*cos(p.angle),p.y+8.8*sin(p.angle));
+        cut.ellipse(p.x,p.y,8.8,6.6,p.angle,0,2*PI);ctx.clip(cut,"evenodd");
       }
       ctx.globalAlpha*=q.neckAlpha;
       ctx.translate(m.x,m.y);ctx.rotate(m.angle);
@@ -719,20 +720,50 @@ const CatRig = (() => {
       }else if(mk==="patch")a.push([ovalPath(14.5,-1,7.25,9.87,-.35),"#ffcb7a"]);
       marks.set(C,a);return a;
     }
+    // Knit in the same coordinates as the coat. The ribbing follows
+    // the chest and the six spokes stay round as the back lengthens.
+    const flake=P();
+    for(let i=0;i<6;i++){
+      const a=i*PI/3,s=sin(a),c=cos(a);
+      flake.moveTo(0,0);flake.lineTo(3.4*s,3.4*c);
+      flake.moveTo(2.9*s-.96*c,2.9*c+.96*s);
+      flake.lineTo(1.86*s,1.86*c);
+      flake.lineTo(2.9*s+.96*c,2.9*c-.96*s);
+    }
+    function knit(q,w,h){
+      const side=max(q.gait,q.curl,q.stand,q.loaf),y=5.6-8*side+3*q.loaf;
+      const bend=x=>y-.008*x*x+.095*x*q.gait*q.facing;
+      const wool="#fff5de",edge="#94203c";
+      ctx.beginPath();
+      ctx.moveTo(-32,bend(-32)-6);ctx.quadraticCurveTo(0,y+2.2,32,bend(32)-6);
+      ctx.strokeStyle=edge;ctx.lineWidth=5;ctx.stroke();
+      ctx.strokeStyle=wool;ctx.lineWidth=3.6;ctx.stroke();
+      ctx.beginPath();
+      for(let x=-24;x<=24;x+=3){
+        ctx.moveTo(x*.97,bend(x)-7.2);ctx.lineTo(x*1.03,bend(x)-4.8);
+      }
+      ctx.strokeStyle="#e7b9a1";ctx.lineWidth=.86;ctx.stroke();
+      for(const start of [-24,-8,8,24]){
+        const x=start+6*(q.curl+q.loaf);
+        ctx.save();ctx.translate(x,bend(x));
+        ctx.rotate(-.016*x+.095*q.gait*q.facing);
+        ctx.scale(1/w,1/h);line(flake,wool,1.06);ctx.restore();
+      }
+      ctx.beginPath();
+      for(let i=-12;i<=12;i++){
+        const x=i*2.65;
+        ctx.lineTo(x,bend(x)+4.9+(i%2?2.35:0));
+      }
+      ctx.strokeStyle=wool;ctx.lineWidth=1.45;ctx.stroke();
+    }
     function coat(q,p,C,paint,dress){
       const a=q.body,w=(a[18]-a[0])/50,h=(a[25]-a[7])/42;
       const cx=(a[18]+a[0])/2,cy=(a[25]+a[7])/2;
       ctx.save();ctx.clip(p);ctx.translate(cx,cy);
       ctx.transform(w,0,q.stand*.4,h,0,0);
       ctx.fillStyle=dress?"#df3045":paint.body;ctx.fillRect(-54,-50,108,100);
-      if(dress){
-        for(const y of [-12,3,14]){
-          ctx.beginPath();ctx.moveTo(-36,y);
-          for(let i=-36;i<36;i+=12)ctx.quadraticCurveTo(i+6,y+4,i+12,y);
-          ctx.lineWidth=2.9;ctx.strokeStyle=y===14?"#a72844":"#fff2df";ctx.stroke();
-        }
-        ctx.fillStyle="#fff3dd";for(let i=-24;i<=24;i+=12)brush.twinkle(i,-3,4);
-      }else{
+      if(dress)knit(q,w,h);
+      else{
         ctx.save();if(q.mirrored)ctx.scale(-1,1);
         for(const [part,col] of dyes(C)){
           fill(part,col);
@@ -760,7 +791,12 @@ const CatRig = (() => {
       const cx=(a[18]+a[0])/2,cy=(a[25]+a[7])/2;
       ctx.save();ctx.clip(p.shape);ctx.translate(cx,cy);
       ctx.transform(w,0,q.stand*.4,h,0,0);
-      ctx.fillStyle=dress&&p.front?"#db2e48":paint.body;ctx.fillRect(-115,-115,230,230);ctx.restore();
+      ctx.fillStyle=dress&&p.front?"#db2e48":paint.body;ctx.fillRect(-115,-115,230,230);
+      if(dress&&p.front){
+        const seat=1-max(q.gait,q.stand,q.loaf,q.curl,p.fold, q.foreground||0);
+        if(seat>0){ctx.globalAlpha*=seat;knit(q,w,h);}
+      }
+      ctx.restore();
     }
     function limbInk(q,p,C,paint,dress,footOnly=false){
       const {x,y,front,far}=p;
@@ -777,7 +813,10 @@ const CatRig = (() => {
         // Roll the sleeve up for a wipe so fur passes over the closed lid.
         ctx.translate(x-cuff*dx/len,y-cuff*dy/len);ctx.rotate(Math.atan2(dy,dx));
         if(wipe){ctx.fillStyle="#db2e48";ctx.fillRect(-60,-25,60,50);}
-        ctx.fillStyle="#ffe2bf";ctx.fillRect(-1.2,-9,2.4,18);ctx.restore();
+        brush.rr(-1.8,-7,3.6,14,1);brush.fs("#fff1d8","#962337",1);
+        ctx.fillStyle="#e6b599";
+        for(let i=-4;i<=4;i+=2.7)ctx.fillRect(-1.32,i,2.64,.76);
+        ctx.restore();
       }
       line(p.foot,"rgba(34,28,60,.4)",1.6);fill(p.foot,front?C.front:C.rear);
       ctx.clip(p.foot);
@@ -873,13 +912,13 @@ const CatRig = (() => {
       ctx.save();ctx.clip(body);ctx.translate(q.head.x,q.head.y);
       ctx.rotate(q.roll);ctx.scale(1,.38);ctx.translate(0,68);
       ctx.fillStyle=chin;ctx.scale(1.55,1.5);ctx.fillRect(-14,-19,28,28);ctx.restore();
-      if(q.curl){
+      if(q.curl||q.loaf){
         // Keep the round silhouette. Let the root disappear under the
         // haunch and the tip settle alongside the folded front paws.
-        ctx.save();ctx.clip(body);ctx.globalAlpha*=ease(q.curl,.22,.93);
+        ctx.save();ctx.clip(body);ctx.globalAlpha*=ease(max(q.loaf,q.curl),.22,.93);
         ctx.beginPath();ctx.moveTo(-50,-30);ctx.quadraticCurveTo(14,-23,46,-20);
         ctx.lineTo(48,4);ctx.lineTo(-50,4);ctx.clip();
-        ctx.strokeStyle="rgba(93,76,115,.57)";ctx.lineWidth=1.6;ctx.stroke(q.plume);
+        ctx.strokeStyle=C.mark==="tux"?"#69647b":C.dark;ctx.lineWidth=1.65;ctx.stroke(q.plume);
         tailInk(q,C,paint);ctx.restore();
       }
       trim(q,neck,mount,false);

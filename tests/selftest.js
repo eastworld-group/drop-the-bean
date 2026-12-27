@@ -1866,7 +1866,6 @@
       }
       if (save !== JSON.stringify(S) || !eq(old,ctx.getTransform())) return "changed game state";
     },
-<<<<<<< HEAD
     homeRigLife() {
       const check = (ok,why) => { if (!ok) throw Error(why); };
       const stage = homeStage(), { cx, catY, cs, cushY } = stage;
@@ -1922,7 +1921,7 @@
         beanAdvance(still,55);
         check(JSON.stringify(portraitPose(still))===fixed,"Calm moved");
       } finally { homeCat.life=old; S.calm=was; }
-=======
+    },
     roomRigContacts() {
       S.setup = true; S.roomView = 0; S.calm = false;
       Object.assign(S.room.put, {post:"o_rope", bed:"b_box", bowl:"d_basic"});
@@ -1949,7 +1948,31 @@
       S.calm = true;
       const still = visit("bed", 3);
       if (JSON.stringify(still.pose) !== JSON.stringify(visit("bed", 5).pose)) return "Calm nap";
->>>>>>> codex-room5
+    },
+    homeDaylight() {
+      const calm = S.calm;
+      try {
+        S.calm = false;
+        const b = homeLife(34);
+        b.next = b.attention = Infinity;
+        b.hour = 12;
+        let open = 0, closed = 0;
+        for (let i=0; i<590; i++) {
+          beanAdvance(b,.1);
+          const lids = portraitPose(b).blink;
+          if (lids < .4) open++;
+          if (lids > .95) closed++;
+        }
+        if (open < 470 || !closed) return "daytime eyes or blink";
+        beanAdvance(b,1);
+        b.hour = 12;
+        beanAdvance(b,b.nap+4-b.now);
+        if (portraitPose(b).curl !== 1) return "daytime nap";
+        beanAdvance(b,21);
+        if (!b.waking) return "missed daytime wake";
+        beanAdvance(b,6);
+        if (b.waking || b.sleep || portraitPose(b).curl) return "wake did not settle";
+      } finally { S.calm = calm; }
     },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */

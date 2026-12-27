@@ -69,6 +69,8 @@ function game(ref, canvas = createCanvas(400, 400)) {
   // paint order, clipping, hats and all subsequent overdraw intact.
   const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
     .map(m => m[1]).filter(file => file !== "js/main.js").map(read).join("\n")
+    .replace("      tailInk(q,C,paint);","      tailInk(q,C,paint);ctx.markTail?.(q);")
+    .replace("if(dress)knit(q,w,h);","if(dress){knit(q,w,h);ctx.markKnit?.();}")
     .replace("line(p.foot,", "if(!footOnly)ctx.markArm?.(p,q.legs.indexOf(p));line(p.foot,")
     .replace(/ctx.restore\(\);\s*}\s*function tailInk/, "ctx.restore();ctx.markPaw?.(p,q.legs.indexOf(p));} function tailInk");
   const document = {
@@ -543,6 +545,7 @@ function harness() {
         check("upper link",Math.abs(distance(p.socket,p.joint)-length),.1);
         check("lower link",Math.abs(distance(p,p.joint)-length),.1);
         if(i<2) {
+          longestArm=Math.max(longestArm,distance(p.socket,p)/m.view.scale);
           count++;
           mittens.push({...p,toe:p.y+6*m.view.scale});
         }
@@ -563,6 +566,7 @@ function harness() {
           const points=CatRig.anchors(q,{coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
           for(const p of [points.paws.LF,points.paws.RF]){
             const length=distance(p,p.socket);
+            maxLength=Math.max(maxLength,length); worst=Math.max(worst,length/11.3);
             assert(length>0 && length<=25 && length/11.3<2.25,"Home foreleg "+length);
             assert(Math.abs(distance(p,p.joint)-16)<1e-6 && Math.abs(distance(p.socket,p.joint)-16)<1e-6);
             count++;
@@ -931,11 +935,15 @@ function harness() {
     let frames=0,min=1;
     for(const size of [120,150,170]) for(const name of [...routes,"turn"]) for(const dressed of [false,true]) {
       const m=route(name,dressed);
-      let pair=0,total=0;
+      let pair=0,total=0,dominant=0;
       for(let i=1;pet.move===m;i++) {
         time=pet.clock=i/60;petStep(pet,1/60);
-        if(m.gait===1) {
+        if(m.gait) {
           const values=sample(size/(PET_S*pet.k),true);
+          const visible=values.filter(f=>f>=.25).length;
+          assert(visible<4,"four paw spread "+[name,size,time,values]);
+          if(m.gait!==1) continue;
+          if(visible===2) dominant++;
           const other=Math.max(values[0],values[3]);
           // In profile both near feet must read. Facing the camera,
           // the far forefoot passes behind the chest during its swing.
@@ -946,6 +954,7 @@ function harness() {
           frames++;
         }
       }
+      assert(total && dominant>=.8*total,"two dominant paws "+[name,dominant,total]);
       assert(total && pair>=.8*total,"two readable paws "+[name,pair,total]);
     }
     // The hat is the last layer and has no coat or neck input. Raster
@@ -1201,7 +1210,133 @@ function harness() {
     console.log("Mount peak",peak.toFixed(4),"rad, last >0.1px at +"+settled.toFixed(3)+"s, rate spread",spread);
   }
 
+  function fitGuard(before) {
+    const paw = catPaw, knit = catSweater, trim = drawNeck, plume = catPlume;
+    const fill = ctx.fill, stroke = ctx.stroke;
+    function ink(fn, id, args) {
+      function mark(method, style) {
+        return function(...params) {
+          ctx.save(); ctx[style] = "rgb(1,"+id+",253)"; method.apply(ctx,params); ctx.restore();
+        };
+      }
+      ctx.fill = mark(fill,"fillStyle"); ctx.stroke = mark(stroke,"strokeStyle");
+      fn(...args);
+      ctx.fill = fill; ctx.stroke = stroke;
+    }
+    function counts() {
+      const sum = [0,0,0,0,0,0], data = ctx.getImageData(0,0,400,400).data;
+      for (let i=0; i<data.length; i+=4)
+        if (data[i]===1 && data[i+2]===253 && data[i+3]===255 && data[i+1]<6) sum[data[i+1]]++;
+      return sum;
+    }
+    let cover = 0, band = Infinity, panel = Infinity, tail = Infinity, length = 0;
+    // Mark the rig's clipped cloth, painted paws and plume as well as
+    // their counterparts on the board. Measure after all overdraw.
+    ctx.markPaw = p => ink(() => ctx.fill(p.foot),1,[]);
+    ctx.markTail = q => ink(() => ctx.fill(q.plume),3,[]);
+    ctx.markKnit = () => ink(() => {
+      ctx.beginPath();ctx.rect(-54,-50,108,100);ctx.fill();
+    },2,[]);
+    catPaw = (...args) => ink(paw,1,args);
+    catSweater = (...args) => ink(knit,2,args);
+    catPlume = (...args) => ink(plume,3,args);
+    drawNeck = (...args) => {
+      const initial = counts()[1];
+      ink(trim,args[4]?5:4,args);
+      if (initial) cover = Math.max(cover,1-counts()[1]/initial);
+    };
+    for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
+      rigStart("home",id,"",key); rigFrame("home",.5);
+      // The rig paints its own knit. Check the actual red cloth, and
+      // compare moving Room poses to their own full-size seated garment.
+      if (!before && id==="sweater") {
+        const mark=ctx.markKnit;
+        delete ctx.markKnit;
+        rigFrame("home",.5);
+        ctx.markKnit=mark;
+        const pixels=ctx.getImageData(0,0,400,400).data;
+        let red=0;
+        for (let j=0;j<pixels.length;j+=4)
+          if (pixels[j]>155 && pixels[j+1]<65 && pixels[j+2]<95 && pixels[j+3]===255) red++;
+        assert(red>1000,"missing Home knit "+key+" "+red);
+      }
+      if (!before && id==="collar") assert(counts()[4]>0,"missing Home collar");
+      frame(()=>drawCat(0,0,100,key,{still:true,wake:1,noShadow:true,neck:id}),0,-5,2.6);
+      const board = counts();
+      if(id==="sweater" || id==="collar") assert(board[id==="collar"?4:2]>0);
+      // Use the same painter at the same scale for numerator and denominator.
+      frame(()=>CatRig.draw(ctx,CatRig.reset(),{y:36,scale:1,coat:key,outfit:{neck:id}}),0,-5,2.6);
+      const home=counts();
+      assert(id!=="sweater" || home[2]>1000);
+      assert(id!=="collar" || home[4]>0);
+      for (const [kind,times] of [["walk",[1.4,1.56,1.73,1.93,2.08]],["nap",[.5,1.1]],["stretch",[.48,.75,1.12]],
+        ["knead",[.5,.68,.9,1.12,1.24]],["hop",[.29]],["jump",[.18,13/60,.33,.49,.69,.73,.80,.82,.835,.95,1.06,1.155]],
+        ["post",[.69,.98]],["groom",[2.7,3.49]],["meal",[.8]],["roll",[.96]],["bat",[.67]],["turn",[.3]]]) {
+        rigStart(kind,id,"",key);
+        for (const t of times) {
+          rigFrame(kind,t);
+          const px = counts();
+          if (id==="collar" && ["walk","stretch","jump"].includes(kind)) {
+            const value = px[4]/home[4];
+            if (!before && value<band && value<.4) console.log("Low band",key,kind,t,px[4],home[4]);
+            band = Math.min(band,value);
+          }
+          if (id==="sweater" && ["knead","hop","jump"].includes(kind)) {
+            const value = px[2]/home[2];
+            if (!before && value<panel && value<.35) console.log("Low knit",key,kind,t,px[2],home[2]);
+            panel = Math.min(panel,value);
+          }
+        }
+      }
+    }
+    drawNeck = trim;
+    for (const direction of [1, -1]) {
+      rigStart("turn");
+      if (direction < 0) {
+        pet.move = null; pet.face = 1; pet.x = 290;
+        petGo(pet,{ x:70, feet:395, k:pet.k, face:-1 });
+      }
+      for (let i=0;i<=56;i++) {
+        rigFrame("turn",i/120,1.7);
+        tail = Math.min(tail,counts()[3]);
+        // Retain the seven-link chain's joint and length checks on the
+        // board painter. The companion now uses two cubic spans.
+        const m=petMotion(pet);
+        frame(()=>drawCat(0,0,100,"k",{wake:1,still:true,noShadow:true,sway:0,tailSide:m.tailSide,
+          pivot:m.pivot,pivotFrom:m.pivotFrom,follow:{active:true},floorY:390}),0,0,1.7);
+        tail = Math.min(tail,counts()[3]);
+        let lastAngle;
+        for (let j=1;j<=7;j++) {
+          const angle = Math.atan2(tailY[j]-tailY[j-1],tailX[j]-tailX[j-1]);
+          if (!before && j > 1) assert(Math.cos(angle-lastAngle) >= Math.cos(.861), "joint limit");
+          lastAngle = angle;
+          const l = Math.hypot(tailX[j]-tailX[j-1],tailY[j]-tailY[j-1]);
+          const rest = Math.hypot(TAIL_UP[2*j]-TAIL_UP[2*j-2],TAIL_UP[2*j+1]-TAIL_UP[2*j-1]);
+          length = Math.max(length,Math.abs(l/rest-1));
+        }
+      }
+    }
+    const hatBefore = S.hat;
+    for (const hat of ["","party","wizard","santa"]) {
+      S.hat = hat;
+      for (const start of [1.6,3.9]) for (let i=0;i<=66;i++) {
+        const pose = homeWalk(start+i/60);
+        frame(()=>CatRig.draw(ctx,pose,{y:55,scale:1,coat:"k",outfit:{hat}}),0,0,2);
+        assert(counts()[3]>0,"Home turn lost tail "+hat+" at "+(start+i/60));
+      }
+    }
+    S.hat = hatBefore;
+    catPaw=paw; catSweater=knit; catPlume=plume;
+    delete ctx.markPaw; delete ctx.markKnit; delete ctx.markTail;
+    console.log("Garment and turn coverage",{band,cover,tail,length,panel});
+    if (!before) {
+      assert(band>=.4 && cover<=.03 && panel>=.35,"neck or sweater fit");
+      assert(tail>0 && length<=.02,"turn silhouette or length");
+    }
+  }
+
   function rigInk(before) {
+    fitGuard(before);
     const hat=drawHat,translate=ctx.translate;
     let puff,step=0;
     // Every trim must leave the eyes and loaded toes unchanged. Compare
@@ -1221,54 +1356,6 @@ function harness() {
             assert(Number.isFinite(pt.x+pt.y));
           return data;
         };
-<<<<<<< HEAD
-      }
-      ctx.fill = mark(fill,"fillStyle"); ctx.stroke = mark(stroke,"strokeStyle");
-      fn(...args);
-      ctx.fill = fill; ctx.stroke = stroke;
-    }
-    function counts() {
-      const sum = [0,0,0,0,0,0], data = ctx.getImageData(0,0,400,400).data;
-      for (let i=0; i<data.length; i+=4)
-        if (data[i]===1 && data[i+2]===253 && data[i+3]===255 && data[i+1]<6) sum[data[i+1]]++;
-      return sum;
-    }
-    let cover = 0, band = Infinity, panel = Infinity, tail = Infinity, step = 0, length = 0, puff;
-    catPaw = (...args) => ink(paw,1,args);
-    catSweater = (...args) => ink(knit,2,args);
-    catPlume = (...args) => ink(plume,3,args);
-    drawNeck = (...args) => {
-      const initial = counts()[1];
-      ink(trim,args[4]?5:4,args);
-      if (initial) cover = Math.max(cover,1-counts()[1]/initial);
-    };
-    for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
-      rigStart("home",id,"",key); rigFrame("home",.5);
-      // The rig paints its own knit. Check the actual red cloth, and
-      // compare moving Room poses to their own full-size seated garment.
-      if (!before && id==="sweater") {
-        const pixels=ctx.getImageData(0,0,400,400).data;
-        let red=0;
-        for (let j=0;j<pixels.length;j+=4)
-          if (pixels[j]>155 && pixels[j+1]<65 && pixels[j+2]<95 && pixels[j+3]===255) red++;
-        assert(red>1000,"missing Home knit "+key+" "+red);
-      }
-      if (!before && id==="collar") assert(counts()[4]>0,"missing Home collar");
-      frame(()=>drawCat(0,0,100,key,{still:true,wake:1,noShadow:true,neck:id}),0,-5,2.6);
-      const home = counts();
-      if(id==="sweater" || id==="collar") assert(home[id==="collar"?4:2]>0);
-      for (const [kind,times] of [["walk",[1.4,1.56,1.73,1.93,2.08]],["nap",[.5,1.1]],["stretch",[.48,.75,1.12]],
-        ["knead",[.5,.68,.9,1.12,1.24]],["hop",[.29]],["jump",[.18,13/60,.33,.49,.69,.73,.80,.82,.835,.95,1.06,1.155]],
-        ["post",[.69,.98]],["groom",[2.7,3.49]],["meal",[.8]],["roll",[.96]],["bat",[.67]],["turn",[.3]]]) {
-        rigStart(kind,id,"",key);
-        for (const t of times) {
-          rigFrame(kind,t);
-          const px = counts();
-          if (id==="collar" && ["walk","stretch","jump"].includes(kind)) {
-            const value = px[4]/home[4];
-            if (!before && value<band && value<.4) console.log("Low band",key,kind,t,px[4],home[4]);
-            band = Math.min(band,value);
-=======
         const base=pixels("");
         for(const neck of ["collar","scarf","bowtie","sweater"]){
           const art=pixels(neck);
@@ -1279,7 +1366,6 @@ function harness() {
               if(Math.abs(art[n]-base[n])>6)diff++;
             }
             assert(diff<=3,"trim covered eye or print "+[key,kind,t,neck,diff,pt.x,pt.y]);
->>>>>>> codex-room5
           }
         }
       }
@@ -1521,7 +1607,7 @@ function companionChecks() {
   function point(b,zone) {
     const h = b.bounds;
     if (zone === "nose") return [h.nx,h.ny];
-    if (h.view) {
+    if (b.scene!=="room" && h.view) {
       const v=h.view,q=h.pose;
       const [u,w] = zone==="head" ? [q.head.x+9,q.head.y-10] :
         zone==="tail" ? q.tail.slice(12) : zone==="paw" ? [q.legs[0].x,q.legs[0].y] : [0,-16];
@@ -2163,14 +2249,10 @@ function companionChecks() {
       if (!touch && !frames.includes(i)) continue;
       paws = []; heads = cleared = 0; invite = false;
       render();
-<<<<<<< HEAD
-      const h = b.bounds, o = h.view ? {...h.pose,...h.view.outfit} : pet.options;
-=======
-      const h = b.bounds, o = pet?.options || portraitLife?.options || homeCat.options;
-      if (h.view) paws=["LF","RF"].map(key=>{
+      const h = b.bounds, o = h.points ? pet.options : {...h.pose,...h.view.outfit};
+      if (h.points) paws=["LF","RF"].map(key=>{
         const pt=h.points.paws[key];return [h.ox+h.k*pt.x,h.oy+h.k*pt.y];
       });
->>>>>>> codex-room5
       const q = {nx:h.nx, ny:h.ny, hy:h.hy, unit:h.unit, hat:o.hat, alpha:o.hatAlpha,
         blink:h.pose?.blink??o.blink, nose:h.pose?.nose??o.nose, smile:h.pose?.smile??o.smile, gait:pet?.motion.gait, stretch:Math.max(o.stretch||0,pet?.motion.stretch||0),
         heads, cleared, paws, skin:h.pose?.body, invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
@@ -2178,22 +2260,14 @@ function companionChecks() {
       if (touch) click(...(id.startsWith("N5") ? paws.find(pt=>beanHit(b,...pt)?.zone==="paw")||paws.at(-1) : id==="N1"?point(b,"head"):id==="N7"?point(b,"nose"):touch));
       if (id === "N7b" && i === .4*hz) tap(b,"nose");
       if (id === "B14") {
-<<<<<<< HEAD
-        const top = buttons.findLast(r => r.x<=190 && r.x+r.w>=190 && r.y<=446 && r.y+r.h>=446);
-        // separateSpots projects a copy of the box. Check the actual
-        // handler and the owning finger across the moving boundary.
-        q.sun = top?.visit==="sun" && top.onTap===visitBoxes.sun.onTap;
-        q.cat = top?.bean===pet.life && !!beanHit(pet.life,190,446);
-        if (i === 102) dispatch("pointerdown",190,446);
-        if (i === 102 || i === 112) assert.equal(beanPointer?.visit,"sun");
-        if (i === 112) dispatch("pointerup",190,446);
-=======
         const x=roomAt.ox+roomAt.k*(BEAM_X+51), y=roomAt.oy+roomAt.k*(BEAM_Y-21);
         q.cat=!!beanHit(b,x,y);
-        q.sun=!q.cat && buttons.some(r=>r.visit==="sun" && r.x<=x && r.x+r.w>=x && r.y<=y && r.y+r.h>=y);
+        const top=buttons.findLast(r=>(r.bean!==b || q.cat) && r.x<=x && r.x+r.w>=x && r.y<=y && r.y+r.h>=y);
+        q.cat=q.cat && top?.bean===b;
+        q.sun=!q.cat && top?.visit==="sun" && top.onTap===visitBoxes.sun.onTap;
         if (i===102) dispatch("pointerdown",x,y);
+        if (i===102 || i===112) assert.equal(beanPointer?.visit,"sun");
         if (i===112) dispatch("pointerup",x,y);
->>>>>>> codex-room5
       }
       q.zone = b.reaction?.zone; q.pets = pet?.pets || 0; q.last = pet?.last;
       if (id === "N2") {
@@ -2265,13 +2339,9 @@ function companionChecks() {
       pet=newPet(); pet.until=Infinity;
     }
     function draw() {
-<<<<<<< HEAD
       // Match render(): never accumulate the same mutable tap boxes.
       buttons.length = particlesDrawn = 0;
       ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
-=======
-      ctx.clearRect(0,0,W,H); buttons=[]; drawRoomView(curRoom());
->>>>>>> codex-room5
     }
     // Rasterize the actual transformed face and ears in isolation. Count
     // rows of opaque ink, independent of the hat, tail and nominal scale.
@@ -2675,16 +2745,13 @@ function polishChecks(init, step, tap) {
       S.room.put[sp]=i===4?"o_rope":"b_basket";
       petArrive(pet,petSeat(sp)); step(i===4?1.31:1.6);
     }
-<<<<<<< HEAD
     if (i>0 && i<3 && typeof paintPortrait==="function") {
       const stage=homeStage();
       drawHomeCat(stage.cx,stage.catY,stage.cs,time,stage.cushY);
       const {pose,view}=homeCat.life.bounds;
       return {draw:()=>CatRig.draw(ctx,pose,view),ctx};
     }
-=======
     if (i>=3) return {draw:()=>drawPetBody(pet,petMotion(pet)),ctx};
->>>>>>> codex-room5
     const original=drawCat;
     let args;
     drawCat=(x,y,s,key,o)=>{args=[195,422,s,key,o];};
@@ -2797,11 +2864,7 @@ function polishChecks(init, step, tap) {
   function resume(kind) {
     const b=prepare(kind);
     step(time+.63); render();
-<<<<<<< HEAD
     const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...(b.bounds.pose?.tail || b.bounds.plume),pet?.clock||0,pet?.move?.t||0];
-=======
-    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...(b.bounds.pose?.tail||b.bounds.plume),pet?.clock||0,pet?.move?.t||0];
->>>>>>> codex-room5
     const old=pose();
     document.hidden=true; dispatch("visibilitychange");
     frame(10000); frame(20000);
@@ -3271,24 +3334,9 @@ function roomBFixture() {
     const {k,ox,oy}=roomAt;
     return [ox+k*at.x,oy+k*(at.y-12-(gap?12:0))];
   }
-  // The floor planner avoids furniture, so its default seat need not
-  // overlap a visit any more. Stage that overlap explicitly and use the
-  // same placement for the adjacent miss. Keep the real boxes and input.
-  function tailOverlap(view) {
-    setup(view,12345); advance(1); paint();
-<<<<<<< HEAD
-    const box=buttons.find(b=>b.visit===["bed","krug","gpond"][view]);
-    const [x,y]=plumePoint(0,0);
-    pet.x+=(box.x+box.w/2-x)/roomAt.k;
-    pet.fy+=(box.y+box.h/2-y)/roomAt.k;
-    paint();
-  }
   function tail(view,stroke=false) {
-    tailOverlap(view);
-    const [x,y]=plumePoint(0,view===2 ? 0 : -7);
-=======
+    setup(view,12345); advance(1); paint();
     const [x,y]=plumePoint(view);
->>>>>>> codex-room5
     assert(buttons.some(b=>b.visit && x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h));
     assert.equal(beanHit(pet.life,x,y)?.zone,"tail","tail "+view+" "+JSON.stringify(roomAt));
     dispatch("pointerdown",x,y);
@@ -3303,13 +3351,8 @@ function roomBFixture() {
     console.log("Home awake blinks/min",home);
     for (const view of [0,1,2]) {
       calmVisits(view);
-<<<<<<< HEAD
-      tailOverlap(view);
-      const [x,y]=view===2 ? plumePoint(14,-3) : plumePoint(0,-12);
-=======
       setup(view,12345); advance(1); paint();
       const [x,y]=plumePoint(view,true);
->>>>>>> codex-room5
       assert(!beanHit(pet.life,x,y));
       dispatch("pointerdown",x,y);
       assert.equal(beanPointer?.visit,["bed","krug","gpond"][view]);
@@ -3678,7 +3721,6 @@ function comboChecks() {
     console.log("Tuck tiers, chain end, phone clearances, muted and Calm bells pass");
   };
 }
-companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
 
 // Two independent lanes for a complete run. Keep --part for debugging.
 const full = process.argv.length === 2;
@@ -3687,21 +3729,17 @@ if (full) {
   child.on("exit", code => { if (code !== 0) process.exitCode = 1; });
 }
 const part = process.argv[2] === "--part" ? +process.argv[3] : 0;
+if (process.argv[2] === "--part" && ![1,2,3,4,5].includes(part)) throw Error("Use --part 1..5");
 const runs = n => part ? part === n : full ? n===1 || n===4 || n===5 :
   process.argv[2] === "--ink" ? n===2 || n===3 : true;
 const checks = game(null, poseCanvas());
 if (runs(1)) {
-<<<<<<< HEAD
-game().friedaGuard();
-companionGame().guard();
-game().jointGuard();
-=======
+  companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
   roomBGame().guard();
   roomBGame().matGuard(true);
   game().friedaGuard();
   companionGame().guard();
   game(null,poseCanvas()).jointGuard();
->>>>>>> codex-room5
 }
 if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
 if (rig) {
@@ -3721,7 +3759,7 @@ if (!review) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
   if (runs(4)) companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
-  if (!full && (process.argv[2] === "--ink" || runs(4))) qa2Guard();
+  if (runs(4)) qa2Guard();
   if (runs(5)) {
     animGuard();
     polishGuard(null,false);

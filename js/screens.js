@@ -410,7 +410,16 @@ function beanAction(b, name, now) {
 }
 function beanDecide(b, now, free) {
   const idle = now - b.last, recent = now - b.touched < 10, random = b.random;
-  const home = b.scene === "home", tired = home && idle >= b.nap - 14;
+  const home = b.scene === "home";
+  if (home && b.tick % 1800 === 0) b.hour = new Date().getHours();
+  const day = home && b.hour >= 6 && b.hour < 21;
+  // A little daytime catnap, followed by the same uncoil as a gentle touch.
+  if (day && !S.calm && idle >= b.nap + 24) {
+    beanInput(b,now);
+    beanMood(b,"curious",now,6);
+    return;
+  }
+  const tired = home && idle >= b.nap - (day ? 4 : 14);
   if (home && S.calm) {
     b.action = b.waking = b.matPending = null;
     if (b.mood === "surprised" && now >= b.dwell) beanMood(b,"playful",now,5);
@@ -420,7 +429,7 @@ function beanDecide(b, now, free) {
   if (now + 1e-9 >= b.dwell || (tired && b.mood !== "sleepy")) {
     const mood = b.mood === "surprised" ? "playful" : tired ? "sleepy" :
       recent && b.affection > 1 ? "affectionate" : BEAN_FEELINGS[Math.floor(random() * BEAN_FEELINGS.length)];
-    beanMood(b, mood, now, 5 + random() * 6);
+    beanMood(b, day && !tired && mood === "sleepy" ? "relaxed" : mood, now, 5 + random() * 6);
   }
   if (b.action && (now >= b.action.end || (S.calm && !BEAN_QUIET.includes(b.action.name)))) b.action = null;
   if (b.reaction && now + 1e-9 >= b.reaction.end) b.reaction = null;
@@ -448,7 +457,6 @@ function beanDecide(b, now, free) {
     beanAction(b, "invite", now); b.requests++; b.attention = now + 9 + random() * 4;
     return;
   }
-  if (home) b.hour = new Date().getHours();
   const lively = b.hour >= 6 && b.hour < 9 || b.hour >= 17 && b.hour < 21;
   const night = b.hour >= 21 || b.hour < 6;
   let total = 0, chosen;
@@ -460,6 +468,7 @@ function beanDecide(b, now, free) {
     let weight = (home ? HOME_ACTIONS : BEAN_ACTIONS)[name][2];
     if (home) {
       if (lively && ["look","curiosity","walk","yarn","paw"].includes(name)) weight *= 1.3;
+      if (!night && !tired && ["droop","yawn"].includes(name)) weight *= .12;
       if (night && ["droop","loaf","yawn"].includes(name)) weight *= 1.5;
       if (!night && ["wash","shift","knead","stretch"].includes(name)) weight *= 1.2;
       if (recent && !["knead","shift","look","tilt"].includes(name)) weight *= .33;
@@ -483,14 +492,14 @@ function beanAdvance(b, dt, free = true) {
   b.sleep = S.calm ? Number(sleep) : sleep ? catEase(b.now - b.last - b.nap, 1.65) :
     (b.asleep || 0) * (1 - catEase(b.now - (b.wakeAt || 0), .62));
 }
-function beanInput(b) {
+function beanInput(b, now = b.now) {
   if (!S.calm && b.sleep && !b.waking) {
-    const elapsed = b.now - b.last - b.nap, curl = Math.min(2.4,elapsed);
-    b.waking = { at:b.now, curl, elapsed, end:b.now + .26 + curl * .74 + CatRig.clips.stretch };
+    const elapsed = now - b.last - b.nap, curl = Math.min(2.4,elapsed);
+    b.waking = { at:now, curl, elapsed, end:now + .26 + curl * .74 + CatRig.clips.stretch };
     b.next = b.waking.end + 2;
   }
-  b.asleep = S.calm ? 0 : b.sleep; b.wakeAt = b.now; b.last = b.now; b.requests = 0;
-  b.attention = b.now + 22 + b.random() * 12;
+  b.asleep = S.calm ? 0 : b.sleep; b.wakeAt = now; b.last = now; b.requests = 0;
+  b.attention = now + 22 + b.random() * 12;
 }
 function beanTrack(b, x, y) {
   const f = b.finger, dt = b.now - f.at;
@@ -732,7 +741,7 @@ function beanPose(b, o, weight = 1) {
   o.lean = (o.lean || 0) + motion * (m.lean + q.lean);
   o.shift = (o.shift || 0) + motion * q.shift;
   o.hop = (o.hop || 0) + motion * q.hop;
-  o.blink = Math.max(o.blink || 0, k * Math.max(blink, q.blink, m.lids * (1 - track) * (1 - q.focus)));
+  o.blink = Math.max(o.blink || 0, k * Math.max(blink, q.blink, (b.scene === "room" ? m.lids : .64*m.lids) * (1 - track) * (1 - q.focus)));
   o.smile = Math.max(o.smile || 0, k * (1 - track) * Math.max(q.smile, .36 * m.lids));
   o.pupil = 1 + k * (m.pupil - 1); o.nose = motion * q.nose;
   o.content = Math.max(o.content || 0, k * m.content * (1 - q.yawn));
@@ -821,6 +830,7 @@ function beanDraw(b, x, y, size, key, o) {
   h.wake = o.wake; h.knead = o.kneadL || 0;
 }
 function beanHit(b, x, y) {
+  if (b.scene === "room") return petHit(b, x, y);
   if (b.bounds.view) return portraitHit(b.bounds, x, y);
   const h = b.bounds;
   if (!h.unit) return;
@@ -1186,13 +1196,18 @@ function homeWalk(t) {
     q.head.y += 1.5*catPulse(t-6.05,.33);
   }
   const rest = CatRig.reset().tail, high = [26,-40,45,-40,48,-61,43,-73,40,-80,34,-81,30,-77];
-  const sweep = [19,-26,43,-17,50,-26,52,-38,53,-44,53,-47,49,-52];
+  // Lift in an arc as the pelvis changes sides. The hook follows the
+  // base, clearing both ears (and the crown of a tall hat) at mid-turn.
+  const sweep = [0,-40,0,-63,17,-77,12,-93,9,-103,0,-106,-6,-101];
   for (let i=0; i<14; i++) {
     const age = t - (i>>1)*.019;
-    const side = 1 - 2*petBeat(age,1.79,2.42,4.11,4.74);
+    const side = Math.cos(Math.PI*petBeat(age,1.62,2.49,3.94,4.81));
     const rise = petBeat(age,.12,.69,5.65,6.21);
-    const value = lerp(sweep[i],high[i],side*side) + (i>>1)*.68*Math.sin(age*3);
-    q.tail[i] = lerp(rest[i],value*(i%2 ? 1 : side),rise);
+    const arc = 1-side*side, dir = t<3 ? 1 : -1;
+    const tip = S.hat ? 15 : 0;
+    const value = i%2 ? lerp(high[i],sweep[i]-tip*(i>>1)/6,arc*(2-arc)) :
+      high[i]*side + dir*sweep[i]*arc;
+    q.tail[i] = lerp(rest[i],value+(i>>1)*.48*Math.sin(age*3),rise);
   }
   return q;
 }
@@ -1217,9 +1232,13 @@ function homeBow(t) {
     p.y = lerp(s.y,p.far ? -10 : -5,open)-4*Math.sin(Math.PI*open);
     p.pin = open===0 || open===1;
   }
+  const arch = petBeat(t,.14,.48,.71,1.08) + petBeat(t,1.81,2.14,2.37,2.66);
   for (let i=0; i<14; i++) {
     const v = petBeat(t-(i>>1)*.018,.15,1.01,1.71,2.55);
     q.tail[i] = lerp(seat.tail[i],i%2 ? q.tail[i] : q.tail[i]*.62,v);
+    // The tip lifts over the back as the forepaws reach out.
+    if (i%2) q.tail[i] = lerp(q.tail[i],-36-(S.hat ? 81 : 62)*(i>>1)/6,arch);
+    else q.tail[i] += ((i===8 || i===10 ? 11 : 0) - i*(1-v))*arch;
   }
   portraitKnot(q,1,0,-3*u);
   return q;
@@ -1390,15 +1409,19 @@ function paintPortrait(b,q,x,y,scale,outfit) {
   h.nx = (points.nose.x*m.a+m.e)/ratio; h.ny = (points.nose.y*m.d+m.f)/ratio;
   h.top = h.hy-unit*(Math.max(40,CAT_HAT_HEIGHT[outfit.hat] || 0)+6+24*Math.abs(q.roll));
 }
-function homeScale(cx,cy,s) {
-  const stage = homeStage();
-  const height = cy+.4*s-stage.stageTop;
-  const chest = !shortWide() && homeCat.chest;
-  const headroom = chest ? Math.min(59,height*.42) : 5;
-  // Only the walking profile can enter the chest corner.
-  const reach = chest ? (S.hat ? 101 : 87) : (S.hat ? 116 : 99);
-  const width = S.hat==="santa" ? 89 : 77.5;
-  return Math.max(.1,Math.min(s/100,(cx-20)/width,(height-headroom)/reach));
+function homeScale(cx,cy,s,b) {
+  const stage = homeStage(), height = cy+.4*s-stage.stageTop;
+  const chest = !shortWide() && homeCat.chest, hat = S.hat;
+  const reach = hat ? 116 : 99;
+  const seat = Math.max(.1,Math.min(s/100,(cx-21)/64,(height-6)/reach));
+  const a = b?.action, walk = a?.name==="walk";
+  if (S.calm || !walk && a?.name!=="stretch" && !b?.waking) return seat;
+  const room = height-(chest ? Math.min(60,height*.42) : 6);
+  const move = Math.min(seat,(cx-21)/(walk ? hat==="santa" ? 89 : 78 : 71),
+    room/(hat ? 126 : 110));
+  const age = b.now-(b.waking ? b.waking.end-CatRig.clips.stretch : a.at);
+  const ease = walk ? petBeat(age,0,.71,5.65,6.36) : petBeat(age,0,.75,2.26,2.88);
+  return lerp(seat,Math.max(.1,move),ease);
 }
 // A paused menu can paint the very same pose hundreds of times. Keep
 // one impression only, made on the second paint. Moving poses always
@@ -1429,7 +1452,7 @@ function repeatPortrait(b,cx,y,scale,tap) {
 }
 function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
   const h = homeCat, b = typeof opening !== "undefined" && opening ? null : h.life, tap = time-h.squishT;
-  const scale = supportY == null && (typeof opening === "undefined" || !opening) ? s/100 : homeScale(cx,cy,s);
+  const scale = supportY == null && (typeof opening === "undefined" || !opening) ? s/100 : homeScale(cx,cy,s,b);
   const repeat = b && supportY!=null && !h.fx.length && repeatPortrait(b,cx,supportY+s*.256*cushionSink(0,-1),scale,tap);
   if (repeat) {
     homeSupport(cx,supportY,s,0,-1,b,b.bounds.pose,scale);
@@ -1437,6 +1460,20 @@ function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
     return;
   }
   const q = b ? portraitPose(b) : CatRig.reset();
+  if (b?.action?.name==="walk" && !S.calm && supportY!=null) {
+    // The camera eases only while she rises and sits. Keep the grounded
+    // ends of each diagonal in cushion space until that pair lifts.
+    const age = b.now-b.action.at, t = Math.min(age,6.36-age);
+    if (t<.71) {
+      const seat = homeScale(cx,cy,s);
+      const moving = homeScale(cx,cy,s,{action:b.action,now:b.action.at+1});
+      for (let i=0;i<4;i++) {
+        const u = catEase(t-(i===0 || i===3 ? .12 : .41),.29);
+        const factor = lerp(seat,moving,u)/scale;
+        q.legs[i].x *= factor; q.legs[i].y *= factor;
+      }
+    }
+  }
   const jump = S.calm ? 0 : catArc(tap-.1,.42);
   if (!S.calm && tap>=0 && tap<.8) {
     const press = catPulse(tap,.1)*.076 + catPulse(tap-.52,.14)*.056 - jump*.044;
@@ -1686,7 +1723,7 @@ function drawHome() {
     ui.ready = !dailyDone();
   }
   const ready = ui.ready && (next !== 0 || S.stars[0] || levelsDone() > 0 || existingDaily(ui.day) >= 0);
-  const px = wide ? mid - 85 : 62, py = wide ? Math.max(topY + 70, lineY - (roomOpen(2) ? 108 : 60)) : Math.max(topY+115, stageTop + stageH - 58), ps = small ? 44 : 56;
+  const px = wide ? mid - 85 : 62, py = wide ? Math.max(topY + 70, lineY - (roomOpen(2) ? 108 : 60)) : Math.max(topY+115, stageTop + stageH - (small ? 50 : 58)), ps = small ? 44 : 56;
   if (ready && warmth) {
     ctx.globalAlpha = warmth * 0.55;
     glow(px, py, ps * 0.9, "#FFDC82");

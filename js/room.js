@@ -1653,18 +1653,25 @@ function petTracks(p, m, cycle) {
     const k = lerp(a.k, b.k, u), unit = PET_S / 100;
     // Each print owns its bearing, even when the body is already
     // turning. Shorten the projected stride along the narrow dry lanes.
-    const spread = rear ? -24 : 24;
+    const spread = (rear ? -1 : 1) * (near ? 24 : 13);
     const print = pt => {
       const half = (spread * pt.side + d * lerp(10, 1, pt.side)) * unit * pt.k * m.face;
       return Math.max(17, Math.min(RW - 17, pt.x + half));
     };
     const lift = Math.sin(Math.PI * swing) ** 2 * petEase((m.cycles - cycle) / 0.20);
     foot.wx = lerp(print(a), print(b), u);
-    foot.wy = lerp(a.y - (near ? 5 : 10) * unit * a.k,
-      b.y - (near ? 5 : 10) * unit * b.k, u) - lift * (m.trot ? 10 : rear ? 5.8 : 7) * unit * k;
+    // In profile the opposite pair recedes behind the belly. Facing
+    // forward, both back feet tuck behind the seated haunch instead.
+    const depth = pt => rear ? near ? lerp(21,5,pt.side) : 29 : near ? 5 : lerp(8,25,petEase(pt.side*1.36));
+    foot.wy = lerp(a.y - depth(a) * unit * a.k,
+      b.y - depth(b) * unit * b.k, u) - lift * (m.trot ? 10 : rear ? 5.8 : 7) * unit * k;
     foot.swing = swing;
     // The far track is drawn higher in perspective. Compress its
     // depth at the very front of the table and on the near pond bank.
+    if (p.room.id === "bedroom" && (roomShow("post") || roomShow("bed"))) {
+      const edge = foot.wx < 125 ? 330 : foot.wx > 183 ? 333 : 0;
+      foot.wy = Math.max(edge, foot.wy);
+    }
     if (m.kitchen) {
       if (foot.wy > 390 && foot.wx > 106 && foot.wx < 237) foot.wy = Math.max(405 + 2 * (1 - lift), foot.wy);
       else if (foot.wy >= 334 && foot.wy <= 390) foot.wx = foot.wx < 172 ? Math.min(106, foot.wx) : Math.max(237, foot.wx);
@@ -3289,6 +3296,17 @@ function petRig(p, m) {
   petActivityFace(p, m, o);
   const seat = petSkin(petSeatedKey ||= CatRig.reset());
   for (let i = 0; i < 14; i += 2) seat.tail[i] *= -dir * m.tailSide;
+  // Keep the plume above the silhouette as the haunch turns through
+  // centre. Its tip lags the pelvis instead of flattening in projection.
+  if (m.pivot != null) {
+    const arch = [0,-38,0,-65,15,-78,12,-96,10,-105,0,-108,-7,-101];
+    for (let j=0;j<14;j+=2) {
+      const side = Math.cos(Math.PI*catEase(m.pivot-.015-.006*j,.245));
+      const u = 1-side*side;
+      seat.tail[j] = -dir*m.pivotFrom*(petSeatedKey.tail[j]*side+arch[j]*u);
+      seat.tail[j+1] = lerp(seat.tail[j+1],arch[j+1],u);
+    }
+  }
   let q = seat;
   const nap = !p.wake, calm = S.calm;
   if (calm) {
@@ -3389,10 +3407,6 @@ function petRig(p, m) {
   petClearance(q, view);
   return q;
 }
-// screens.js owns the pointer and the portrait picker. Route only the
-// room's life to its last painted geometry, including strokes in flight.
-const portraitHit = beanHit;
-beanHit = (b, x, y) => b.scene === "room" ? petHit(b, x, y) : portraitHit(b, x, y);
 function petHit(b, x, y) {
   const h = b.bounds, v = h.view;
   if (!v) return;
