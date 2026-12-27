@@ -1563,10 +1563,20 @@ function seededRandom(seed) {
 }
 // Include the real pointer handlers, layout, and screen stacking. Simulate
 // only the DOM, storage and frame delivery. No installed game data is read.
-function companionGame(ref, seed = 34, suite = companionChecks) {
+function companionGame(ref, seed = 34, suite = companionChecks, outline = false) {
   const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding:"utf8", maxBuffer: 8e6 }) : fs.readFileSync(file,"utf8");
-  const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
+  let source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
     .map(m => read(m[1])).join("\n").split("/* ---------- start ---------- */")[0];
+  // Paint the exact fill contours in isolation. No sleeve, hat, shadow
+  // or outline stroke can disguise a gap between two parts of the cat.
+  if (outline) source=source.replace("render(frame);",`
+    const {q,shape,C}=frame,[lx,lh,rx,rh]=q.ears;
+    ctx.fill(bodyPath(q.body)); ctx.fill(tailPath(q.tail));
+    for (const p of q.legs) if (p.visible) {
+      limb(q,p); ctx.fill(p.shape); ctx.fill(p.foot);
+    }
+    ctx.translate(q.head.x,q.head.y); ctx.rotate(q.roll);
+    catHead(ctx,lx,lh,shape.cheek,false,C.mark==="patch",rx,rh); ctx.fill();`);
   const cv = createCanvas(375,667), listeners = {};
   cv.style = {}; // resize() also positions the canvas between landscape safe areas.
   cv.addEventListener = (type, fn) => (listeners[type] ||= []).push(fn);
@@ -1582,6 +1592,147 @@ function companionGame(ref, seed = 34, suite = companionChecks) {
   math.random = seededRandom(seed);
   return Function("document","window","localStorage","getComputedStyle","Math","assert","dispatch","Date","seededRandom",
     source + "\nconst requestAnimationFrame = () => {};\n" + polishChecks + "\nreturn (" + suite + ")();")(doc,win,storage,()=>({}),math,assert,dispatch,FixtureDate,seededRandom);
+}
+
+// An isolated cat on transparent ground. Test the actual ink, including
+// the tip and both pairs of paws, before room props can hide a break.
+function floorGuard() {
+  const w=144,h=99,board=document.createElement("canvas");
+  board.width=w; board.height=h;
+  const c=board.getContext("2d"),queue=new Int32Array(w*h);
+  const hops=[-w-1,-w,-w+1,-1,1,w-1,w,w+1];
+  function connected(q,view,where) {
+    c.clearRect(0,0,w,h);
+    c.save();
+    c.translate(w/2,82); c.scale(.62/view.scale,.62/view.scale);
+    c.translate(-view.x,-view.y);
+    CatRig.draw(c,q,view);
+    c.restore();
+    const ink=c.getImageData(0,0,w,h).data;
+    let parts=0;
+    for(let i=3;i<ink.length;i+=4) {
+      if(ink[i]<64) continue;
+      let n=1;
+      queue[0]=i; ink[i]=0;
+      for(let j=0;j<n;j++)for(let d=0;d<8;d++){
+        const k=queue[j]+4*hops[d];
+        if(ink[k]>=64){ink[k]=0;queue[n++]=k;}
+      }
+      if(n>=4)parts++;
+    }
+    assert.equal(parts,1,"split silhouette "+where);
+  }
+  function setup(v,put,n=0) {
+    S=freshSave();
+    Object.assign(S,{hero:["k","f","o","cat-sample"][n%4],neck:n%2?"sweater":"",hat:n%3?"beanie":"",
+      setup:true,sound:false,music:false,feather:true,roomView:v,calm:false});
+    S.ownCats["cat-sample"]=cleanCoat({...makerStart,pattern:"Siamese",eyes:"One of each"});
+    S.stars[249]=S.stars[699]=3; S.room.put=put;
+    Object.assign(window,{innerWidth:390,innerHeight:844,devicePixelRatio:1}); resize();
+    time=menuElapsed=fade=screenAt=roomHint=roomFit=xmasYear=0;
+    screen="room"; opening=overlay=press=beanPointer=roomPaused=null; decorating=false; roomFx.length=0;
+    pet=newPet(); pet.until=4; roomAt=roomLayout(0);
+  }
+  const dragTo=(x,y)=>dragFeather(pet,roomAt.ox+x*roomAt.k,roomAt.oy+y*roomAt.k);
+  const rand=seededRandom(257753), pick=a=>a[Math.floor(rand()*a.length)];
+  let frames=0,peak=0,prints=0,drags=0,taps=0;
+  const seen=new Set();
+  // First the mixed rooms. Then visit each usable item with every
+  // combination of obstacles that changes the route in its room.
+  const layouts=[];
+  for(let v=0;v<3;v++){
+    const items=ROOM_ITEMS.filter(a=>ROOMS[v].spots.includes(a.spot));
+    const active=items.filter(a=>PET_USES[a.spot]||PET_VIEWS[a.spot]);
+    for(let n=0;n<60;n++){
+      const put={};
+      for(const sp of ROOMS[v].spots){
+        const ids=items.filter(a=>a.spot===sp);
+        if(ids.length && n && (n%3||rand()<.55)) put[sp]=ids[n%ids.length].id;
+      }
+      const test=active[n-1];
+      if(test)put[test.spot]=test.id;
+      layouts.push({v,put,test,n,steps:600});
+    }
+    const room=ROOMS[v], obstacles=[["post","bed"],["ktable"],["gpond"]][v];
+    const item=sp=>items.find(a=>a.spot===sp);
+    for(const test of active) {
+      const others=obstacles.filter(sp=>sp!==test.spot);
+      for(let mask=0;mask<1<<others.length;mask++){
+        const put={[test.spot]:test.id};
+        others.forEach((sp,i)=>{if(mask>>i&1)put[sp]=item(sp).id;});
+        layouts.push({v,put,test,n:layouts.length,steps:330});
+      }
+    }
+    for(const style of room.styles){
+      const put=Object.fromEntries(room.pieces.map((sp,i)=>[sp,style.put[i]]));
+      layouts.push({v,put,n:layouts.length,steps:330});
+    }
+  }
+  for(const set of ROOM_SETS){
+    const put=Object.fromEntries(set.ids.map(id=>[roomItem(id).spot,id]));
+    layouts.push({v:0,put,n:layouts.length,steps:330});
+  }
+  // Keep the seeded gestures independent of layout enumeration.
+  layouts.sort((a,b)=>b.steps-a.steps);
+  for(const {v,put,test,n,steps} of layouts){
+    for(const id of Object.values(put))seen.add(id);
+    setup(v,put,n);
+    if(test)petVisit(test.spot);
+    let prev={},pressEnd=0,next=test?330:1;
+    for(let i=1;i<=steps;i++){
+      if(i>=next){
+        const sp=pick(petSpots()),roll=rand();
+        if(roll<.26){
+          beanReact(pet.life,pick(["head","paw","tail","belly","back"]),1);petCat(true);taps++;
+        } else if(roll<.65){press={};pressEnd=i+Math.floor(30+rand()*88);drags++;}
+        else if(sp){petVisit(sp);taps++;}
+        next=i+Math.floor(24+rand()*196);
+      }
+      if(i===pressEnd)press=null;
+      if(press)dragTo(pet.x+Math.sin(i*.056)*95,pressEnd-i<12?rand()*350:350+28*Math.sin(.037*i));
+      time=i/60;roomUpdate(1/60);
+      const m=petMotion(pet),q=petRig(pet,m),view=m.view;
+      const paws=CatRig.anchors(q,view).paws;
+      if(q.kind==="groom"&&m.groom){pet.washPose=q;pet.washAt=pet.clock;}
+      const where=[v,n,i,pet.at?.sp,q.kind].join("/");
+      connected(q,view,where);
+      for(const [foot,b] of Object.entries(paws)){
+        const a=prev[foot],s=view.scale;
+        const d=a?Math.hypot(b.x-a.x,b.y-a.y):0;
+        peak=Math.max(peak,d);
+        // At 60 Hz even a dive from the shelf travels less than
+        // a mitten width per sample. Lock stance on the support.
+        assert(d<=16,"paw speed "+[where,foot,d]);
+        const link=foot[1]==="F"?16:18;
+        assert(Math.hypot(b.x-b.socket.x,b.y-b.socket.y)<2*link*s,where+" span");
+        for(const end of [b,b.socket])assert(Math.abs(Math.hypot(end.x-b.joint.x,end.y-b.joint.y)/s-link)<.001,where+" link");
+        const floor=pet.move?.paws && m.gait;
+        let anchor=null;
+        if(foot[1]==="F" && b.planted && !floor && view.targets[foot]){
+          if(m.scratch)anchor=petPostPoint(pet.at.id,foot==="LF"?1:-1,m.rake,m.postAngle);
+          else if(m.nudge)anchor=m.shelf.point;
+          else if(m.bat||m.trap)anchor=m.toy.point;
+          else if(m.bow) {
+            const far=foot==="LF",age=m.matTime-(far?0:PET_RAKE),u=age%(2*PET_RAKE);
+            const pull=age>=0&&m.matTime<pet.at.plan.pulls*PET_RAKE?
+              petEase(u/PET_MAT_PULL)*petEase((PET_RAKE-u)/(PET_RAKE-PET_MAT_PULL)):0;
+            anchor={x:Math.min(RW-13,Math.max(13,pet.x+pet.face*s*matPrintX(far,pull))),
+              y:Math.min(RH-4,pet.fy+s*matPrintY(far))-6*s};
+          }
+        }
+        if(anchor)assert(Math.hypot(anchor.x-b.x,anchor.y-b.y)<.01,where+" grip "+foot);
+        b.support=anchor?"grip":floor?"floor":"seat";
+        b.u=b.x-(floor?0:m.swing); b.v=b.y-(floor?0:m.drop);
+        if(a?.planted&&b.planted&&!anchor&&a.support===b.support){
+          assert(Math.hypot(b.u-a.u,b.v-a.v)<.01,where+" slide "+foot);prints++;
+        }
+      }
+      prev=paws;frames++;
+    }
+  }
+  assert(frames>=30*60*60);
+  for(const it of ROOM_ITEMS)assert(seen.has(it.id),it.id);
+  console.log(layouts.length,"layouts",frames,"silhouettes",seen.size,"items",prints,"stance pairs",taps,"taps",drags,"drags, peak",peak);
 }
 
 function companionChecks() {
@@ -3401,7 +3552,8 @@ function roomBFixture() {
       setup(0,12345,"sun");
       for(let i=hz;i<=3*hz;i++) {
         const m=advance(i/hz,hz);
-        assert(m.roll>.99 && petRig(pet,m).loaf>.99 && m.shadowWidth>.1);
+        const q=petRig(pet,m);
+        assert(m.roll>.99 && q.sideLie>.99 && q.roll>1.1 && q.head.y>-33 && m.shadowWidth>.1);
       }
       for(const [v,name] of [[.1,"leave"],[.5,"chase"],[.9,"pounce"]]) {
         setup(2,12345,"gtoy",v);
@@ -3759,7 +3911,7 @@ if (!review) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
   if (runs(4)) companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
-  if (runs(4)) qa2Guard();
+  if (runs(4)) { qa2Guard(); companionGame(null,12345,floorGuard,true); }
   if (runs(5)) {
     animGuard();
     polishGuard(null,false);

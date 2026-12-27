@@ -37,6 +37,8 @@ const CatRig = (() => {
       40,-6,32,-2,17,-2, 3,-2,-8,-2,-16,-3, -26,-4.25,-31,-10,-31,-21],
     bow:[-41,-34, -41,-48,-33,-55,-22,-55, -1,-55,1,-34,19,-32, 30,-30.78,36,-25,36,-17,
       36,-8,29,-6,17,-7, 3,-8.17,-4,-21,-18,-20, -31,-19.07,-41,-21,-41,-34],
+    side:[-47,-21, -47,-37,-36,-46,-21,-46, -8,-46,0,-43,13,-41, 26,-39,32,-29,32,-18,
+      32,-7,24,-3,9,-3, -1,-3,-17,-2,-26,-3, -38,-4.33,-47,-9,-47,-21],
     fly:[-49,-31, -49,-46,-31,-57,-12,-57, 6,-57,16,-51,31,-47, 46,-43,50,-38,50,-30,
       50,-22,41,-15,28,-16, 10,-17.38,-4,-26,-22,-20, -37,-15,-49,-18,-49,-31]
   };
@@ -49,11 +51,13 @@ const CatRig = (() => {
     sit:key("sit",[0,-51],[-10,-5,10,-5,-15,-9,15,-9],rest),
     walk:key("walk",[35,-47],[37,-10,15,-5,-37,-10,-15,-5],up,.99),
     reach:key("reach",[-5,-80],[-48,-29,-46,-72,-11,-5,12,-5],low,-.81,.09),
-    curl:key("curl",[-15,-33],[-22,-6,-6,-6,18,-14,22,-12],
+    curl:key("curl",[-15,-33],[-19,-13,-6,-11,18,-14,22,-12],
       [32,-32,39,-18,31,-10,20,-9,14.5,-8.5,10,-8,7,-10],.18,-.125),
     loaf:key("loaf",[-8,-44],[-15,-11,0,-11,15,-12,22,-12],
       [24,-28,37,-22,33,-12,22,-11,18,-10.63,13,-11,9,-13],-.22),
     bow:key("bow",[25,-34],[48,-9,61,-5,-32,-10,-20,-5],up,.81,.07),
+    side:key("side",[32,-30],[4,-26,0,-12,-28,-22,-21,-8],
+      [-36,-26,-54,-26,-52,-6,-66,-6,-73,-6,-76,-9,-76,-15],-.18,1.28),
     fly:key("fly",[37,-48],[72,-28,65,-12,-64,-22,-54,-10],
       [-40,-32,-59,-25,-74,-28,-84,-37,-89,-42,-90,-46,-95,-46],1,.13)
   };
@@ -72,7 +76,7 @@ const CatRig = (() => {
     for(let i=0;i<4;i++)legs.push({x:a.feet[2*i],y:a.feet[2*i+1],front:i<2,far:!(i%2),fold:0,angle:0});
     return {kind,t,body:a.body.slice(),head:V(...a.head),tail:a.tail.slice(),yaw:a.yaw,roll:a.roll,
       legs,root:0,height:0,air:0,sink:0,gait:+["walk","bow","fly"].includes(k),stand:+(k==="reach"),
-      curl:+(k==="curl"),loaf:+(k==="loaf"),bow:+(k==="bow"),fly:+(k==="fly"),facing:1,
+      sideLie:+(k==="side"),curl:+(k==="curl"),loaf:+(k==="loaf"),bow:+(k==="bow"),fly:+(k==="fly"),facing:1,
       blink:k==="curl"?1:k==="loaf"?.19:0,earL:0,earR:k==="curl"?.57:0,pupil:1,look:a.yaw,
       content:k==="curl"?1:0,smile:0,gazeY:0,postAngle:0,wipe:+(id==="wipe"),lick:+(id==="groom"),drag:0};
   }
@@ -86,7 +90,7 @@ const CatRig = (() => {
       q.head[f]=lerp(q.head[f],b.head[f],u);
       for(let i=0;i<4;i++)q.legs[i][f]=lerp(q.legs[i][f],b.legs[i][f],u);
     }
-    for(const f of ["gait","stand","curl","loaf","bow","fly","yaw","roll","blink","earL","earR","look","content","wipe","lick"])
+    for(const f of ["sideLie","gait","stand","curl","loaf","bow","fly","yaw","roll","blink","earL","earR","look","content","wipe","lick"])
       q[f]=lerp(q[f],b[f],u);
     return q;
   }
@@ -113,7 +117,8 @@ const CatRig = (() => {
     const bob=(trot?2.7:1.35)*cos(a*2-.4),hip=g*(bob+1.45*sin(a+.6)),chest=g*(bob-1.45*sin(a+.6));
     knot(q,0,0,hip);knot(q,1,.8*g*sin(a),hip);knot(q,2,1.1*g*cos(a),chest);
     knot(q,3,transfer*2,chest*.72);knot(q,4,0,.7*chest);knot(q,5,0,.6*hip);
-    q.head.x=35*yaw+1.6*transfer;
+    q.head.x=35*yaw+1.6*transfer + .94*g*sin(a-.8);
+    knot(q,5,0,.85*g*sin(2*a-.84));
     q.head.y+=g*(trot?1.4:.68)*cos(4*PI*cycle(t-.075)-.4);
     q.roll=g*(.012+.017*sin(2*a-.6));q.hipBob=hip;q.chestBob=chest;
     // Hold world contacts. Ease swing between adjacent stance midpoints.
@@ -148,6 +153,9 @@ const CatRig = (() => {
     q.look=sign*(2*ease(t,.035,.48)-1);
     q[sign>0?"earR":"earL"]=-.72*pulse(t,0,.29);
     q.roll=.06*sin(PI*h);
+    const weight=sign*pulse(t,.08,.52)-sign*pulse(t,.43,.86);
+    knot(q,0,-3*weight,1.6*abs(weight));
+    knot(q,1,-2*weight,-2*abs(weight));
     for(const p of q.legs){
       const d=p.far?-1:1;
       // Change support diagonals halfway through each projected step.
@@ -175,7 +183,8 @@ const CatRig = (() => {
     const toy=kind==="pounce",start=toy?.84:.38,end=start+(toy?.36:.54);
     const q=base("sit",kind,t);
     for(let i=0;i<14;i+=2)q.tail[i]*=-1;
-    const crouch=ease(t,.04,start-.18),wiggle=sin(t*32)*pulse(t,.05,start-.08);
+    const crouch=ease(t,.04,start-(toy?.32:.18));
+    const wiggle=sin(t*24)*pulse(t,.05,start-.11);
     const drive=ease(t,start-.18,start),long=ease(t,start,start+.16);
     const gather=hold(t,start+(toy?.055:.12),end-.15,end-.12,end-.03),catching=ease(t,end-.15,end);
     const drop=pulse(t,end,end+.18),rear=pulse(t,end+.09,end+.29);
@@ -200,6 +209,14 @@ const CatRig = (() => {
     q.head.y+=-3*drive*(1-long)+6*drop+2*rear;
     q.head.x-=7*compact;q.earL=.6*compact+.6*rear;q.earR=.4*compact+.9*drop;
     q.look=hold(t,.03,.14,end,end+.4);q.gazeY=-3*compact+2*catching;
+    if(toy){
+      // Sight the toy from a still chin. Rock just the haunches, with
+      // a short hold between the last weight shift and toe-off.
+      const load=pulse(t,.12,.67);
+      knot(q,0,2.8*wiggle,2*load);knot(q,1,2.3*wiggle,4*load);
+      q.head.y+=3*load;q.head.x-=4*load;
+      q.earL-=.86*compact;q.earR-=.65*compact;
+    }
     q.blink=drop*.92;q.air=4*v*(1-v);
     q.root=v*(toy?55:77);q.sink=toy?0:3.2*ease(t,end,end+.087)-2.2*ease(t,end+.087,end+.32);
     q.height=-(toy?12:36)*q.air-(toy?0:14)*v+q.sink;
@@ -220,17 +237,28 @@ const CatRig = (() => {
         p.angle=.47*gather;p.y-=5*q.gather;
       }
     }
-    knot(q,1,0,17*ease(t,end,end+.14));
-    knot(q,0,0,13*ease(t,end,end+.14));
+    // The sacrum sinks with the haunch. Lag starts beyond the root.
+    const sink=ease(t,end,end+.14);
+    knot(q,1,0,17*sink);
+    knot(q,0,0,13*sink);
     const a=q.tail;
     for(let j=0;j<14;j+=2){
       const sweep=hold(t-j*.008,start-.13,start+.2,end-.12,end+.22);
       a[j]=lerp(a[j],keys.fly.tail[j],sweep)+9*drive*(1-long)*(1-j/12);
-      a[j+1]=lerp(a[j+1],keys.fly.tail[j+1],sweep)+compact*wiggle*j*.47+(15*compact-5*q.push)*(1-j/12)**3;
+      a[j+1]=lerp(a[j+1],keys.fly.tail[j+1],sweep)+compact*wiggle*j*.47+(15*compact-5*q.push+17*sink)*(1-j/12)**3;
     }
     const sit=base("sit",kind,t);for(let i=0;i<14;i+=2)sit.tail[i]*=-1;
     toward(q,sit,settle);
-    for(const p of q.legs)p.y-=sin(PI*settle)*3;
+    for(const [i,p] of q.legs.entries()){
+      const fold=ease(settle,p.front?0:.5,p.front?.5:1);
+      const d=p.far?-1:1;
+      if(t>=end+(p.front?0:.098)){
+        const mark=keys[toy?"pounce":"land"].feet;
+        p.x=lerp(mark[i*2],d*(p.front?10:15),fold);
+        p.y=lerp(p.far?-10:-5,p.front?-5:-9,fold)-3*sin(PI*fold);
+        p.pin=fold===0||fold===1;
+      }
+    }
     return q;
   }
   function pose(kind,t,calm=false){
@@ -270,12 +298,24 @@ const CatRig = (() => {
       if(nap){
         toward(q,"curl",ease(t,.97,2.03));q.blink=ease(t,.78,1.62);
         const sweep=ease(t,.75,2.25);
+        const sigh=pulse(t,1.51,2.51);
+        q.head.y+=1.45*sigh;q.roll-=.065*sigh;knot(q,1,0,-1.85*sigh);
         for(let i=0;i<14;i++){
           const mid=[24,-21,48,-22,59,-12,47,-6,42,-3,36,-4,29,-5];
           q.tail[i]=lerp(lerp(rest[i],mid[i],ease(t,.31,1)),keys.curl.tail[i],sweep);
         }
       }
-      for(const p of q.legs)if(p.front)p.y-=3*pulse(t,p.far?.2:.42,p.far?.89:1.2);
+      // Load one forearm while the opposite wrist turns inward.
+      for(const p of q.legs)if(p.front){
+        const tuck=ease(t,p.far?.23:.56,p.far?.77:1.16),d=p.far?-1:1;
+        p.x=lerp(10*d,p.x,tuck)-d*3*sin(PI*tuck);
+        p.y=lerp(-5,p.y,tuck)-1.6*sin(PI*tuck);
+        p.angle=d*.54*sin(PI*tuck);
+      }
+      const shift=pulse(t,.16,.68)-.8*pulse(t,.58,1.15);
+      knot(q,3,2.4*shift,0);q.head.x+=1.8*shift;
+      q.head.y+=2.4*pulse(t,.78,1.56);q.roll+=.046*shift;
+      q.earR+=.4*pulse(t,.84,1.32);
       knot(q,1,0,-1.6*breath*u);knot(q,2,0,-breath*u);
       q.content=u;
     }else if(kind==="groom"){
@@ -307,6 +347,27 @@ const CatRig = (() => {
     if(!q.curl&&!q.loaf)for(let i=6;i<14;i+=2)q.tail[i]+=sin(1.82*t-i*.017)*i*.21;
     return q;
   }
+  // Roll across the hip, then the ribs, then rest the cheek on the floor.
+  // Reverse the sequence to get up. There is no rotation of the floor.
+  function sideLie(seat,hip,ribs,cheek,t){
+    const q=base("side","side",t),u=sin(2.12*t);
+    const fold=pulse(t,.39,.95),reach=pulse(t,1.08,2.26);
+    knot(q,1,0,-1.4*u);knot(q,2,0,-1.1*u);
+    q.legs[1].x-=6*reach;q.legs[1].angle=-.33;
+    q.legs[0].x+=5*fold;q.legs[0].angle=.62;
+    q.legs[3].angle=.21;q.legs[3].x+=2*reach;
+    q.earR=.72;q.earL=.3*pulse(t,1.4,1.91);
+    q.head.x+=1.2*u;q.head.y-=.5*u;
+    q.tail[11]-=2*u;q.tail[13]-=4*u;
+    const out=blend(seat,q,ribs);
+    if(hip!==ribs){
+      knot(out,0,-11*(hip-ribs),0);knot(out,1,-8*(hip-ribs),3*(hip-ribs));
+    }
+    out.head.y-=5*(ribs-cheek);
+    out.roll=.66*ribs+.62*cheek;
+    out.content=cheek;
+    return out;
+  }
   // END CLIPS
   function bodyPath(a){
     const p=P();p.moveTo(a[0],a[1]);
@@ -321,8 +382,8 @@ const CatRig = (() => {
   function solve(q,p,i){
     const front=p.front,d=i%2?1:-1,g=q.gait,r=q.stand,c=q.curl,l=q.loaf,f=q.facing;
     const x=p.x,y=p.y;
-    const ax=front?d*(12.5-10.5*g-12.5*r)+f*(23*g+8*q.fly)-28*r-15*c-8*l:
-      d*(15-13*g-8*r)-f*(23*g+10*q.fly)+17*c+13*l+13*(q.push||0);
+    const ax=lerp(front?d*(12.5-10.5*g-12.5*r)+f*(23*g+8*q.fly)-28*r-15*c-8*l:
+      d*(15-13*g-8*r)-f*(23*g+10*q.fly)+17*c+13*l+13*(q.push||0),front?10:-26,q.sideLie);
     const ay=front?-24-8*g-32*r+13*q.bow+9*q.fly+7*c+(q.chestBob||0)-18*(q.push||0):
       -16-18*g-4*r+7*q.fly+(q.hipBob||0)-13*(q.push||0);
     const dx=x-ax,dy=y-ay,D=max(.001,hypot(dx,dy)),L=front?16:18;
@@ -330,7 +391,7 @@ const CatRig = (() => {
     const a=p.a=V(x-span*dx/D,y-span*dy/D);
     const pole=front?1:-1;
     p.e=hypot(dx,dy)<.001?V(x+L*pole,y):V((a.x+x)/2-pole*h*dy/D,(a.y+y)/2+pole*h*dx/D);
-    p.visible=front?1-l:max(g,r);
+    p.visible=front?1-l:max(g,r,q.sideLie);
   }
   function limb(q,p){
     const {front,x,y,a,e}=p,g=q.gait,r=q.stand,f=q.facing;
@@ -376,6 +437,18 @@ const CatRig = (() => {
       return [18+u*cos(a)+v*sin(a)-4*far,18+v*cos(a)-u*sin(a)-3*far];
     };
     return [...side(-1),...side(1)];
+  }
+  function smoothTail(a){
+    // Project both handles onto a common tangent after all lag,
+    // clearance and gesture offsets, including during the Home bow.
+    const dx=a[8]-a[4],dy=a[9]-a[5],span=hypot(dx,dy);
+    if(span>.01){
+      const before=hypot(a[6]-a[4],a[7]-a[5]),after=hypot(a[8]-a[6],a[9]-a[7]);
+      a=a.slice();
+      a[4]=a[6]-dx*before/span;a[5]=a[7]-dy*before/span;
+      a[8]=a[6]+dx*after/span;a[9]=a[7]+dy*after/span;
+    }
+    return a;
   }
   // A tapered ribbon. Offset both edges of each cubic in its local normal
   // direction, using the same normal at the common knot. Round the tip.
@@ -478,6 +551,8 @@ const CatRig = (() => {
   }
   function neckFrame(q){
     const nap=q.curl+.8*q.loaf,side=q.gait*q.facing,low=max(q.bow,q.curl,q.loaf);
+    if(q.sideLie)return {x:lerp(q.head.x,7,q.sideLie),y:lerp(q.head.y+27,-25,q.sideLie),
+      angle:1.46*q.sideLie,size:26-6*q.sideLie};
     return {x:q.head.x-(21+10*q.bow)*side+q.stand*3+nap*34-4*q.roll,
       y:q.head.y+27-16*q.curl-7*q.loaf-7*q.gait-10*q.bow,
       angle:q.roll*.48-.49*side+.11*q.stand-.76*nap,
@@ -489,7 +564,7 @@ const CatRig = (() => {
     const sx=flip?-scale:scale;
     const local=(u,v)=>V((u-x)/sx,(v-y)/scale);
     const project=p=>V(x+sx*p.x,y+scale*p.y);
-    const q={...pose,mirrored:flip,legs:pose.legs.map((p,i)=>{
+    const q={...pose,tail:smoothTail(pose.tail),mirrored:flip,legs:pose.legs.map((p,i)=>{
       const goal=targets[feet[i]];
       if(!goal)return {...p};
       if(!Number.isFinite(goal.x)||!Number.isFinite(goal.y))throw new RangeError("Invalid paw target");
@@ -731,6 +806,7 @@ const CatRig = (() => {
       flake.lineTo(2.9*s+.96*c,2.9*c-.96*s);
     }
     function knit(q,w,h){
+      if(q.sideLie)ctx.rotate(1.37*q.sideLie);
       const side=max(q.gait,q.curl,q.stand,q.loaf),y=5.6-8*side+3*q.loaf;
       const bend=x=>y-.008*x*x+.095*x*q.gait*q.facing;
       const wool="#fff5de",edge="#94203c";
@@ -791,9 +867,9 @@ const CatRig = (() => {
       const cx=(a[18]+a[0])/2,cy=(a[25]+a[7])/2;
       ctx.save();ctx.clip(p.shape);ctx.translate(cx,cy);
       ctx.transform(w,0,q.stand*.4,h,0,0);
-      ctx.fillStyle=dress&&p.front?"#db2e48":paint.body;ctx.fillRect(-115,-115,230,230);
+      ctx.fillStyle=dress&&p.front?"#df3045":paint.body;ctx.fillRect(-115,-115,230,230);
       if(dress&&p.front){
-        const seat=1-max(q.gait,q.stand,q.loaf,q.curl,p.fold, q.foreground||0);
+        const seat=1-max(q.sideLie,q.gait,q.stand,q.loaf,q.curl,p.fold,q.foreground||0);
         if(seat>0){ctx.globalAlpha*=seat;knit(q,w,h);}
       }
       ctx.restore();
@@ -868,27 +944,38 @@ const CatRig = (() => {
       tailInk(q,C,paint);
       // The back pair emerges from behind the flank. The far foreleg
       // crosses the breastbone only as the body faces the viewer.
-      for(const p of q.legs)if(p.visible&&(!p.front||p.far&&(q.gait||q.stand)||q.loaf))
+      for(const p of q.legs)if(p.visible&&(!p.front||p.far&&(q.gait||q.stand)||q.loaf||q.curl))
         limbInk(q,p,C,paint,garment);
       if(garment&&q.neckAlpha<1)coat(q,body,C,paint,false);
       ctx.save();if(garment)ctx.globalAlpha*=q.neckAlpha;
       coat(q,body,C,paint,garment);ctx.restore();
       for(const i of [2,3,0,1]){
         const p=q.legs[i];if(!p.visible)continue;
-        const show=p.front?(1-ease(q.loaf,.39,.95))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
-          p.far?ease(q.stand,.1,.68):ease(max(q.gait,q.stand),.12,.72);
+        const show=p.front?(1-ease(q.loaf+q.curl,p.far?.08:.48,p.far?.52:.99))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
+          p.far?ease(q.stand,.1,.68):ease(max(q.gait,q.stand,q.sideLie),.12,.72);
         if(show<=0)continue;
         ctx.save();
         if(show<1){
-          const edge=p.y+6-12*show-27*show**4;
-          ctx.beginPath();ctx.moveTo(p.x-46,edge-4);ctx.quadraticCurveTo(p.x,edge+4,p.x+46,edge-4);
-          ctx.lineTo(p.x+46,18);ctx.lineTo(p.x-46,18);ctx.clip();
+          // The chest rounds over each folded wrist from the inside.
+          const tuck=p.front&&(q.loaf||q.curl);
+          const edge=p.y+8-14*show-27*show**4;
+          const slope=tuck?(p.far?1:-1)*.42:0;
+          const span=tuck?20:46,rise=tuck?29:48;
+          ctx.beginPath();ctx.moveTo(p.x-span,edge-rise-span*slope);
+          ctx.quadraticCurveTo(p.x,edge+rise,p.x+span,edge-rise+span*slope);
+          ctx.lineTo(p.x+span,18);ctx.lineTo(p.x-span,18);ctx.clip();
         }
         limbInk(q,p,C,paint,garment,!p.front&&(q.stand>0||garment));
         ctx.restore();
       }
       const fold=C.mark==="tux"?"rgba(175,177,201,.42)":"rgba(58,34,78,.3)";
-      const seat=1-max(q.stand,q.gait,q.curl,q.loaf);
+      const seat=1-max(q.sideLie,q.stand,q.gait,q.curl,q.loaf);
+      if(q.sideLie){
+        ctx.save();ctx.globalAlpha*=q.sideLie;
+        crease(fold,1.05,7,-33,-7,-35,q.legs[0].x-6,-26);
+        crease(fold,1.05,7,-20,-6,-21,q.legs[1].x-5,-15);
+        crease(fold,1.25,-32,-26,-13,-33,-14,-15);ctx.restore();
+      }
       ctx.save();ctx.clip(body);
       if(seat>0){
         ctx.save();ctx.globalAlpha*=seat;
@@ -946,5 +1033,5 @@ const CatRig = (() => {
     }
     return render;
   }
-  return Object.freeze({clips,sample,blend,interrupt,draw,anchors,hitTest,reset});
+  return Object.freeze({sideLie,clips,sample,blend,interrupt,draw,anchors,hitTest,reset});
 })();

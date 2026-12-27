@@ -613,24 +613,31 @@ function beanOffsets(b, now = b.now) {
       q.tilt = side * .055 * hold;
     } else if (r.zone === "chin") {
       const lift = petBeat(t, 0, .20, .75, 1.07);
-      q.nod = -3 * lift; q.blink = petBeat(t,.06,.31,.64,1.04); q.ear = .65*lift;
+      q.skull = .48*side*catPulse(t,.92); q.tilt = side*.1*lift;
+      q.nod = -4.1 * lift; q.blink = petBeat(t,.06,.31,.64,1.04); q.ear = .65*lift;
     } else if (r.zone === "back") {
       q.smile = petBeat(t, .06, .33, .58, 1.02);
-      q.tilt = side * .07 * catPulse(t, .95);
+      q.nod = 2.9*catPulse(t,.41)-4.3*catPulse(t-.19,.81);
+      q.ear = .74*catPulse(t-.25,.64);
+      q.tilt = side * .14 * catPulse(t, .95);
     } else if (r.zone === "head" || r.zone === "cheek") {
       const p = petBeat(t, 0, .18, 1.35, 1.85);
       q.look = side * petBeat(t,0,.1,.27,.6);
       q.smile = p; q.ear = 1.15 * p; q.tilt = side * .15 * p;
-      q.lean = side * .06 * p; q.nod = -2.2 * p;
+      const press = r.zone==="cheek" ? catPulse(t-.22,.81) : 0;
+      q.lean = side * (.06*p + .046*press); q.nod = -2.2*p - 2.6*press;
+      q.tilt += side*.08*press;
     } else if (r.zone === "nose") {
       q.blink = petBeat(t, 0, .14, .22, .46);
       q.nose = Math.sin((t - .09) * 32) * 1.6 * catPulse(t - .08, .5);
-      q.nod = -4.6 * catPulse(t, .54);
+      q.nod = -4.6 * catPulse(t, .4) + 1.8*catPulse(t-.31,.28);
+      q.look = -side*.58*catPulse(t-.19,.38);
       q.ear = .68 * catPulse(t - .06, .46);
     } else if (r.zone === "belly") {
       q.smile = petBeat(t, 0, .17, .56, .95);
       q.lean = side * (.105 * catPulse(t, .48) - .085 * catPulse(t - .38, .58));
       q.tilt = -q.lean * .8; q[paw] = 1.32 * catPulse(t - .12, .57);
+      q.nod = 2.9*catPulse(t,.42)-2*catPulse(t-.33,.61);
       q.shift = -side * (r.shy ? 4 : 2) * petBeat(t,0,.30,.51,1.02);
       if (r.shy) { q[paw] *= .4; q.smile = 0; q.look = -side * catPulse(t,.95); }
     } else if (r.zone === "paw") {
@@ -641,6 +648,8 @@ function beanOffsets(b, now = b.now) {
       q[side < 0 ? "left" : "right"] = catPulse(t, .36);
       q.look = side * petBeat(t, 0, .17, .42, .92);
       q.skull = side * petBeat(t, .08, .27, .5, 1);
+      q.tilt = side*.14*catPulse(t-.16,.84);
+      q.nod = 3*catPulse(t-.14,.64);
     } else if (r.zone === "mat") matPose(q, t);
     else if (r.zone === "surprised") {
       q.hop = 4.2 * catArc(t - .11, .29);
@@ -679,7 +688,7 @@ function beanOffsets(b, now = b.now) {
         q.stretch = petBeat(t, .14, .72, 1, 1.7); q.blink = q.stretch;
         q.nod = 2 * catPulse(t, .32) - 3 * q.stretch; break;
       case "yawn":
-        q.yawn = petBeat(t, .1, .85, 1.18, 2.1); q.nod = -4 * q.yawn;
+        q.yawn = petBeat(t, .1, .85, 1.18, 2.1); q.nod = 1.9*catPulse(t,.44) - 6*q.yawn + 2.3*catPulse(t-1.41,.6);
         q.ear = .83 * q.yawn; q.blink = q.yawn; break;
       case "droop":
         q.nod = 5 * petBeat(t, 0, .92, 1.62, 2.5); q.blink = q.nod / 5;
@@ -1146,6 +1155,10 @@ function homeStand(t, stand) {
   q.head.y = lerp(-51,stand.head.y,head) + 2*catPulse(t,.42);
   q.look = -catEase(t-.04,.14); q.yaw = -.9*head;
   q.earL -= .85*catPulse(t,.29);
+  const brace = catPulse(t-.11,.43);
+  portraitKnot(q,1,0,3.2*brace);
+  portraitKnot(q,2,-1.7*brace,-2.2*brace);
+  q.head.y -= 1.9*catPulse(t-.31,.38);
   for (let i=0; i<4; i++) {
     const p = q.legs[i], a = seat.legs[i], b = stand.legs[i];
     const v = catEase(t-(i===0 || i===3 ? .12 : .41),.29);
@@ -1235,15 +1248,21 @@ function homeBow(t) {
     p.y = lerp(s.y,p.far ? -10 : -5,open)-4*Math.sin(Math.PI*open);
     p.pin = open===0 || open===1;
   }
-  const arch = petBeat(t,.14,.48,.71,1.08) + petBeat(t,1.81,2.14,2.37,2.66);
+  const arch = petBeat(t,.09,.53,.71,1.13) + petBeat(t,1.78,2.18,2.34,2.78);
   for (let i=0; i<14; i++) {
     const v = petBeat(t-(i>>1)*.018,.15,1.01,1.71,2.55);
     q.tail[i] = lerp(seat.tail[i],i%2 ? q.tail[i] : q.tail[i]*.62,v);
     // The tip lifts over the back as the forepaws reach out.
-    if (i%2) q.tail[i] = lerp(q.tail[i],-36-(S.hat ? 81 : 62)*(i>>1)/6,arch);
-    else q.tail[i] += ((i===8 || i===10 ? 11 : 0) - i*(1-v))*arch;
+    if (i%2) q.tail[i] = lerp(q.tail[i],-36-(S.hat ? 73 : 60)*(i>>1)/6,arch);
+    else q.tail[i] = lerp(q.tail[i],[-13,-15,6,5,4,-3,-11][i/2],arch);
   }
-  portraitKnot(q,1,0,-3*u);
+  // Draw the belly up behind the reaching shoulder. Let the back
+  // lengthen again after the forepaws have stopped.
+  const pull = petBeat(t,.65,1.2,1.49,2.15);
+  portraitKnot(q,1,-2.4*pull,-3*u-2.5*pull);
+  portraitKnot(q,2,2.3*pull,1.5*pull);
+  portraitKnot(q,5,0,-2*pull);
+  q.head.y += 1.7*pull; q.earL += .54*catPulse(t-.81,.83);
   return q;
 }
 function homeNap(b, now) {
@@ -1270,15 +1289,31 @@ function yarnPose(q,t,d) {
   q.look = d*watch; q.gazeY = 3*watch;
   q.yaw = d*.33*petBeat(t,.15,.58,2.61,3.28);
   q.roll = d*(.13*watch-.24*hit);
-  q.head.x += d*(4*watch + 3*hit); q.head.y += 4*watch-3*ready;
+  q.head.x += d*(4*watch + 3*hit - 2.8*ready); q.head.y += 4*watch-3*ready;
   q.earL -= .82*catPulse(t,.32);
   const p = q.legs[d<0 ? 0 : 1];
   p.x += d*(3*ready+13*hit); p.y -= 11*ready+2*hit; p.pin = !ready && !hit;
   p.angle = d*.42*ready;
   portraitKnot(q,2,3*d*hit,2*hit);
+  portraitKnot(q,0,-2*d*ready,1.8*ready);
+  q.earR += .64*catPulse(t-.9,.41);
+  q.blink = .52*catPulse(t-.91,.28);
   const out = catEase(t,.94), roll = clamp01((t-.94)/.65), back = catEase(t-1.75,1.4);
   q.ball = d*(31*out + 11*(1-(1-roll)**2))*(1-back);
   if (d>0) for (let i=2; i<14; i+=2) q.tail[i+1] -= 16*petBeat(t-.01*i,.1,.58,2.57,3.19);
+}
+// Carry the stroke from the shoulder blades into the haunch and plume.
+function strokeBack(q,age,d) {
+  const lift = catPulse(age-.12,.79);
+  portraitKnot(q,3,3*d*lift,-2*lift);
+  portraitKnot(q,2,4*d*lift,-5*catPulse(age,.65));
+  portraitKnot(q,1,-4*d*lift,-7*lift);
+  portraitKnot(q,0,-3*d*lift,-3*catPulse(age-.29,.69));
+  for(let j=0;j<14;j+=2) {
+    const wave = catPulse(age-.21-j*.014,.64);
+    q.tail[j] -= d*j*.62*wave;
+    q.tail[j+1] -= (3+j*1.27)*wave;
+  }
 }
 function portraitPose(b) {
   const now = Math.round(b.now*1e9)/1e9;
@@ -1339,6 +1374,11 @@ function portraitPose(b) {
   q.pupil *= 1+(o.pupil-1)*idle; q.content = Math.max(q.content,idle*o.content);
   q.nose = o.nose; q.yawn = c.yawn;
   q.follow = b.follow;
+  if (q.yawn) {
+    portraitKnot(q,1,0,-2*q.yawn);
+    portraitKnot(q,2,0,-3*q.yawn);
+    q.roll += .067*q.yawn;
+  }
   const lean = idle*(shift + o.lean*18);
   portraitKnot(q,1,lean*.52,-.6*breath*idle);
   portraitKnot(q,2,lean,-breath*idle);
@@ -1362,10 +1402,7 @@ function portraitPose(b) {
     portraitKnot(q,2,side*1.4*rub,0);
     q[side>0 ? "earR" : "earL"] += .48*rub;
   }
-  if (r?.zone==="back") {
-    for (let j=0; j<4; j++) portraitKnot(q,j,0,-2*catPulse(age-(3-j)*.15,.57));
-    q.tail[1] -= 2*catPulse(age-.54,.51);
-  }
+  if (r?.zone==="back") strokeBack(q,age,side);
   const tail = seat*(1-(q.bow || 0));
   for (let i=2; i<14; i+=2) {
     const lag = i*.01;
@@ -1999,7 +2036,7 @@ function rowArrows(key, x0, y, w, ch, page) {
   const back = rowScroll[key] > 1, forward = rowScroll[key] < max - 1;
   // Room rows draw to the edge. Trim drawing and taps to the same gutters.
   if (key === "pick" || key === "decor") {
-    const gutter = key === "decor" ? 42 : 38;
+    const gutter = key === "decor" ? 44 : 38;
     const left = x0 + (back ? gutter : 0), right = x0 + w - (forward ? gutter : 0);
     const tile = key === "pick" ? sheetSize().tw : 0;
     let first = right, last = left;
@@ -2033,7 +2070,11 @@ function rowArrows(key, x0, y, w, ch, page) {
     ctx.beginPath(); ctx.moveTo(ax - d * 2.5, ay - 5.5); ctx.lineTo(ax + d * 3, ay); ctx.lineTo(ax - d * 2.5, ay + 5.5); ctx.stroke();
     buttons.push({ x: ax - 24, y, w: MIN_TAP, h: ch + 4,
       label: (d < 0 ? "Previous " : "More ") + (key === "pick" ? "items" : key === "decor" ? "spots" : key),
-      onTap: () => { rowScroll[key] = Math.max(0, Math.min(max, rowScroll[key] + d * page)); } });
+      onTap: () => {
+        const stops = myRows[key].stops;
+        rowScroll[key] = stops ? stops[stops.indexOf(rowScroll[key]) + d] :
+          Math.max(0, Math.min(max, rowScroll[key] + d * page));
+      } });
   }
 }
 // The box behind one cell: warm when chosen, a dashed ring while trying on, pale when locked.
@@ -3578,6 +3619,15 @@ function drawResultCat(x, y, key, i, win, elapsed, stars = 0) {
   q.earL = .9*stir+.5*joy; q.earR = .45*stir+.5*joy;
   q.roll = lean + (win ? .07*stir : (i%2 ? -1 : 1)*(.15*stir+.08*wake));
   q.content = win ? 0 : 1;
+  if (win && !S.calm && stars) {
+    const sway = i%2 ? 1 : -1;
+    const settle = catPulse(age-.28,.23);
+    portraitKnot(q,1,0,32*squash-2*joy);
+    portraitKnot(q,2,sway*2*joy,38*squash);
+    q.legs[i%2].y -= 7*joy;
+    q.legs[1-i%2].y -= 2*joy;
+    q.head.y += 1.4*settle; q.earR += .8*settle;
+  }
   for (let j=0; j<14; j+=2) q.tail[j] *= .74+.06*catArc(age-j*.01,.28);
   const floor = y+23.68, scale = Math.max(.15,Math.min(.64,(floor-topY-1)/(outfit.hat ? 117 : 104)));
   CatRig.draw(ctx,q,{x,y:floor-hop*scale,scale,coat:key,outfit});

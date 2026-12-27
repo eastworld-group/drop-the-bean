@@ -1871,7 +1871,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       ctx.strokeStyle = lid; ctx.lineWidth = lw * 0.97;
       ctx.beginPath();
       // A half smile used to cancel the sleep curve into a straight dash.
-      const happyLid = o.pupil ? +(smile > .60 && !(o.curl > .5)) : smile;
+      const happyLid = o.pupil ? catEase(smile-.49,.23)*(1-(o.curl || 0)) : smile;
       const edge = .4 + 3.6 * happyLid, arch = 4.8 - 7.5 * happyLid;
       ctx.moveTo(x - 5.2, edge);
       ctx.bezierCurveTo(x - 3, arch, x + 3, arch, x + 5.2, edge);
@@ -1885,7 +1885,9 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
         ctx.beginPath(); ctx.moveTo(d * 9, -7); ctx.quadraticCurveTo(d * 11, -5, d * 15, -5); ctx.stroke();
       }
       const look = o.neckJoint ? o.neckJoint.eyes : o.look || 0;
-      ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5 + (o.gazeY || 0));
+      // As a companion blinks, lower the upper lid over a steady gaze.
+      const gaze = o.pupil ? 1.25 - .47*(1-open) : 1.25;
+      ctx.save(); ctx.translate(x + look * gaze, sad ? 5 : 2.5 + (o.gazeY || 0) + (o.pupil ? .74*(1-open) : 0));
       ctx.scale(1 - 0.24 * Math.max(0, d * (o.yaw || 0)), open);
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = C.otherEye && d === (o.mirrored ? -1 : 1) ? paint.otherIris : paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; if (C.rim) brush.rim(1.1); ctx.stroke();

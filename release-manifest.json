@@ -22,8 +22,8 @@
       "sha256": "da2859a59b5bf414732d42c710e3ed0d65debce9fdb822bd0260823f9142cab4"
     },
     "js/art.js": {
-      "size": 152774,
-      "sha256": "afcf4a512280cb1b27d6eb7e631f939d969507f65ec15c01f39dc773399c774a"
+      "size": 152942,
+      "sha256": "0932ebe335bfb2be0f171a4203b016683afa6819fa1944b2556ccf92ea345049"
     },
     "js/board-art.js": {
       "size": 15672,
@@ -34,20 +34,20 @@
       "sha256": "5b0b8ec3b16a307ebd9b9c1c98b04cd67afacd60bdad888118b90e19ed2b73f5"
     },
     "js/screens.js": {
-      "size": 244796,
-      "sha256": "d181675ca86e0ceab35c713d4f2d706e6a47b4a6ef7e50b1e10702174b0bc1d1"
+      "size": 246831,
+      "sha256": "5070d18572ae44ea85859e3155a788622bcb0ad61aa0cbf2484fea1a7e5d430a"
     },
     "js/fun.js": {
       "size": 18205,
       "sha256": "983e759c409c65ff527f9c7d5ff1c70c6b85acfd1dda2c11b5d91c447a72d882"
     },
     "js/room.js": {
-      "size": 224421,
-      "sha256": "2c8243ce1df9daa9016a3e228959b698dd90180488ae3b89abec1fac96d2230b"
+      "size": 231061,
+      "sha256": "ee79ab131479212ece89184847b5a59d3664862bf6a9ae45527c54b05be9b84f"
     },
     "js/cat-rig.js": {
-      "size": 47235,
-      "sha256": "6bd710d143e701e22edab2f8eaf6d7cd035c030a0fe8b66449847798bb6ea620"
+      "size": 51223,
+      "sha256": "b4c8d13fbe2837ea8a0982c4bfce7649ec6b3a43d4aa27a8d75f6487ec880cc1"
     },
     "js/kitchen.js": {
       "size": 9468,
