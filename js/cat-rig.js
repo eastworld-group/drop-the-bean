@@ -958,7 +958,9 @@ const CatRig = (() => {
         if(show<1){
           // The chest rounds over each folded wrist from the inside.
           const tuck=p.front&&(q.loaf||q.curl);
-          const edge=p.y+8-14*show-27*show**4;
+          // Let the curved hem clear the outside toe as the wrist rolls in.
+          const overhang=garment&&tuck?9*ease(1-show,.54,.8):0;
+          const edge=p.y+8+overhang-14*show-27*show**4;
           const slope=tuck?(p.far?1:-1)*.42:0;
           const span=tuck?20:46,rise=tuck?29:48;
           ctx.beginPath();ctx.moveTo(p.x-span,edge-rise-span*slope);

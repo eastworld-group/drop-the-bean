@@ -3803,7 +3803,8 @@ function visitButton(sp, p) {
   let box = visitBoxes[sp];
   const bounds = petFront(sp) && ITEM_BOX[roomShow(sp)];
   if (!box || box.k !== k || box.ox !== ox || box.oy !== oy || box.site !== site || box.bounds !== bounds) {
-    const [x, y, w, h] = sp === "sun" ? [BEAM_X - 60, BEAM_Y - 26, 120, 52] :
+    // Include both slanted corners of the panes (66 + .64 * 57).
+    const [x, y, w, h] = sp === "sun" ? [BEAM_X - 103, BEAM_Y - 30, 206, 60] :
       site ? firRect(site) : sp === "sill" ? [192, 49, 140, 132] : spotRect(sp);
     const extra = bounds ? SPOT_AT[sp].box[1] - bounds[1] : 0;
     box = visitBoxes[sp] = { bounds, ...tapBox(ox + x * k, oy + (y - extra) * k, w * k, (h + extra) * k),

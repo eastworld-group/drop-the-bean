@@ -312,6 +312,7 @@ const finish = `for (const [id, r, c] of solutions[levelIndex]) doStep(beds.find
   if (overlay?.kind !== "win") throw Error("bad solution"); goHome()`;
 function database(mode) {
   const jobs = [], db = {
+    attempts: new Map(),
     drain() { while (jobs.length) jobs.shift()(); },
     open() {
       if (mode === "throws") throw Error("disabled");
@@ -332,7 +333,21 @@ function database(mode) {
                 });
                 return get;
               },
-              put(raw) { if (mode === "quota") throw Error("quota"); db.raw = raw; }
+              openCursor() {
+                const request = {}, entries = [...db.attempts];
+                function next() {
+                  if (!entries.length) return;
+                  const [key,value] = entries.shift();
+                  request.onsuccess({target:{result:{ key, value, continue: next, delete: () => db.attempts.delete(key) }}});
+                }
+                jobs.push(next);
+                return request;
+              },
+              delete(key) { db.attempts.delete(key); },
+              put(raw, key) {
+                if (mode === "quota") throw Error("quota");
+                if (key === 0) db.raw = raw; else db.attempts.set(key, raw);
+              }
             }) };
             return tx;
           }
@@ -522,6 +537,151 @@ async function audit() {
   console.log("Save audit reproductions passed");
 }
 
+// Hold the real startup callbacks, including the two bounded fallbacks.
+function delayedPage(store, db, lateLock = false, random = Math.random) {
+  const w = page({ style: { width: 375, height: 812 } }, load), timers = [], locks = [];
+  let frames = 2;
+  Object.assign(w, { localStorage: store, indexedDB: db, solutions, random,
+    requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setInterval() {},
+    setTimeout(fn, ms) { timers.push({fn, ms}); } });
+  if (lateLock) w.navigator.locks = { request: (name, work) => new Promise(resolve => locks.push(() => resolve(work()))) };
+  const run = code => vm.runInContext(code, w);
+  run("Math.random = random");
+  w.runTags(load("index.html"));
+  for (const ms of [1200, 2000]) timers.find(t => t.ms === ms)?.fn();
+  run("opening = null; S.music = S.sound = false");
+  return { run, grant() { while (locks.length) locks.shift()(); } };
+}
+const stepsTo = n => `for (const [id,r,c] of solutions[levelIndex].slice(slides,${n})) {
+  pushUndo(snapshot());
+  if (!doStep(beds.find(b=>b.id===id),r,c)) throw Error("invalid turn");
+} saveProgress(true);`;
+const startBoard = `S.setup=S.peekGift=S.shapesSeen=S.keepsakesSeen=true; S.coins=5736;
+  S.twists=TWISTS.map((_,i)=>i); startLevel(1225); overlay=null;`;
+
+// --mixed [first last]. Reopen a randomly selected crash image, never a
+// graceful pagehide. The oracle is the game she played, not a save ranking.
+async function mixed(first = 1, last = 1000) {
+  const initial = new Map(), base = tab(storage(initial));
+  base('S.stars[0]=3; S.stars[17]=2;'+startBoard+stepsTo(3));
+  const key = base("SAVE_KEY");
+  let normal = 0, forks = 0, cuts = 0;
+  for (let seed = first; seed <= last; seed++) {
+    let state = Math.imul(seed, 2654435761);
+    const random = () => (state = (Math.imul(state,1664525)+1013904223)>>>0) / 4294967296;
+    const pick = n => Math.floor(random()*n);
+    const data = new Map(initial), store = storage(data), db = database();
+    db.raw = data.get(key);
+    const mode = ["late", "missing", "ready"][pick(3)], lock = !!pick(2), full = !!pick(2);
+    const concurrent = !!pick(2), restore = !pick(5), trace = { seed, mode, lock, full, concurrent, restore };
+    try {
+      const a = tab(store, random, db), images = [];
+      const stateOf = run => JSON.parse(run("JSON.stringify(S)"));
+      const capture = games => images.push([new Map(data), db.raw, new Map(db.attempts), games]);
+      const open = () => {
+        const idb = mode === "missing" ? undefined : db;
+        const p = delayedPage(store, idb, lock, random);
+        if (mode === "ready") db.drain();
+        return p;
+      };
+      let other = concurrent && open();
+      // One writer can be stranded on the mirror. Its sibling may
+      // have read the same parent before the purchase or restore.
+      store.full = full && !restore;
+      const play = (run, id, win, bell, n, others = []) => {
+        // Before the first durable write the only copy can be in RAM.
+        // Require a warning there, and sample again after the transaction.
+        const checkpoint = () => {
+          if (store.full) {
+            assert(run("saveWarned"));
+            if (run !== a) return; // its late read is still in the queue
+            db.drain();
+          }
+          capture([...others, stateOf(run)]);
+        };
+        if (id) {
+          run('screen="shop"; shopFilter("hat"); shopAction("'+id+'"); buyYes(); purchase=null;');
+          assert(run('S.hats.includes("'+id+'")'));
+          checkpoint();
+        }
+        run("resumeSpot(); overlay=null;");
+        if (bell && !run("freed")) { run("useBell(); buyYes()"); checkpoint(); }
+        const end = win ? solutions[1225].length : n, from = run("slides");
+        if (end > from+1) {
+          run(stepsTo(from + 1 + pick(end - from - 1)));
+          checkpoint();
+        }
+        run(stepsTo(end));
+        assert(run((win ? "S.stars[1225]>0" : "slides==="+n)+(!bell ? "" : " && freed")));
+        return stateOf(run);
+      };
+      const earned = play(a, "bow", !pick(3), !!pick(2), 5+pick(5));
+      db.drain();
+      capture([earned]);
+      if (restore) {
+        await a("useSave(readCode(makeCode()))");
+        assert.equal(a("S.generation"), 1);
+        // Only the unfinished board is intentionally absent from the code.
+        const restored = { ...earned, spot:null, dailySpot:null };
+        capture([restored]);
+        db.drain();
+        capture([restored]);
+      }
+      store.full = false;
+      other ||= open();
+      const {run, grant} = other;
+      const before = stateOf(run);
+      const stale = !before.hats.includes("bow") || before.generation !== a("S.generation");
+      const action = pick(6);
+      trace.action = action;
+      const latest = [stateOf(a)];
+      if (action && before.spot) {
+        if (!stale) latest.pop();
+        store.full = trace.secondFull = mode !== "missing" && run("provisional") && !pick(3);
+        const item = action <= 3 ? "cap" : "";
+        latest.push(play(run, item, action === 1 || action === 4, action === 2 || action === 5, 10+pick(5), latest));
+        if (store.full) {
+          assert(run("saveWarned"));
+          db.drain(); // wait for the independent IndexedDB journal to be durable
+          store.full = false;
+        }
+      } else run("S.calm=!S.calm;save()");
+      // Each write/removal is a possible hard stop, including between
+      // protecting the two originals and replacing the primary.
+      capture(latest);
+      for (const op of ["setItem", "removeItem"]) {
+        const write = store[op];
+        store[op] = (...args) => { write.apply(store,args); capture(latest); };
+      }
+      if (pick(2)) { grant(); capture(latest); }
+      db.drain(); capture(latest); grant(); await Promise.resolve(); db.drain();
+      capture(latest);
+      if (latest.length === 1) assert(!run("overlay?.choices"), "question in normal play");
+      const cut = pick(images.length);
+      trace.cut = [cut,images.length];
+      if (cut < images.length-1) cuts++;
+      const [disk, raw, attempts, expected] = images[cut], restoredDB = database();
+      restoredDB.raw = raw; restoredDB.attempts = attempts;
+      const boot = tab(storage(disk), random, restoredDB);
+      const choices = JSON.parse(boot("JSON.stringify(overlay?.choices || [S])"));
+      const board = p => p ? [p.level, p.board, p.freed, p.opened, p.usedPowerup] : null;
+      for (const game of expected) {
+        const found = choices.some(g => g.coins === game.coins && g.spent === game.spent &&
+          Object.keys(game.stars).every(k => g.stars[k] >= game.stars[k]) &&
+          game.hats.every(id => g.hats.includes(id)) && g.pu.bell === game.pu.bell &&
+          ["spot","dailySpot"].every(k => JSON.stringify(board(g[k])) === JSON.stringify(board(game[k]))));
+        assert(found, "lost turn " + JSON.stringify([game.coins,game.hats,game.spot?.board.slides,game.spot?.freed])+
+          " in "+JSON.stringify(choices.map(g=>[g.coins,g.hats,g.spot?.board.slides,g.spot?.freed])));
+      }
+      if (expected.length === 1) {
+        normal++;
+        assert(!boot("overlay?.choices"), "question after normal play");
+      } else forks++;
+    } catch (e) { throw Error(JSON.stringify(trace)+" "+e.message); }
+  }
+  console.log("Mixed", first, last, {normal, forks, cuts});
+}
+
 async function upgradeChecks() {
   const failures = [];
   async function check(name, task) {
@@ -622,6 +782,83 @@ async function upgradeChecks() {
       assert.equal(reloads(),1);
       assert.deepEqual([...data],before);
     }
+  });
+  await check("late mirror keeps different boards and joins a proven continuation", () => {
+    for (const bell of [true,false]) for (const kill of [true,false]) {
+      const data = new Map(), s = storage(data), db = database(), a = tab(s, Math.random, db);
+      a(setup+";S.pu.bell=1;"+startBoard+stepsTo(29)); db.drain();
+      s.full = true;
+      a((bell ? "useBell();" : "") + stepsTo(34)); db.drain();
+      assert.equal(JSON.parse(db.raw).spot.board.slides,34);
+      s.full = false;
+      const prior = [...data], raw = db.raw, {run} = delayedPage(s,db);
+      run("resumeSpot();overlay=null;"+stepsTo(30));
+      assert(run("provisional && saveKeys(pendingPrefix).length===1 && !updateCanOpen()"));
+      for (const [key, text] of prior) assert.equal(s.getItem(key),text);
+      assert.equal(db.raw,raw);
+      if (!kill) db.drain();
+      const fresh = database(); fresh.raw = db.raw;
+      const b = tab(s,Math.random,fresh);
+      assert.equal(b("S.spot.board.slides"),34);
+      if (bell) assert(b("S.spot.freed && overlay.choices.some(g=>g.spot?.board.slides===30 && !g.spot.freed && g.pu.bell===1)"));
+      else assert(!b("overlay?.choices"));
+    }
+  });
+  await check("mirror returns after a session without IndexedDB", () => {
+    for (const bell of [true,false]) {
+      const s = storage(), db = database(), a = tab(s,Math.random,db);
+      a("S.pu.bell=1;"+startBoard+stepsTo(29)); db.drain();
+      s.full = true; a((bell ? "useBell();" : "")+stepsTo(34)); db.drain();
+      s.full = false;
+      const offline = tab(s);
+      offline("resumeSpot();overlay=null;"+stepsTo(30)+stepsTo(31));
+      const b = tab(s,Math.random,db);
+      if (bell) {
+        assert(b("overlay.choices.some(g=>g.spot?.board.slides===34 && g.spot.freed) && overlay.choices.some(g=>g.spot?.board.slides===31 && !g.spot.freed)"));
+      } else assert(b("S.spot.board.slides===34 && !overlay?.choices"));
+    }
+  });
+  await check("early clipboard and file, late win", async () => {
+    const s = storage(), db = database(), a = tab(s,Math.random,db);
+    a(setup+";"+startBoard+stepsTo(29)); db.drain();
+    s.full = true; a(stepsTo(58)); db.drain(); s.full = false;
+    const {run} = delayedPage(s,db);
+    await run("navigator.clipboard={writeText:async c=>window.clip=c}; openBackup();copyCode()");
+    assert(run("clip.includes(earlyBackup) && toastMsg.text===earlyBackup && !S.saved.at && readCode(clip).coins===5736"));
+    assert(run("backupText(makeCode(),todayKey()).includes(earlyBackup)"));
+    db.drain();
+    assert(run("screen==='backup' && !provisional && !S.saved.at && codeBox.value===makeCode() && starSum(readCode(codeBox.value))===3603 && S.coins===5761"));
+  });
+  await check("restore from broken v46 and v47 copies", async () => {
+    for (const kind of ["legacy", "all", "mirror", "empty", "journal"]) {
+      const s = storage(), db = database(), a = tab(storage());
+      const code = a(setup+";makeCode()"), file = kind === "all";
+      if (kind === "mirror") db.raw = "{";
+      else if (kind === "journal") s.setItem(a("pendingPrefix")+"1","{");
+      else s.setItem(a("legacyKey"),kind === "empty" ? "" : "{");
+      const legacy = s.getItem(a("legacyKey"));
+      if (file) for (const slot of a("[SAVE_KEY,SAVE_KEY+'.good',bestKey]")) s.setItem(slot,"{");
+      const run = tab(s,Math.random,db);
+      run("render();restoreBox.value='bad';restoreFromCode()");
+      assert(run("saveBlocked && !overlay && restoreBoxAt && buttons.some(b=>b.label===t('load_file'))"));
+      if (file) run("window.FileReader=class{readAsText(f){this.result=f.text;this.onload()}}; gotFile({text:"+JSON.stringify(code)+"})");
+      else run("restoreBox.value="+JSON.stringify(code)+";restoreFromCode()");
+      await run("useSave(overlay.got)");
+      db.drain();
+      assert(run("!saveBlocked && totalStars()===3600"));
+      assert.equal(s.getItem(a("legacyKey")),legacy);
+      assert(tab(s,Math.random,db)("totalStars()===3600 && !overlay && !saveBlocked"));
+    }
+  });
+  await check("late lock acknowledges the exact migration before the next move", () => {
+    const s = storage(), old = legacy(s);
+    old(setup+";"+startBoard+stepsTo(29).replace("pushUndo","undoStack.push"));
+    const {run,grant} = delayedPage(s,undefined,true);
+    assert(run("provisional && S.spot.board.slides===29 && !localStorage.getItem(SAVE_KEY)"));
+    grant();
+    assert(run("!provisional && legacyTurn().previous===legacyTurn().stamp"));
+    run("resumeSpot();overlay=null;"+stepsTo(30)); grant();
+    assert(tab(s)("S.spot.board.slides===30 && !overlay?.choices"));
   });
   await check("2. independent writers", () => {
     const s = storage(), old = legacy(s);
@@ -973,6 +1210,7 @@ function damageChecks(first = 1, last = 2000) {
 }
 
 (async () => {
+  if (process.argv[2] === "--mixed") return mixed(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));

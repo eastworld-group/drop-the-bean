@@ -864,7 +864,7 @@ function protectSpots(game, original) {
   if (Object.keys(kept).length) opaqueSpots.set(game, kept);
 }
 function saveBody(game) {
-  const { revision, writer, counts, checksum, spot, dailySpot, ...data } = game;
+  const { revision, writer, mirrorBase, mirrorSeen, counts, checksum, spot, dailySpot, ...data } = game;
   // Missing and null are the same empty slot. Carry unplayable boards
   // untouched, even if she later starts a different board in that slot.
   for (const key of ["spot", "dailySpot"]) {
@@ -875,6 +875,9 @@ function saveBody(game) {
   return JSON.stringify(data);
 }
 let savePending = false, mirrorRaw = null;
+// While either startup read is outstanding only this page's own journal
+// may change. A late reply must see the parent we actually played from.
+let checkingMirror = false, provisional = false;
 const bestKey = SAVE_KEY + ".best", bestLimit = 500000;
 function loadSave() {
   if (!levelsReady) return freshSave();
@@ -1143,7 +1146,7 @@ function readOnlyTurn() {
 function legacyTurn() {
   const raw = localStorage.getItem(legacyKey), good = localStorage.getItem(legacyKey + ".good");
   const pending = saveKeys(legacyKey + ".pending."), conflicts = saveKeys(legacyKey + ".conflict.");
-  if (!raw && !good && !pending.length && !conflicts.length) return null;
+  if (raw === null && good === null && !pending.length && !conflicts.length) return null;
   const receipt = SAVE_KEY + ".import";
   const records = [...pending, ...conflicts].sort().map(key => [key, localStorage.getItem(key)]);
   const stamp = String(layoutHash([raw, good, records]));
@@ -1166,7 +1169,7 @@ function import46(turn = legacyTurn()) {
   if (!records.length) receiptAfterChoice = stamp;
   const primary = storedSave(raw), spare = storedSave(good);
   const old = primary || spare;
-  if (!old && !head.readable && (raw || good)) {
+  if (!old && !head.readable && (raw !== null || good !== null)) {
     saveNotice = openWarning;
     if (!records.length) return head; // no verified turn to acknowledge
   }
@@ -1220,12 +1223,24 @@ function currentSave() {
   const raw = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
   const best = localStorage.getItem(bestKey);
   const copies = [];
-  let readable = null, source = null;
+  let readable = null, source = null, fork;
   for (const text of new Set([raw, good, best, mirrorRaw, legacyFallback])) {
     const copy = storedSave(text);
     if (!copy) continue;
     copies.push(copy);
-    const order = progressOrder(copy, readable);
+    let order = progressOrder(copy, readable);
+    // A quota-only turn can outlive a whole session without IndexedDB.
+    // Two revision counters no longer order those attempts. Compare
+    // against the actual parent and use Undo to prove a continuation.
+    if (text === mirrorRaw && readable && Number.isInteger(copy.mirrorBase) && copy.writer !== readable.writer &&
+        readable.mirrorSeen !== layoutHash(text) && copy.generation === readable.generation && order !== null) {
+      const disk = progressOf(readable, true);
+      if (copy.mirrorBase !== layoutHash(disk) && progressOf(copy, true) !== disk) {
+        if (continuesPlay(copy, readable)) order = 1;
+        else if (continuesPlay(readable, copy)) order = -1;
+        else fork = [copy, readable];
+      }
+    }
     if (order === 1 || (order === 0 && (copy.revision || 0) > (readable.revision || 0))) {
       readable = copy;
       source = text;
@@ -1242,10 +1257,11 @@ function currentSave() {
   const branches = copies.filter(g => g !== readable && (progressOrder(g, readable) === null ||
     (g.writer && g.writer !== readable.writer && g.revision === readable.revision &&
       (g.generation || 0) === (readable.generation || 0) && g.coins !== readable.coins &&
-      starSum(g) === starSum(readable))));
+      (g.spent || 0) === (readable.spent || 0) && starSum(g) === starSum(readable))));
+  if (fork) branches.push(...fork.filter(g => g !== readable));
   const game = unpackSave(readable && { ...readable }, raw, true);
   saveOrigins.get(game).source = source;
-  const damaged = source !== raw || (!readable && (good !== null || best !== null));
+  const damaged = source !== raw || (!readable && (good !== null || best !== null || mirrorRaw !== null));
   return { raw, good, best, source, damaged, branches, stored: !damaged && readable, readable, game, body: saveOrigins.get(game).clean };
 }
 function protectBranches(head) {
@@ -1280,7 +1296,7 @@ function improvesCopy(game, previous) {
   const order = progressOrder(game, previous);
   if (order !== 0) return order === 1;
   if ((game.revision || 0) < (previous.revision || 0)) return false;
-  const details = g => [g.ownCats, g.catGone, g.shop?.goal, g.daily, g.mem, g.room?.put,
+  const details = g => [g.ownCats, g.catGone, g.shop?.goal, g.daily, g.mem, g.room?.put, g.pu,
     g.spot?.board, g.dailySpot?.board, g.spot?.freed, g.dailySpot?.freed, g.spot?.opened, g.dailySpot?.opened,
     g.spot?.restart?.board, g.dailySpot?.restart?.board, g.stats?.bestChain, g.legacyChapterStickers];
   return !sameValue(details(game), details(previous));
@@ -1301,27 +1317,11 @@ function keepBest(text, game, old) {
 // The mirror has its own database, independent of the fallback writer
 // lock. Compare and replace in one transaction across tabs. Coalesce
 // requests behind a slow open and never await the mirror in gameplay.
-let mirrorBusy = false, mirrorNext;
-function mirrorBest(text, boot) {
-  if (mirrorBusy) {
-    const candidate = storedSave(text);
-    if (candidate && improvesCopy(candidate, storedSave(mirrorNext))) mirrorNext = text;
-    return;
-  }
+function progressStore(work, finish = () => {}) {
   let open;
   try { open = window.indexedDB?.open(bestKey, 1); }
   catch (e) { /* unavailable */ }
-  if (!open) return boot?.();
-  mirrorBusy = true;
-  function finish() {
-    mirrorBusy = false;
-    boot?.();
-    if (mirrorNext) {
-      const next = mirrorNext;
-      mirrorNext = null;
-      mirrorBest(next);
-    }
-  }
+  if (!open) return finish();
   open.onupgradeneeded = () => open.result.createObjectStore("progress");
   open.onerror = finish;
   open.onsuccess = () => {
@@ -1329,26 +1329,84 @@ function mirrorBest(text, boot) {
     try {
       const tx = db.transaction("progress", "readwrite"), store = tx.objectStore("progress");
       tx.onabort = tx.oncomplete = finish;
-      const get = store.get(0);
-      get.onsuccess = () => {
-        try {
-          const stored = storedSave(get.result), candidate = storedSave(text);
-          if (candidate && improvesCopy(candidate, stored)) store.put(text, 0);
-          else if (stored && get.result !== text && get.result !== mirrorRaw) {
-            mirrorRaw = get.result;
-            if (!boot) recoverMirror();
-          }
-        } catch (e) { /* private storage or quota */ }
-      };
+      work(store);
     } catch (e) { finish(); }
     db.close();
   };
 }
+let mirrorBusy = false, mirrorNext, lastMirror, separateAttempt = false;
+function mirrorBest(text, boot, journal) {
+  if (!boot && (provisional || checkingMirror)) return;
+  if (mirrorBusy) {
+    const candidate = storedSave(text);
+    if (candidate && improvesCopy(candidate, storedSave(mirrorNext?.text))) mirrorNext = {text, journal};
+    return;
+  }
+  mirrorBusy = true;
+  function finish() {
+    mirrorBusy = false;
+    boot?.();
+    if (mirrorNext) {
+      const next = mirrorNext;
+      mirrorNext = null;
+      mirrorBest(next.text, null, next.journal);
+    }
+  }
+  progressStore(store => {
+    // A different window may have filled the mirror during a quota
+    // failure. Hand its separate attempts to the usual journal reader.
+    if (boot && store.openCursor) store.openCursor().onsuccess = event => {
+      const cursor = event.target.result;
+      if (!cursor) return;
+      if (!recoveryText && String(cursor.key).startsWith(pendingPrefix)) {
+        try {
+          archive(snapshotKey(pendingPrefix), cursor.value);
+          cursor.delete();
+        } catch (e) { saveFailed(); } // keep the only copy until it fits
+      }
+      cursor.continue();
+    };
+    const get = store.get(0);
+    get.onsuccess = () => {
+      try {
+        // An unreadable mirror still distinguishes damage from a first visit.
+        if (boot) {
+          if (get.result != null) mirrorRaw = typeof get.result === "string" ? get.result : "";
+          return;
+        }
+        const stored = storedSave(get.result), candidate = storedSave(text);
+        const unseen = stored && get.result !== text && get.result !== mirrorRaw && get.result !== lastMirror;
+        if (journal && (unseen || separateAttempt)) {
+          separateAttempt = true;
+          store.put(journal, pendingPrefix + saveWriter);
+        }
+        if (unseen) {
+          mirrorRaw = get.result;
+          recoverMirror();
+        } else if (candidate && !(journal && separateAttempt) && improvesCopy(candidate, stored)) {
+          store.put(text, 0);
+          lastMirror = text;
+          if (separateAttempt) {
+            store.delete(pendingPrefix + saveWriter);
+            separateAttempt = false;
+          }
+        }
+      } catch (e) { /* private storage or quota */ }
+    };
+  }, finish);
+}
 // A denied local store still has a last known revision. Without it a
 // rename, pin or restart alone looks older than the mirror it came from.
 function mirrorAttempt(game, origin) {
-  const candidate = { ...game, revision: (origin?.revision || 0) + 1, writer: saveWriter };
-  mirrorBest(boundedCopy(seal(JSON.stringify(candidate), candidate), candidate));
+  const base = origin?.clean || saveBody(freshSave()), revision = origin?.revision || 0;
+  const journal = seal(JSON.stringify({ base, body: saveBody(game), writer: saveWriter, revision }), game);
+  if (provisional) {
+    separateAttempt = true;
+    return progressStore(store => store.put(journal, pendingPrefix + saveWriter));
+  }
+  const candidate = { ...game, revision: revision + 1, writer: saveWriter,
+    mirrorBase: layoutHash(progressOf(storedSave(origin?.raw) || parseSave(base), true)) };
+  mirrorBest(boundedCopy(seal(JSON.stringify(candidate), candidate), candidate), null, journal);
 }
 // Reserve room for the primary and .good. Never evict an undecided branch.
 // A full archive takes the same path as a quota error: keep the live game.
@@ -1416,15 +1474,28 @@ function covers(a, b, playOnly = false) {
     (a.xmasGift || 0) >= (b.xmasGift || 0) && (!b.peekGift || a.peekGift) &&
     (a.gift?.waiting || 0) + (a.stats?.gifts || 0) >= (b.gift?.waiting || 0) + (b.stats?.gifts || 0);
 }
+// A larger step count isn't proof. Look for the earlier board in Undo,
+// with the same map, helpers, other board and wallet.
+function continuesPlay(next, prior) {
+  for (const key of ["spot", "dailySpot"]) {
+    const a = next[key], b = prior[key];
+    if (!a?.board || !b?.board || a.board.slides <= b.board.slides || !Array.isArray(a.undo)) continue;
+    // A pause can break a combo on the same route. Never cut its bonus.
+    if (!a.undo.some(turn => turn?.slides === b.board.slides && (turn.purrs || 0) >= (b.board.purrs || 0) &&
+        sameValue({ ...turn, purrs: b.board.purrs }, b.board))) continue;
+    const attempt = p => [p.level, p.version, p.original, p.day, p.restart, p.freed, p.opened, p.usedPowerup, p.snoozed];
+    if (sameValue(attempt(a), attempt(b)) && progressOf({ ...next, [key]: b }, true) === progressOf(prior, true)) return true;
+  }
+  return false;
+}
 function mergeGame(base, local, remote) {
   if (!remote || (local.generation || 0) > (remote.generation || 0)) return { result: local, incoming: false };
   if ((remote.generation || 0) > (local.generation || 0)) {
     // Old idle tabs must not resurrect a discarded game. A win or purchase
     // made since this tab's base belongs in the current comparison first.
-    const changed = g => [g.ownCats, g.catGone, g.shop?.goal, g.spot, g.dailySpot, g.daily, g.room?.put];
-    if ((!covers(base, local) && !covers(remote, local)) ||
-        (!sameValue(changed(base), changed(local)) && !sameValue(changed(remote), changed(local))))
-      keepConflict({ ...local, generation: remote.generation }, remote);
+    const attempt = { ...local, generation: remote.generation };
+    if (progressOf(base) !== progressOf(local) && progressOf(attempt) !== progressOf(remote))
+      keepConflict(attempt, remote);
     return { result: remote, incoming: true };
   }
   const a = progressOf(base, true), b = progressOf(local, true), c = progressOf(remote, true);
@@ -1445,6 +1516,8 @@ function mergeGame(base, local, remote) {
   else if (emptyGame(local) && !emptyGame(remote)) incoming = true;
   else if (a === c && localHasAll) incoming = false;
   else if (a === b && remoteHasAll && (!localHasAll || remote.revision >= local.revision)) incoming = true;
+  else if (order === 0 && continuesPlay(remote, local)) incoming = true;
+  else if (order === 0 && continuesPlay(local, remote)) incoming = false;
   // A lesson can be dismissed just before the first drag. If that was
   // the only local change and the other page saw it too, keep its board.
   else if (remoteHasAll && remote.revision >= local.revision && local.twists?.length > base.twists?.length &&
@@ -1468,7 +1541,11 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
   if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu))
     throw new Error("Incomplete save");
   // body is already serialized and checked. Avoid encoding the Undo history twice.
-  const next = seal(body.slice(0, -1) + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}', check);
+  // A kill can leave the same quota turn in IndexedDB after more local
+  // moves. Carry its receipt until the mirror catches up.
+  const seen = mirrorRaw?.includes('"mirrorBase":') ? layoutHash(mirrorRaw) : (head.readable || head).mirrorSeen;
+  const receipt = Number.isInteger(seen) ? ',"mirrorSeen":' + seen : "";
+  const next = seal(body.slice(0, -1) + receipt + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}', check);
   let good = head.good;
   try {
     if (head.stored) {
@@ -1480,7 +1557,7 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
   } catch (e) {
     // A full local store may still have a working IndexedDB. Never mirror
     // an uncommitted restore, which would change the generation on retry.
-    if (check.generation === S.generation) mirrorBest(boundedCopy(next, { ...check, revision, writer: saveWriter }));
+    if (check.generation === S.generation) mirrorAttempt(check, saveOrigins.get(S));
     throw e;
   }
   if (!good || (!head.stored && !storedSave(good))) {
@@ -1491,7 +1568,7 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
   // A regressed child can never use the fast path to rotate its parent.
   const parent = head.readable || head.parent;
   const safe = !parent || check.generation > (parent.generation || 0) || covers(check, parent);
-  return { raw: next, source: next, good, best, mirror: mirrorRaw, clean: body, revision, writer: saveWriter,
+  return { raw: next, source: next, good, best, mirror: mirrorRaw, mirrorSeen: seen, clean: body, revision, writer: saveWriter,
     verified: true, parent: safe ? check : null };
 }
 function saveSucceeded() {
@@ -1567,7 +1644,7 @@ function changedChoices(card) {
     saveKeys(conflictPrefix).some(key => !card.keys.includes(key)));
 }
 function save(restored = null, card = null, verify = false, checkpoint = false) {
-  if (!levelsReady) return false;
+  if (!levelsReady || (provisional && restored)) return false;
   if (saveBlocked && !restored && !Object.keys(S.stars).length) return saveFailed();
   const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
   const point = checkpoint ? ++checkpointNumber : 0;
@@ -1601,7 +1678,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
   // queuing an asynchronous writer. Its own lock must not replay it.
   if (hiding && restored) return false;
   let journal, archived = false;
-  if (!restored && (hiding || asyncWriter())) {
+  if (!restored && (provisional || hiding || asyncWriter())) {
     try {
       const base = saveOrigins.get(S)?.clean || saveBody(freshSave());
       const missing = onDisk === null || (onDisk !== submitted?.raw && emptyGame(storedSave(onDisk) || freshSave()));
@@ -1617,12 +1694,13 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
         }
         journal = lastPending;
       }
-      if (hiding) { activeJournal = ""; return true; }
       if (journal) activeJournal = journal;
+      if (provisional) return !verify;
+      if (hiding) { activeJournal = ""; return true; }
     } catch (e) {
       mirrorAttempt(data, submitted);
       saveFailed();
-      if (hiding) { activeJournal = ""; return false; }
+      if (provisional || hiding) { activeJournal = ""; return false; }
     }
   }
   const commit = () => {
@@ -1659,7 +1737,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       const generation = Math.max(S.generation, head.game.generation) + 1;
       remember(restored, publish(head, saveBody({ ...data, generation }), S.revision));
       restored.generation = generation;
-      if (card?.choices && receiptAfterChoice) {
+      if ((card?.choices || card?.repair) && receiptAfterChoice) {
         try { verifiedWrite(SAVE_KEY + ".import", receiptAfterChoice); receiptAfterChoice = null; }
         catch (e) { /* a repeat comparison is safer than losing the choice */ }
       }
@@ -1778,8 +1856,9 @@ function unpackBits(str, max) {
   return out;
 }
 
+const earlyBackup = "This backup may miss your newest turns.";
 function makeCode(game = S) {
-  return checkingSave ? "" : encodeBackup(game);
+  return checkingSave ? "" : (provisional ? earlyBackup + "\n" : "") + encodeBackup(game);
 }
 function encodeBackup(game) {
   let n = 0, np = 0;
@@ -1964,7 +2043,7 @@ function skin(key) {
 const coats = { k: "Black", g: "Gray", o: "Orange", b: "Blue", w: "White", p: "Purple",
   m: "Green", a: "Pink", c: "Brown", z: "Teal", f: "Calico" };
 const coatName = key => coats[key] || furLabel(madeCat(key)?.fur);
-const catName = key => (key === S.hero && !ownId(key) && S.names[key]) || coatSpec(key).name;
+const catName = key => (!ownId(key) && S.names[key]) || coatSpec(key).name;
 
 /* ---------- daily puzzle ---------- */
 const todayKey = d => { d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };

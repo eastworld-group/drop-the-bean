@@ -4666,6 +4666,74 @@
         if (game.stars[0] !== 3 || game.stars[1224] !== 2 || game.coins !== 5736) return "lost earnings";
     },
   });
+  /* ----- Release gate: provisional turns, safe restores and direct taps ----- */
+  Object.assign(saveFixChecks, {
+    provisionalAttempt() {
+      S.setup = true; save();
+      const original = localStorage.getItem(SAVE_KEY), copies = saveKeys(SAVE_KEY).map(k => [k, localStorage.getItem(k)]);
+      const parent = loadSave();
+      try {
+        provisional = checkingMirror = true;
+        S.stars[1] = 3; S.coins += 25; save(); saveOnHide(); adoptNewSave();
+        const keys = saveKeys(pendingPrefix);
+        if (keys.length !== 1 || copies.some(([k, raw]) => localStorage.getItem(k) !== raw) ||
+            !parseSave(readRecord(localStorage.getItem(keys[0])).body).stars[1] || updateCanOpen()) return "published too soon";
+        openBackup();
+        if (!codeBox.value.includes(earlyBackup) || !readCode(codeBox.value).stars[1]) return "unmarked or unreadable early code";
+        parent.stars[2] = 3; parent.coins += 25;
+        mirrorRaw = seal(JSON.stringify({ ...parent, revision: parent.revision + 1 }), parent);
+        checkingMirror = false; adoptNewSave();
+        if (provisional || !overlay?.choices?.some(g => g.stars[2]) || !overlay.choices.some(g => g.stars[1]) ||
+            codeBox.value.includes(earlyBackup) || original === localStorage.getItem(SAVE_KEY)) return "missing comparison";
+      } finally { checkingMirror = provisional = false; mirrorRaw = null; activeJournal = ""; }
+    },
+    safeCatRestore() {
+      S.setup = true; S.stars[0] = 3; S.names.g = "Mimi"; save();
+      const code = makeCode();
+      openMaker(); changeMaker({ ...maker.q, name: "Ivy" }); saveMaker(); pickCat("k");
+      if (catName("g") !== "Mimi") return "lost chosen name";
+      openBackup(); restoreBox.value = code; restoreFromCode(); time += 1;
+      const draw = pillButton, primary = [];
+      try {
+        pillButton = (...args) => { if (args[6]) primary.push(args[4]); draw(...args); };
+        render();
+        if (starSum(overlay.got) !== totalStars() || missingCats(overlay.got).join() !== "Ivy" ||
+            primary.at(-1) !== t("load_no")) return "unsafe replacement";
+        buttons.find(b => b.label === t("load_no")).onTap();
+        if (!Object.values(loadSave().ownCats).some(c => c.name === "Ivy")) return "cancel removed Ivy";
+      } finally { pillButton = draw; }
+    },
+    stickerAndSunTaps() {
+      const prior = [W,H,safeArea,pet,roomAt,decorating];
+      try {
+        W = 375; H = 812; safeArea = () => ({ t:0,b:0 }); S.setup = true;
+        openAlbum(); albumTab = "stickers"; render();
+        const tile = i => buttons.find(b => b.label.startsWith(STICKERS[i].name + ","));
+        const positions = () => [1,2,6].map(i => [tile(i).x, tile(i).y]);
+        const start = positions();
+        for (const i of [1,2,6]) {
+          tile(i).onTap(); updateToast(.8); render();
+          if (toastMsg?.text !== STICKERS[i].how || !sameValue(start, positions())) return "missed or moved sticker " + i;
+        }
+        toastMsg = null; go("room"); decorating = false; roomFit = 0; pet = newPet(); render();
+        for (const [x,y] of [[286,523],[260,535]]) {
+          const hit = buttons.findLast(b => b.x <= x && x <= b.x+b.w && b.y <= y && y <= b.y+b.h);
+          if (hit?.visit !== "sun") return "missed light " + x;
+        }
+      } finally { [W,H,safeArea,pet,roomAt,decorating] = prior; layout(); }
+    },
+    sweaterHem() {
+      const sheet = document.createElement("canvas"); sheet.width = 320; sheet.height = 384;
+      const c = sheet.getContext("2d");
+      for (const clip of ["loaf","curl"]) for (let tick = 0; tick <= 10; tick++) {
+        c.clearRect(0,0,320,384);
+        const p = CatRig.draw(c, CatRig.sample(clip,.87+tick/120),
+          {x:160,y:350,scale:4,coat:"k",outfit:{neck:"sweater"}}).paws.RF;
+        const pixels = c.getImageData(Math.round(p.x)-26,Math.round(p.y),53,24).data;
+        for (let i=1; i<pixels.length; i+=4) if (pixels[i]>150) return "exposed mitten " + clip + " " + tick;
+      }
+    },
+  });
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 

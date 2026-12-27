@@ -499,7 +499,7 @@ function drawAlbumStickers(top, bottom) {
     drawSticker(st, cx, cy, r, got);
     ctx.restore();
     rewardLabel(st.name, cx, y + r * 2 + 23, cw - 2, got ? INK : SOFT);
-    buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.how) });
+    buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.how, true) });
   };
   if (!separate && gTop + gridH <= bottom) {
     albumPage = 0;
@@ -531,7 +531,10 @@ function drawAlbum() {
     }
     nightButton(wide ? W - 176 : W / 2 + (keepsakes ? -16 : -78), bottom - 48, 156);
   }
-  else if (albumTab === "stickers") drawAlbumStickers(top, bottom);
+  else if (albumTab === "stickers") {
+    if (!toastMsg?.sticker) rewardLabel("Tap a sticker to see how to earn it.", W / 2, top + 23, W - 28, SOFT);
+    drawAlbumStickers(top + 56, bottom);
+  }
   else {
     albumPage = 0;
     const stats = statsLayout();

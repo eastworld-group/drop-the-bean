@@ -47,6 +47,7 @@ function goBack() {
     thinking = null;
     pauseGame();
   } else if (screen === "backup") {
+    if (saveBlocked) return true;
     if (backupCodesOnly()) showCode = false;
     else go(backupFrom);
   } else if (screen === "shop") closePreview();
@@ -216,7 +217,8 @@ const gameAccess = (() => {
         if (o.exportIndex != null) return ["Backup code for game " + (o.exportIndex + 1), t("backup_skip") + " " + t("backup_photo")];
         return [o.choices ? "Which game should we keep?" : t("load_sure"), (o.choices ?
         "Only the game you choose will stay." : t("load_current", stars(totalStars())) + ". " + t("load_incoming", stars(starSum(o.got))) +
-        ". " + t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
+        ". " + (missingCats(o.got).length ? "Loading will remove " + missingCats(o.got).join(", ") + ". " : "") +
+        t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
       case "roompick": return [chipName(decorOf(o.spot)), o.detail || t("try_tip")];
       case "note": return [t("note_from", o.n + 1, chapterTitle(o.n)), noteText(o.n)];
       case "complete": return [t("win"), S.stars[nextUnsolved()] ? "All 1,800 levels complete." : "You reached the last bed!"];
@@ -236,7 +238,7 @@ const gameAccess = (() => {
       case "shop": return [t("shop"), counted(S.coins, "coin") + ". " + (shopSelection ?
         "Preview. " + shopSelection.name + ". " + (shopSelection.kind === "pu" ? t("pu_" + shopSelection.id + "_d") +
         ". " + t("have", S.pu[shopSelection.id]) : shopButtonText(shopSelection)) : shopBox?.empty || "")];
-      case "backup": return [t("backup"), [(playerBox ? backupStatus() + ". " + t("save_file_note") : ""),
+      case "backup": return saveBlocked ? ["Can’t open your save", "Try again, load a file or paste your backup code."] : [t("backup"), [(playerBox ? backupStatus() + ". " + t("save_file_note") : ""),
         t("backup_skip") + " " + t("backup_photo"), showCode ? t("your_code") + ". " + t("have_code") : ""].join(" ")];
       case "room": return [t("room"), t("room_" + S.roomView) + (decorating ? ". " + t("room_tip") : "")];
       case "album": return [t("album"), t("tab_" + albumTab) + ", page " + t("page_of", albumPage + 1, albumPages) +

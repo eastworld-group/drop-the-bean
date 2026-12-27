@@ -2255,7 +2255,7 @@ function openBackup() {
   codeBox.value = makeCode();
   restoreBox.value = "";
   restoreArmed = 0; showCode = false;
-  if (deferredGames.size || liveConflict) {
+  if (!provisional && (deferredGames.size || liveConflict)) {
     deferredGames.clear();
     saveLock(() => { if (screen === "backup" && !overlay) offerConflict(); });
   }
@@ -2278,12 +2278,13 @@ function backupText(code, day) {
     "To load it, open Settings, More, Name and saving, then Load a saved file.\n";
 }
 function saveToFile() {
-  const code = makeCode(), day = todayKey();
+  const early = provisional, code = makeCode(), day = todayKey();
   const text = backupText(code, day);
   const name = "drop-the-bean-save-" + day + ".txt";
   const owner = S, levels = Object.keys(S.stars).length;
   const done = () => {
     if (owner !== S) return;
+    if (early) return toast(earlyBackup);
     markSaved(owner, levels); toast(t("saved_ok")); sfx.coin();
   };
   let file = null;
@@ -2307,7 +2308,7 @@ function downloadFile(text, name) {
     return copyCode();
   }
   // A click gives no receipt. She can still copy the code to confirm a backup.
-  toast("Download requested. Check Files.");
+  toast(provisional ? earlyBackup : "Download requested. Check Files.");
 }
 // Load: she picks the saved file; if it holds a good save, a card asks before replacing anything.
 function loadFromFile() { fileInput.value = ""; fileInput.click(); }
@@ -2393,6 +2394,11 @@ function offerConflict() {
 async function useSave(got) {
   const card = overlay?.kind === "loadsave" ? overlay : null, epoch = saveEpoch;
   if (card?.saving) return;
+  if (provisional) {
+    if (card) card.error = "Still checking your save. Please wait.";
+    return;
+  }
+  if (card && saveBlocked) card.repair = true;
   if (card) { buttons = []; card.saving = true; card.error = ""; card.conflicted = false; }
   // Even a discarded branch or a pre-migration backup can own a badge.
   got.legacyChapterStickers = Math.max(got.legacyChapterStickers, S.legacyChapterStickers, card?.badges ?? 0);
@@ -2529,41 +2535,51 @@ function drawConflict(o) {
   if (o.saving || time - o.at < 0.3) buttons = [];
 }
 const cardWake = o => S.calm || o.skipped ? 1 : easeInOutSine(cardAge(o) / 0.26);
+function missingCats(got) {
+  return Object.keys(S.ownCats).filter(id => !got.ownCats[id]).map(id => S.ownCats[id].name || "Kitty");
+}
 function drawLoadCard() {
   const o = overlay;
   const stars = n => counted(n, "star");
   buttons = [];
   if (o.choices) return drawConflict(o);
-  const cw = Math.max(220, Math.min(332, W - 32)), ch = 350;
+  const missing = missingCats(o.got), extra = missing.length ? 24 + 22 * missing.length : 0;
+  const cw = Math.max(220, Math.min(332, W - 32)), ch = 350 + extra;
   const x = (W - cw) / 2, y = Math.max(4, (H - ch) / 2);
   scrollCard(x, y, cw, ch, 128);
   drawCat(W / 2, y + 42, 52, madeCat(o.got.hero, o.got) || o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
   fitLabel(t("load_sure"), W / 2, y + 88, 18, cw - 26, INK, 900);
-  fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
+  if (!saveBlocked) fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
   fitLabel(t("load_incoming", stars(starSum(o.got))), W / 2, y + 140, 16, cw - 26, INK, 800);
-  backupLimits(y + 175, cw - 20);
-  if (o.error) fitLabel(o.error, W / 2, y + 209, 14, cw - 16, INK, 800);
-  const by = y + 226 - cardFoot();
-  pillButton(x + 28, by, cw - 56, 48, t("load_yes"), () => useSave(o.got), true);
-  pillButton(x + 28, by + 56, cw - 56, 48, t("load_no"), () => { overlay = null; }, false);
+  if (missing.length) {
+    fitLabel("Loading will remove", W / 2, y + 168, 16, cw - 26, INK, 800);
+    missing.forEach((name, i) => fitLabel(name, W / 2, y + 191 + i * 22, 16, cw - 26, INK, 900));
+  }
+  backupLimits(y + 175 + extra, cw - 20);
+  if (o.error) fitLabel(o.error, W / 2, y + 209 + extra, 14, cw - 16, INK, 800);
+  const by = y + 226 + extra - cardFoot();
+  pillButton(x + 28, by, cw - 56, 48, t("load_yes"), () => useSave(o.got), false);
+  pillButton(x + 28, by + 56, cw - 56, 48, t("load_no"), () => { overlay = null; }, true);
   if (o.saving || time - o.at < 0.3) buttons = [];           // no accidental double tap
 }
 
 async function copyCode() {
   const card = overlay?.exportIndex != null ? overlay : null;
-  const code = makeCode(card ? card.choices[card.exportIndex] : S), owner = S, levels = Object.keys(S.stars).length;
+  const early = provisional, code = makeCode(card ? card.choices[card.exportIndex] : S);
+  const owner = S, levels = Object.keys(S.stars).length;
   codeBox.value = code;
   let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(code); copied = true; }
   } catch (e) { /* try the older way below */ }
-  if (owner !== S || (card && (card !== overlay || code !== codeBox.value))) return;
+  if (owner !== S || code !== codeBox.value || (card && card !== overlay)) return;
   if (!copied) {
     codeBox.focus(); codeBox.select?.();
     try { copied = document.execCommand("copy"); } catch (e) { /* she can still copy by hand */ }
     codeBox.blur();
   }
   if (card) { card.copied = copied ? card.exportIndex : null; return; }
+  if (early) { showCode = true; toast(earlyBackup); return; }
   if (!copied) { showCode = true; toast("Hold your code to copy it."); return; }
   markSaved(owner, levels); toast(t("saved_copy"));
 }
@@ -2577,10 +2593,21 @@ function restoreFromCode() {
 function backupLimits(y, w, cx = W / 2) {
   rewardLabel(t("backup_skip") + " " + t("backup_photo"), cx, y, w, SOFT);
 }
-const backupStatus = () => S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved");
+const backupStatus = () => provisional ? earlyBackup : S.saved.at ? t("last_saved", agoText(S.saved.at)) : t("never_saved");
 const backupCodesOnly = () => showCode && (H - safeArea().b - topY < 654 || shortWide());
 function drawBackup() {
   const s = safeArea(), height = H - s.b - topY;
+  if (saveBlocked) {
+    const w = Math.min(310, W - 40), x = (W - w) / 2, y = topY + Math.max(0, (height - 312) / 2);
+    playerBox = codeBoxAt = null;
+    fitLabel("Can’t open your save", W / 2, y + 18, 22, w, INK, 900);
+    pillButton(x, y + 48, w, 46, "Try again", () => location.reload(), false);
+    pillButton(x, y + 112, w, 46, t("load_file"), loadFromFile, true);
+    fitLabel("Or paste your backup code", W / 2, y + 190, 16, w);
+    restoreBoxAt = { x, y: y + 208, w, h: 48 };
+    pillButton(x, y + 268, w, 44, t("restore"), restoreFromCode, false);
+    return;
+  }
   const wide = shortWide(), codesOnly = backupCodesOnly();
   roundButton(16, topY + 2, 44, "back", () => { if (codesOnly) showCode = false; else go(backupFrom); });
   menuTitle(t("backup"), W - 136);
@@ -4642,7 +4669,9 @@ function messageLane() {
 function noticeLayout() {
   if (!toastMsg || noticesPaused()) return null;
   const { text, sticky } = toastMsg;
-  const lane = screen === "game" && !overlay && controls && messageLane(), center = lane ? lane.mid : W / 2;
+  const sticker = toastMsg.sticker && screen === "album" && albumTab === "stickers";
+  const lane = sticker ? { mid: W / 2, w: W - 24, h: 48, y: topY + (shortWide() ? 56 : 104) } :
+    screen === "game" && !overlay && controls && messageLane(), center = lane ? lane.mid : W / 2;
   const span = lane ? lane.w : W - (sticky ? 24 : 32), padding = sticky ? 42 : 24;
   const lines = toastMsg.lesson ? [text] : lane || sticky ? twoLines(text, span - padding) : wrapLines(text, span - padding, 15, 800);
   const pitch = 18 + S.textSize * 2;

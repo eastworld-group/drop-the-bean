@@ -123,10 +123,12 @@ function layout() {
 }
 
 // One message on screen, one waiting. Storage failures stay until acknowledged.
-function toast(text) {
+function toast(text, sticker = false) {
+  if (sticker && toastMsg?.sticker) { toastMsg = { ...toastMsg, text, t: .22 }; return; }
+  if (sticker && toastMsg?.next?.sticker) { toastMsg.next.text = text; return; }
   if (toastMsg && (toastMsg.text === text || toastMsg.next?.text === text)) return;
   const lesson = text === t("picture_tip");
-  const msg = { text, lesson, t: lesson ? .22 : 0, sticky: text === saveNotice || text === t("photo_full") };
+  const msg = { text, lesson, sticker, t: lesson || sticker ? .22 : 0, sticky: text === saveNotice || text === t("photo_full") };
   if (!toastMsg) toastMsg = msg;
   else if ((msg.sticky || lesson) && !toastMsg.sticky) {
     msg.next = toastMsg;
