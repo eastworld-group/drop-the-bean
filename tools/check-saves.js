@@ -9,13 +9,15 @@ const load = path => {
   if (!files.has(path)) files.set(path, read(path));
   return files.get(path);
 };
-function tab(store, random = Math.random, indexedDB, source = load) {
+function tab(store, random = Math.random, indexedDB, source = load, hold = false) {
   const w = page({ style: { width: 375, height: 812 } }, source);
   w.indexedDB = indexedDB;
-  Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame() {}, setInterval() {}, setTimeout() {} });
+  let frames = 2;
+  Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setInterval() {}, setTimeout() {} });
   const run = code => vm.runInContext(code, w);
   run("Math.random = random");
   w.runTags(source("index.html"));
+  if (!hold) indexedDB?.drain();
   run("opening = null; S.music = S.sound = false");
   return run;
 }
@@ -137,7 +139,8 @@ async function ownCatChecks() {
   // Check both exports locally. These stubs cannot open the actual share sheet.
   const p = page({style:{width:390,height:844}},load);
   let shared, downloaded;
-  Object.assign(p, {localStorage:store, File, requestAnimationFrame(){}, setTimeout(){}, setInterval(){}});
+  let frames = 2;
+  Object.assign(p, {localStorage:store, File, requestAnimationFrame(fn){if(frames-- > 0) fn(0);}, setTimeout(){}, setInterval(){}});
   p.navigator.canShare = ({files}) => files.length === 1;
   p.navigator.share = async ({files}) => { shared = files[0]; };
   p.runTags(load("index.html"));
@@ -232,9 +235,9 @@ function midpoints(first = 1, last = 1800) {
   const { originalSlots } = require("./rhythm");
   const before = new Map(), after = new Map();
   const old = tab(storage(before), Math.random, undefined, legacy46), run = tab(storage(after));
-  const key = run("SAVE_KEY");
+  const oldKey = old("SAVE_KEY");
   old("window.routes = " + legacy46("tools/solutions.json"));
-  let moved = 0, replaced = 0, both = 0;
+  let moved = 0, replaced = 0, both = 0, swipes = 0, bells = 0;
   for (let i = first - 1; i < last; i++) {
     before.clear(); after.clear();
     const j = i - i % 25 + originalSlots(1 + Math.floor(i / 25), true)[i % 25] - 1;
@@ -247,28 +250,61 @@ function midpoints(first = 1, last = 1800) {
         if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v46 step " + levelIndex);
       }
       saveProgress(); if (!JSON.parse(localStorage.getItem(SAVE_KEY)).spot) throw Error("v46 write " + levelIndex)`);
-    const raw = before.get(key), spot = JSON.parse(raw).spot;
-    after.set(key, raw);
-    const loaded = run("boardVersion = null; saveNotice = ''; S = loadSave(); checkBootSpots(spotVersion); S.shapes = !S.shapes; save(); S = loadSave(); JSON.stringify(S)");
+    const raw = before.get(oldKey), spot = JSON.parse(raw).spot;
+    after.set(oldKey, raw);
+    assert.equal(run("needsArchive(legacyTurn())"), fresh, "archive request for " + (i + 1));
+    const loaded = run(`boardVersion = null; saveNotice = "";
+      if (!window.BOARDS46 && needsArchive(legacyTurn())) loadBoards46(() => {});
+      import46(); S = loadSave(); checkBootSpots(spotVersion);
+      S.shapes = !S.shapes; save(); S = loadSave(); JSON.stringify(S)`);
     const g = JSON.parse(loaded), msg = (i + 1) + " -> " + (j + 1);
     assert.equal(g.spot?.level, j, msg);
     assert.equal(g.coins, 417, msg);
     assert.equal(g.stars[1225], 3, msg);
     if (fresh || i !== j) assert.deepEqual(g.preservedSpots, [spot], msg);
-    if (fresh) {
-      assert.equal(g.spot.board.slides, 0, msg);
-      assert.equal(g.spot.undo.length, 0, msg);
-    } else {
-      assert.deepEqual(g.spot.board, spot.board, msg);
-      assert.deepEqual(g.spot.undo, spot.undo, msg);
-    }
+    assert.deepEqual(g.spot.board, spot.board, msg);
+    assert.deepEqual(g.spot.undo, spot.undo, msg);
+    for (const field of ["opened", "freed", "purrs", "timeLeft", "snoozed", "usedPowerup", "timer", "hint", "guideIdx"])
+      assert.deepEqual(g.spot[field], spot[field], msg + " " + field);
+    if (fresh) assert.deepEqual(g.spot.original, require("./retired-levels.json")[j+1][0], msg);
     assert(run(`!!readRecord(localStorage.getItem(SAVE_KEY)) && !!JSON.parse(localStorage.getItem(SAVE_KEY)).counts`), msg);
     assert(run(`resumeSpot(); overlay = null;
-      for (const [id,r,c] of solutions[levelIndex].slice(slides))
+      if (undoStack.length) {
+        const prior = undoStack.at(-1);
+        undo();
+        if (slides !== prior.slides || !sameValue(snapshot().beds, prior.beds)) throw Error("Undo " + levelIndex);
+      }
+      for (const [id,r,c] of ${JSON.stringify(old("routes["+i+"]"))}.slice(slides))
         if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v47 step " + levelIndex);
       overlay?.kind === "win" && !!loadSave().stars[levelIndex]`), msg);
+    const reward = j === 1225 ? 1 : (25 + ((j + 1) % 25 ? 0 : 50)) * (run("isGolden(levelIndex)") ? 2 : 1);
+    assert(run("overlay.stars === 3 && S.coins === 417 + " + reward + " && !loadSave().spot"), msg + " reward");
+
+    // A second turn from the same midpoint, this time spending every
+    // available wall/lock helper with the actual shipped writer.
+    if (!old("hasWalls() || anythingShut()")) continue;
+    const [swipe, bell] = old(`(() => {
+      const swipe = hasWalls(), bell = anythingShut();
+      S.pu.bell = S.pu.swipe = 1;
+      if (bell) useBell();
+      if (swipe) {
+        const r = walls.findIndex(row => row.includes(true));
+        useSwipe(); swipeWall(r, walls[r].indexOf(true));
+      }
+      return [swipe, bell];
+    })()`);
+    swipes += +swipe; bells += +bell;
+    after.clear(); after.set(oldKey, before.get(oldKey));
+    assert(run(`import46(); S = loadSave(); resumeSpot(); overlay = null; undo();
+      usedPowerup && freed === ${bell} && openedWalls.length === ${+swipe} &&
+      openedWalls.every(([r,c]) => !walls[r][c]) && (!freed || !floorCats.flat().some(c => c?.gate)) &&
+      S.pu.bell === ${+!bell} && S.pu.swipe === ${+!swipe} && levelIndex === ${j} &&
+      slides === ${spot.undo.at(-1)?.slides ?? spot.board.slides}`), msg + " helper Undo");
+    assert(run(`for (const [id,r,c] of ${JSON.stringify(old("routes["+i+"]"))}.slice(slides))
+        if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("helper step " + levelIndex);
+      overlay?.kind === "win" && !overlay.perfect && overlay.coins === ${reward}`), msg + " helper reward");
   }
-  console.log({ first, last, moved, replaced, both });
+  console.log({ first, last, moved, replaced, both, swipes, bells });
 }
 const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
   S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
@@ -314,7 +350,7 @@ async function audit() {
   // rescue the turn as soon as storage accepts writes again.
   const phone = storage(), old = tab(phone, Math.random, undefined, legacy46);
   old(setup);
-  const key = old("SAVE_KEY"), best = key + ".best", good = key + ".good";
+  const key = tab(storage())("SAVE_KEY"), best = key + ".best", good = key + ".good";
   phone.full = true;
   old("startLevel(1225); overlay = null;" + finish);
   assert.equal(old("totalStars()"), 3603);
@@ -470,7 +506,8 @@ async function audit() {
     db.raw = "{";
     tab(store, Math.random, db); db.drain();
     assert.equal(db.raw, saved);
-    const lost = storage(), rescue = tab(lost, Math.random, db);
+    const lost = storage(), rescue = tab(lost, Math.random, db, load, true);
+    assert(rescue("!levelsReady && !save() && !makeCode()"));
     assert.equal(rescue("totalStars()"), 0);
     db.drain();
     assert.equal(rescue("totalStars()"), 3603);
@@ -485,10 +522,351 @@ async function audit() {
   console.log("Save audit reproductions passed");
 }
 
+async function upgradeChecks() {
+  const failures = [];
+  async function check(name, task) {
+    try { await task(); console.log(name, "passed"); }
+    catch (e) { failures.push(name); console.error(name, e.message.slice(0, 240)); }
+  }
+  const legacy = store => tab(store, Math.random, undefined, legacy46);
+  const first = 'startLevel(1225); overlay=null;';
+  const move = 'for (const [id,r,c] of solutions[levelIndex].slice(0, -1)) doStep(beds.find(b=>b.id===id),r,c); saveProgress();';
+  const last = '{const [id,r,c]=solutions[levelIndex].at(-1); doStep(beds.find(b=>b.id===id),r,c)}';
+  const played = (n, from = 0) => 'for (const [id,r,c] of solutions[levelIndex].slice('+from+','+n+')) { pushUndo(snapshot()); doStep(beds.find(b=>b.id===id),r,c); } saveProgress(true)';
+  await check("1. silent worker and busy game", () => {
+    const data = new Map(), s = storage(data), old = legacy(s);
+    old(setup);
+    const prior = [...data], frames = [], timers = [], requests = [];
+    const w = page({ style: { width: 375, height: 812 } }, load);
+    const controller = { postMessage: (message, [port]) => requests.push([message, port]) };
+    const reg = { active: controller };
+    w.navigator.serviceWorker = { controller, getRegistration: async () => reg,
+      register: async () => reg, addEventListener() {} };
+    Object.assign(w, { localStorage: s, requestAnimationFrame: fn => frames.push(fn),
+      setTimeout(fn, ms) { timers.push([fn, ms]); }, setInterval() {},
+      MessageChannel: class {
+        constructor() {
+          this.port1 = { close() {} };
+          this.port2 = { postMessage: data => this.port1.onmessage({ data }) };
+        }
+      } });
+    w.runTags(load("index.html"));
+    const run = source => vm.runInContext(source, w);
+    frames.shift()(0); frames.shift()(16);
+    const expire = ms => timers.findLast(t => t[1] === ms)[0]();
+    assert.equal(run("checkMessage"), "", "flashed a check on a normal launch");
+    expire(450);
+    assert.equal(run("checkMessage"), "Checking your save…");
+    for (const reply of [null, "busy", "drop-the-bean-v47"]) {
+      run('window.dispatchEvent(new Event("pageshow")); window.dispatchEvent(new Event("pagehide")); render()');
+      assert(!run("save() || makeCode() || buttons.length || levelsReady"));
+      assert.deepEqual([...data], prior);
+      const [message, port] = requests.shift();
+      assert.equal(message, "open-save");
+      if (reply) port.postMessage(reply); else expire(3000);
+      if (!run("levelsReady")) {
+        assert.equal(run("resize(); checkMessage"), reply ? "Please close the other game." : "Checking your save…");
+        expire(2500);
+      }
+    }
+    assert(run("levelsReady && totalStars()===3600 && localStorage.getItem(SAVE_KEY)"));
+    w.dispose();
+  });
+  await check("2. independent writers", () => {
+    const s = storage(), old = legacy(s);
+    old(setup);
+    const key = old("SAVE_KEY"), before = s.getItem(key), good = s.getItem(key+".good");
+    const a = tab(s);
+    a("S.calm=!S.calm; save()");
+    assert.equal(s.getItem(key), before);
+    assert.equal(s.getItem(key+".good"), good);
+    old(first + finish);
+    const b = tab(s);
+    assert(b("totalStars()===3603 || overlay?.choices?.some(g=>starSum(g)===3603)"), "lost the old win");
+    assert.notEqual(a("SAVE_KEY"), key);
+    assert(old("totalStars()===3603"));
+  });
+  await check("2. legacy conflict with inherited marks", () => {
+    const data = new Map(), s = storage(data), old = legacy(s);
+    old(setup);
+    const other = JSON.parse(s.getItem(old("SAVE_KEY")));
+    const winning = { ...other, stars: { ...other.stars, 1225: 3 }, coins: 5025, counts: [1225,3600,0], checksum: 91 };
+    const key = old("conflictPrefix") + "other", pair = JSON.stringify({ local: winning, remote: other });
+    s.setItem(key, pair);
+    const a = tab(s);
+    assert(a("overlay?.choices?.some(g=>starSum(g)===3603)"));
+    assert.equal(s.getItem(key), pair);
+    assert(!a("storedSave(" + JSON.stringify(JSON.stringify(winning)) + ")"));
+  });
+  await check("3. kill before lock", () => {
+    const s = storage(), run = tab(s);
+    run(setup+";"+first+move);
+    assert.equal(run("slides"),57);
+    run("navigator.locks={request:()=>new Promise(()=>{})};"+last);
+    assert.equal(run("saveKeys(pendingPrefix).length"),1);
+    assert.equal(tab(s)("totalStars()"),3603);
+  });
+  await check("3. interrupted legacy journal copy", () => {
+    const s = storage(), old = legacy(s);
+    old(setup + ";" + first + "navigator.locks={request:()=>new Promise(()=>{})};" + finish + ";saveOnHide()");
+    const write = s.setItem;
+    s.setItem = (k, v) => { if (k.includes(".pending.")) throw Error("full"); write.call(s, k, v); };
+    const run = tab(s);
+    assert.equal(run("starSum(readCode(makeCode()))"), 3603);
+    s.setItem = write;
+    assert.equal(tab(s)("totalStars()"), 3603);
+  });
+  await check("4. paid Bell", () => {
+    const s = storage(), old = legacy(s);
+    old(setup + ";window.route="+JSON.stringify(JSON.parse(legacy46("tools/solutions.json"))[1246])+
+      ";startLevel(1246);overlay=null;for(const [id,r,c] of route.slice(0,35)){undoStack.push(snapshot());doStep(beds.find(b=>b.id===id),r,c)} useBell();buyYes();saveProgress()");
+    assert(old("freed && S.coins===4985 && S.spot.undo.length===35"),"Bell setup");
+    const run = tab(s);
+    assert.equal(run("resumeSpot();slides"),35);
+    assert(run("freed && S.coins===4985 && undoStack.length===35 && usedPowerup"));
+    run("restartLevel();goHome()");
+    assert(tab(s)("resumeSpot();undo();freed && slides===35 && S.coins===4985"));
+  });
+  await check("5. full export", () => {
+    const db = database("present"), s = storage(), a = tab(s, Math.random, db);
+    db.drain(); a(setup); db.drain();
+    s.full=true;
+    a(first+finish); db.drain();
+    assert.equal(JSON.parse(db.raw).counts[1],3603);
+    const b=tab(s,Math.random,db); db.drain();
+    assert.equal(b("starSum(readCode(makeCode()))"),3603);
+  });
+  await check("6. actual v46 restore", async () => {
+    const s=storage(), old=legacy(s);
+    old(setup+";window.earlier=makeCode();"+first+finish);
+    await old("useSave(readCode(earlier))");
+    assert.equal(old("totalStars()"),3600);
+    const data = new Map();
+    for (let i = 0; i < s.length; i++) data.set(s.key(i), s.getItem(s.key(i)));
+    const limited = storage(data);
+    limited.full = true;
+    const blocked = tab(limited);
+    assert.equal(blocked("overlay?.choices?.map(starSum).sort().join()"),"3600,3603");
+    limited.full = false;
+    await blocked("useSave(overlay.choices[0])");
+    assert(!tab(limited)("overlay?.choices"));
+    const a=tab(s);
+    assert.equal(a("overlay?.choices?.map(starSum).sort().join()"),"3600,3603");
+    await a("useSave(overlay.choices.find(g=>starSum(g)===3600))");
+    const b=tab(s);
+    assert.equal(b("totalStars()"),3600);
+    assert(!b("overlay?.choices"));
+    await b("useSave(readCode("+JSON.stringify(old("earlier"))+"))");
+    assert.equal(b("totalStars()"),3600);
+  });
+  for (const daily of [false,true]) await check("7. restore during "+(daily?"Daily":"campaign"), async () => {
+    const s=storage(), a=tab(s);
+    a(setup+";startLevel(1225,"+daily+");overlay=null;"+played(1)+";press={id:1}");
+    const b=tab(s);
+    await b("useSave(readCode(makeCode()))");
+    a(played(2,1)+";press=null;goHome();adoptNewSave()");
+    assert(tab(s)("overlay?.choices?.some(g=>g."+ (daily?"dailySpot":"spot")+"?.board.slides===2)"),"lost step 2");
+  });
+  await check("7. archived drag stays decided", async () => {
+    const s = storage(), a = tab(s);
+    a(setup+";"+first+played(1)+";press={id:1}");
+    const b = tab(s);
+    await b("useSave(readCode(makeCode()))");
+    await a("navigator.locks={request:(key,fn)=>Promise.resolve(fn())};"+played(2,1));
+    await a("press=null;goHome();adoptNewSave()");
+    assert(a("overlay?.choices?.length===2"));
+    await a("useSave(overlay.choices[0])");
+    assert(!a("saveKeys(pendingPrefix).length"));
+    assert(!tab(s)("overlay?.choices"));
+  });
+  await check("8. spare after drags", () => {
+    const s=storage(), a=tab(s);
+    a(setup+";"+first+played(29));
+    for(let i=30;i<=39;i++) a(played(i,i-1));
+    for(const k of ["",".good"]) s.setItem(a("SAVE_KEY")+k,"{");
+    assert.equal(tab(s)("S.spot?.board.slides"),39);
+  });
+  await check("9. paint before validation", () => {
+    const s=storage(), frames=[], w=page({style:{width:375,height:812}},load);
+    let reads=0;
+    const get=s.getItem;
+    s.getItem=k=>{if(k.includes(".save.")) reads++; return get(k);};
+    Object.assign(w,{localStorage:s,requestAnimationFrame:fn=>frames.push(fn),setTimeout(){},setInterval(){}});
+    w.runTags(load("index.html"));
+    const run = source=>vm.runInContext(source,w);
+    assert.equal(reads,0);
+    assert(run("!levelsReady && !buttons.length && !save() && !makeCode()"));
+    assert(run("ctx.getImageData(W/2,H/2,1,1).data[3]===255"));
+    frames.shift()(0);
+    assert.equal(reads,0);
+    frames.shift()(16);
+    assert(run("levelsReady"));
+    assert(reads>0);
+    w.dispose();
+  });
+  await check("UI 1. two black beds", () => {
+    const a=tab(storage());
+    a(setup+';window.games=[];for(const [r,c] of [[-1,0],[0,-1]]){startLevel(1225,false,false,true);overlay=null;doStep(beds[0],r,c);saveProgress();games.push(loadSave())}');
+    assert.equal(a("games.map(g=>gameDetail(g,games)).join('|')"),"Black bed · row 4, column 3|Black bed · row 5, column 2");
+  });
+  await check("UI 7. style names", () => {
+    const a=tab(storage());
+    assert.equal(a('S.shop.goal="b_night";gameDetail(S,[S,freshSave()])'),"Goal · Starry night");
+  });
+  await check("Home Screen v46, publish, reopen, activate on last close", async () => {
+    // Drive the shipped document, including its real registration and wake
+    // hooks. The browser supplies lifecycle transitions, never a fabricated
+    // version reply. tests/selftest.js exercises install and both caches.
+    const phone = storage(), files = new Map();
+    const shipped = path => {
+      if (!files.has(path)) files.set(path, legacy46(path));
+      return files.get(path);
+    };
+    assert.equal(JSON.parse(shipped("manifest.webmanifest")).start_url, "./");
+    const clients = new Set();
+    let active = shipped, waiting, published = false, updates = 0, reloads = 0;
+    const update = async () => { updates++; if (published) waiting = load; };
+    async function open() {
+      // Fetch from the controlling worker's real pinned cache, even
+      // after publication. A cache miss must not silently use new files.
+      const source = active, events = {}, cached = new Map();
+      const cache = { async match(path) {
+        const file = path === "./" ? "index.html" : path;
+        const res = new Response(source(file), { headers: { "Content-Type":
+          file.endsWith(".js") ? "text/javascript" : file.endsWith(".html") ? "text/html" : "application/json" } });
+        return Object.defineProperty(res, "type", { value: "basic" });
+      } };
+      class SiteRequest extends Request {
+        constructor(path, init) { super(new URL(path, "https://local.test/"), init); }
+      }
+      Function("self", "Request", "caches", "fetch", source("sw.js"))({
+        addEventListener(kind, fn) { events[kind] = fn; }, clients: { matchAll: async () => [] }
+      }, SiteRequest, { open: async () => cache }, () => { throw Error("uncached navigation"); });
+      async function get(path) {
+        let work;
+        events.fetch({ request: new SiteRequest(path), respondWith(result) { work = result; } });
+        const response = await work;
+        assert.equal(response.status, 200, path);
+        return response.text();
+      }
+      const html = await get("./");
+      cached.set("index.html", html);
+      for (const [, file] of html.matchAll(/<script src="([^"]+)"/g)) cached.set(file, await get(file));
+      const w = page({ style: { width: 375, height: 812 } }, file => cached.get(file));
+      const handlers = {}, intervals = new Map();
+      let frames = 2;
+      Object.assign(w, { localStorage: phone, sessionStorage: storage(),
+        setInterval(fn, ms) { intervals.set(ms, fn); return ms; }, clearInterval(ms) { intervals.delete(ms); },
+        requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setTimeout() {} });
+      w.location.reload = () => reloads++;
+      w.MessageChannel = class {
+        constructor() {
+          this.port1 = { close() {} };
+          this.port2 = { postMessage: data => this.port1.onmessage({ data }) };
+        }
+      };
+      const controller = { postMessage: (data, ports) => events.message({ data, ports, waitUntil() {} }) };
+      w.navigator.serviceWorker = { controller, getRegistration: async () => ({ active: controller }),
+        addEventListener(type, fn) { handlers[type] = fn; },
+        async register(path, opts) {
+          assert.equal(path, "sw.js"); assert.equal(opts.updateViaCache, "none");
+          return { update };
+        } };
+      clients.add(w);
+      w.runTags(html);
+      await new Promise(resolve => setImmediate(resolve));
+      const run = code => vm.runInContext(code, w);
+      return { run, handlers, intervals, wake() {
+        run('document.hidden = true; document.dispatchEvent(new Event("visibilitychange")); Date.now = () => 1e13; document.hidden = false; document.dispatchEvent(new Event("visibilitychange"))');
+      }, close() {
+        run('window.dispatchEvent(new Event("pagehide"))');
+        clients.delete(w); w.dispose();
+        // Model native activation of a fully installed waiting worker.
+        if (!clients.size && waiting) { active = waiting; waiting = null; }
+      } };
+    }
+    const old = await open();
+    old.run(setup);
+    published = true;
+    old.wake();
+    assert.equal(updates, 1);
+    assert.equal(old.run("GAME_VERSION"), 46);
+    const replies = [];
+    for (const data of ["prepare-update", "bean-version"])
+      old.handlers.message?.({ data, ports: [{ postMessage: reply => replies.push(reply) }] });
+    assert.deepEqual(replies, []);
+    for (let i = 0; i < 3; i++) old.intervals.get(300000)();
+    assert.equal(active, shipped, "foregrounding is not a close");
+    assert.equal(reloads, 0);
+    old.close();
+    const firstOpen = await open();
+    assert.equal(firstOpen.run("GAME_VERSION"), 47);
+    assert(firstOpen.run("levelsReady && !checkMessage && !window.BOARDS46"));
+    assert.equal(firstOpen.run("totalStars()"), 3600);
+    firstOpen.close();
+
+    // No update before the first close. The first cold navigation is
+    // still pinned to 46, which discovers 47 during that visit.
+    active = shipped;
+    const cold = await open();
+    assert.equal(cold.run("GAME_VERSION"), 46);
+    cold.run("Date.now = () => 1e13");
+    cold.intervals.get(300000)();
+    assert.equal(waiting, load);
+    cold.close();
+    const secondOpen = await open();
+    assert.equal(secondOpen.run("GAME_VERSION"), 47);
+    assert.equal(secondOpen.run("totalStars()"), 3600);
+    secondOpen.close();
+
+    active = shipped;
+    const unsafe = await open();
+    // A forced controller change would reload even a failed v46 save.
+    unsafe.run("saveWarned = true; saveNotice = ''; screen = 'game'");
+    unsafe.handlers.controllerchange(); unsafe.intervals.get(1000)();
+    assert.equal(reloads, 0);
+    unsafe.run("screen = 'home'"); unsafe.intervals.get(1000)();
+    assert.equal(reloads, 1);
+    unsafe.close();
+  });
+  await check("both moved and replaced, paid helpers, offline archive", () => {
+    const data = new Map(), s = storage(data), old = legacy(s);
+    const route = JSON.parse(legacy46("tools/solutions.json"))[1252];
+    old(setup + ";S.pu.bell=S.pu.swipe=1;startLevel(1252);overlay=null;useBell();useSwipe();swipeWall(2,1);" +
+      "for(const [id,r,c] of " + JSON.stringify(route.slice(0, 10)) + "){undoStack.push(snapshot());doStep(beds.find(b=>b.id===id),r,c)}saveProgress()");
+    assert(old("freed && !walls[2][1] && slides===10 && !S.pu.bell && !S.pu.swipe"));
+    const before = [...data];
+    const bad = tab(s, Math.random, undefined, path => path === "js/boards-46.js" ? "window.BOARDS46 = {}" : load(path));
+    assert(bad("screen==='loadError' && !levelsReady && !save()"));
+    assert.deepEqual([...data], before);
+    const a = tab(s);
+    assert(a("usableBoards46() && S.spot.level===1254 && saveNotice.includes('moved to level 1255')"));
+    a("resumeSpot(); restartLevel(); goHome()");
+    const b = tab(s);
+    assert(b("resumeSpot();undo();undo();freed && !walls[2][1] && slides===9 && usedPowerup && !S.pu.bell && !S.pu.swipe"));
+    b("for(const [id,r,c] of " + JSON.stringify(route.slice(9)) + ") if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error('unfinished')");
+    assert(b("overlay.kind==='win' && overlay.stars===3 && !overlay.perfect && overlay.coins===25 && overlay.next===1225"));
+    assert(tab(storage())("!window.BOARDS46 && !checkMessage"));
+  });
+  await check("moved Daily pays once without clearing an unplayed campaign level", () => {
+    const phone = storage(), old = legacy(phone);
+    old(setup + ";S.stars[1252]=3;S.daily.day=todayKey();S.daily.pick=1252;startLevel(1252,true);saveProgress()");
+    const run = tab(phone);
+    assert(run("dailyIndex()===1254 && S.dailySpot.original && !S.spot && saveNotice.includes('Daily nap')"));
+    const route = JSON.parse(legacy46("tools/solutions.json"))[1252];
+    run("startLevel(dailyIndex(),true);overlay=null;for (const [id,r,c] of " + JSON.stringify(route) +
+      ") if (!doStep(beds.find(b=>b.id===id),r,c)) throw Error('Daily step')");
+    assert(run("overlay.daily && overlay.coins===41 && overlay.next==null && !S.stars[1254] && S.stars[1252]===3"));
+    assert(tab(phone)("dailyDone() && !S.dailySpot && !markDaily() && !S.stars[1254]"));
+  });
+  if(failures.length) throw Error("Failed: "+failures.join(", "));
+}
+
 (async () => {
+  if (process.argv[2] === "--upgrade") return upgradeChecks();
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
-  if (first === 1) { await ownCatChecks(); await audit(); }
+  if (first === 1) { await ownCatChecks(); await audit(); await upgradeChecks(); }
   for (let seed = first; seed <= last; seed++) {
     try { await simulate(seed); }
     catch (e) { failures.push(seed); if (failures.length <= 5) console.error(seed, e.message); }

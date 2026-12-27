@@ -376,7 +376,9 @@ const cleanXmasYear = v => Number.isInteger(v) && v > 0 && v <= 9999 ? v : 0;
 let xmasYear = christmasYear();
 
 /* ---------- saved on this device ---------- */
-const SAVE_KEY = "dropthebean.save.v2";
+// Never rotate a v47 checksum into a slot that v46 can rewrite.
+const SAVE_KEY = "dropthebean.save.v3";
+const legacyKey = "dropthebean.save.v2";
 // As in tools/levels.js, lower ids follow all starting ids in top-bed order.
 // A hidden layer already counts as a key, but occupies no extra squares.
 function bedLayers(level) {
@@ -402,6 +404,8 @@ function usableLevels(levels) {
   if (levels.length !== 1800) return false;
   const hash = layoutHash(levels);
   if ((hash >>> 0) !== 2068549625) return false;
+  if (window.BOARDS46 && !usableBoards46()) return false;
+  if (!window.REORDERED_LEVELS || (layoutHash([[...window.REORDERED_LEVELS], window.V46_SLOTS]) >>> 0) !== 2492182826) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -444,7 +448,7 @@ function usableLevels(levels) {
   }
   return true;
 }
-const levelsReady = usableLevels(LEVELS);
+let levelsReady = false, checkingSave = true;
 const SHOP_FILTERS = ["hat", "neck", "sets", "bedroom", "kitchen", "garden", "help", "favorites"];
 // No room scripts are loaded yet. Check the ids against the visible catalog when opening it.
 const shopId = id => typeof id === "string" && /^[a-z0-9_]{1,32}$/.test(id);
@@ -568,21 +572,58 @@ function freshSpot(p, level, l) {
     daily: p.daily, day: p.day, timeLeft: l.time, usedPowerup: false, snoozed: false,
     board: { beds, cats, boards, balls, catsLeft, slides: 0, purrs: 0 }, undo: [] };
 }
+// Store the exact map with the attempt (including its Restart). Never
+// trust an arbitrary map from storage as executable puzzle data.
+function spotMap(p) {
+  if (!p?.original) return LEVELS[p?.level];
+  const map = window.BOARDS46?.[p.level + 1];
+  return map && sameValue(p.original, map) ? map : null;
+}
+// Resolve numbering before replacements. A v47 attempt already uses
+// the destination, including early saves with layout 1.
+function spotDestination(p) {
+  const version = p.version ?? 0;
+  const moved = version === oldSpotVersion(p.level) && movedSpots.has(p.level);
+  const level = moved ? movedSpots.get(p.level) : p.level;
+  const fresh = LEVELS[level]?.refit && (version === 0 || (version === 2 && movedSpots.has(level))) &&
+    (p.layout === undefined || p.layout === 1) && p.board;
+  return { level, moved, fresh };
+}
+function usableBoards46() {
+  return window.BOARDS46 && (layoutHash(window.BOARDS46) >>> 0) === 581286841 &&
+    LEVELS.every((l, i) => !!l.refit === !!window.BOARDS46[i + 1]);
+}
+// Inspect live slots, never preservedSpots. Journals store both turns
+// as strings, while conflict choices hold the objects.
+function needsBoards46(raw) {
+  if (!raw || !raw.includes("board")) return false;
+  try {
+    const record = JSON.parse(raw);
+    const games = record.body ? [JSON.parse(record.base), JSON.parse(record.body)] :
+      record.local ? [record.local, record.remote] : [record];
+    return games.some(g => [g?.spot, g?.dailySpot].some(p => p && (p.original || spotDestination(p).fresh)));
+  } catch (e) { return false; } // normal validation handles damaged copies
+}
 function moveSpot(game, key) {
   const p = game[key];
   if (!p || !Number.isInteger(p.level)) return;
-  // Resolve v46 numbering first. A v47 spot already uses the destination,
-  // even if it still has layout 1 from the first migration.
-  const version = p.version ?? 0, moved = version === oldSpotVersion(p.level) && movedSpots.has(p.level);
-  const level = moved ? movedSpots.get(p.level) : p.level, l = LEVELS[level];
-  const fresh = l?.refit && (version === 0 || (version === 2 && movedSpots.has(level))) &&
-    (p.layout === undefined || p.layout === 1) && p.board;
+  const { level, moved, fresh } = spotDestination(p), l = LEVELS[level];
   if (!fresh && !moved) return;
-  const next = fresh ? freshSpot(p, level, l) : { ...p, level, version: 2, layout: 1 };
+  const original = fresh && window.BOARDS46?.[level + 1];
+  if (fresh && !original) return; // a missing file must never reset a turn
+  const migrate = q => ({ ...q, level, version: movedSpots.has(level) ? 2 : 0,
+    layout: original ? layoutHash(original) >>> 0 : 1, ...(original ? { original } : {}) });
+  let next = migrate(p);
+  if (p.restart) next.restart = migrate(p.restart);
+  // An invalid old snapshot cannot be played. Keep the raw record too.
+  if (fresh && !cleanSpot(JSON.parse(JSON.stringify(next)))) next = freshSpot(p, level, l);
   if (!cleanSpot(JSON.parse(JSON.stringify(next)))) return; // protectSpots keeps the original
   game.preservedSpots = [...(Array.isArray(game.preservedSpots) ? game.preservedSpots : []), p];
   game[key] = next;
-  if (p.daily && game.daily.pick === p.level) game.daily.pick = level;
+  if (p.daily && game.daily.pick === p.level) {
+    game.daily.pick = level;
+    if (moved && !game.stars[level]) game.daily.borrowed = true;
+  }
 }
 const retiredSpot = p => p && refittedBoard(p.level) && p.layout === undefined && [0, 1].includes(p.version ?? 0);
 function dropRetiredSpots(game) {
@@ -594,12 +635,13 @@ function dropRetiredSpots(game) {
   return game;
 }
 function cleanSpot(p, nested = false) {
-  if (!p || !Number.isInteger(p.level) || !LEVELS[p.level] || typeof p.daily !== "boolean" ||
-      (LEVELS[p.level].refit && p.layout !== (layoutHash(LEVELS[p.level]) >>> 0)) ||
+  const l = spotMap(p);
+  if (!p || !Number.isInteger(p.level) || !l || typeof p.daily !== "boolean" ||
+      (LEVELS[p.level].refit && p.layout !== (layoutHash(l) >>> 0)) ||
       (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
-  const l = LEVELS[p.level], layers = bedLayers(l), yarn = l.map.join("").split("y").length - 1;
+  const layers = bedLayers(l), yarn = l.map.join("").split("y").length - 1;
   const grid = a => Array.isArray(a) && a.length === l.rows && a.every(row => Array.isArray(row) && row.length === l.cols);
   const inside = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < l.rows && c >= 0 && c < l.cols;
   // Blocks she knocked away with Paw Swipe are floor for the rest of the attempt.
@@ -650,7 +692,7 @@ function cleanSpot(p, nested = false) {
   }
   if (!valid(p.board)) return null;
   if (p.restart && (nested || p.restart.level !== p.level || p.restart.daily !== p.daily ||
-      p.restart.version !== p.version || !cleanSpot(p.restart, true))) delete p.restart;
+      p.restart.version !== p.version || spotMap(p.restart) !== l || !cleanSpot(p.restart, true))) delete p.restart;
   if (p.safe && !valid(p.safe)) delete p.safe;
   p.pending = Array.isArray(p.pending) ? p.pending.slice(-SPOT_UNDO).filter(valid) : [];
   if (typeof p.timer !== "boolean") delete p.timer;
@@ -775,6 +817,12 @@ function loadSave() {
     saveBlocked = false;
     return head.game;
   } catch (e) {
+    const mirror = storedSave(mirrorRaw);
+    if (mirror) {
+      saveBlocked = false;
+      saveFailed();
+      return unpackSave(mirror, null);
+    }
     saveBlocked = true;
     saveNotice = openWarning;
     return unpackSave({ ...freshSave(), setup: true }, raw);
@@ -892,19 +940,25 @@ let saveWriters = 0;
 function saveLock(work) {
   ++saveWriters;
   const result = requestSaveLock(work);
-  if (result?.then) return result.finally(() => { --saveWriters; });
+  if (result?.then) {
+    const timer = setTimeout(saveFailed, 4000);
+    return result.finally(() => { clearTimeout(timer); --saveWriters; });
+  }
   --saveWriters;
   return result;
+}
+function asyncWriter() {
+  return !!window.navigator?.locks?.request || (window.Storage && localStorage instanceof window.Storage);
 }
 function requestSaveLock(work) {
   const run = () => { try { return work(); } catch (e) { return saveFailed(); } };
   try {
     const locks = window.navigator?.locks;
-    if (locks?.request) return locks.request(SAVE_KEY, run).catch(saveFailed);
+    if (locks?.request) return locks.request(legacyKey, run).catch(saveFailed);
     // A private in-memory store (the offline self-test) has just one writer.
-    if (!window.Storage || !(localStorage instanceof window.Storage)) return run();
+    if (!asyncWriter()) return run();
     return new Promise((resolve, reject) => {
-      const open = window.indexedDB.open(SAVE_KEY, 1);
+      const open = window.indexedDB.open(legacyKey, 1);
       open.onupgradeneeded = () => open.result.createObjectStore("writers");
       open.onerror = reject;
       open.onsuccess = () => {
@@ -1012,12 +1066,122 @@ function combineCats(a, b) {
   }
   return joined;
 }
+let legacyFallback = null, receiptAfterChoice = null;
+function compare46(primary, spare) {
+  return primary && spare && (!covers(primary, spare) || spare.revision > primary.revision ||
+    primary.saved?.at && primary.saved.at !== spare.saved?.at && primary.coins < spare.coins);
+}
+// If quota or the lock prevents migration, still open the best readable
+// turn. Never remove, acknowledge or commit a journal without the lock.
+function readOnlyTurn() {
+  try {
+    const head = currentSave(), keys = saveKeys(pendingPrefix);
+    if (!head.readable || !localStorage.getItem(SAVE_KEY + ".import")) {
+      const raw = localStorage.getItem(legacyKey);
+      const other = localStorage.getItem(legacyKey + ".good");
+      const primary = storedSave(raw), spare = storedSave(other);
+      if (!head.readable) legacyFallback = primary ? raw : spare ? other : null;
+      if (!liveConflict && compare46(primary, spare))
+        liveConflict = seal(JSON.stringify({ local: primary, remote: spare }), primary);
+      keys.push(...saveKeys(legacyKey + ".pending."));
+    }
+    let parent = storedSave(legacyFallback) || head.readable;
+    for (const key of keys) {
+      try {
+        const record = readRecord(localStorage.getItem(key));
+        const base = parseSave(record.base), local = parseSave(record.body);
+        if (!base.stats || !local.stats || !local.pu ||
+            (base.generation || 0) !== (local.generation || 0)) continue;
+        const order = progressOrder(local, parent);
+        if (order !== 1 && !(order === 0 && progressOf(base) === progressOf(parent))) continue;
+        local.revision = (parent?.revision || 0) + 1;
+        parent = local;
+        legacyFallback = seal(JSON.stringify(local), local);
+      } catch (e) { /* partial journal: keep looking */ }
+    }
+  } catch (e) { /* denied localStorage: loadSave still checks the mirror */ }
+}
+// Copy once under the same writer lock as v46. Keep the originals even
+// after success. The receipt is last, so an interrupted import can retry.
+function legacyTurn() {
+  const raw = localStorage.getItem(legacyKey), good = localStorage.getItem(legacyKey + ".good");
+  const pending = saveKeys(legacyKey + ".pending."), conflicts = saveKeys(legacyKey + ".conflict.");
+  if (!raw && !good && !pending.length && !conflicts.length) return null;
+  const receipt = SAVE_KEY + ".import";
+  const records = [...pending, ...conflicts].sort().map(key => [key, localStorage.getItem(key)]);
+  const stamp = String(layoutHash([raw, good, records]));
+  return { raw, good, pending, records, receipt, stamp, previous: localStorage.getItem(receipt) };
+}
+function needsArchive(turn) {
+  if (needsBoards46(mirrorRaw)) return true;
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (turn && (turn.previous !== turn.stamp || !storedSave(raw)) &&
+      (needsBoards46(turn.raw) || needsBoards46(turn.good) || turn.records.some(([, text]) => needsBoards46(text)))) return true;
+  return needsBoards46(raw) || [SAVE_KEY + ".good", bestKey, ...saveKeys(pendingPrefix), ...saveKeys(conflictPrefix)]
+    .some(key => needsBoards46(localStorage.getItem(key)));
+}
+function import46(turn = legacyTurn()) {
+  if (!turn) return;
+  const { raw, good, pending, records, receipt, stamp, previous } = turn, head = currentSave();
+  if (previous === stamp && head.readable) return;
+  // Under quota the comparison can be memory-only. A later verified
+  // choice covers this exact pair, never unseen journals or newer writes.
+  if (!records.length) receiptAfterChoice = stamp;
+  const primary = storedSave(raw), spare = storedSave(good);
+  const old = primary || spare;
+  if (!old && !head.readable && (raw || good)) saveNotice = openWarning;
+  const game = head.readable ? head.game : old && unpackSave({ ...old }, null);
+  if (!head.readable && old) {
+    const text = seal(JSON.stringify(old), old);
+    verifiedWrite(SAVE_KEY, text);
+    if (!primary) saveNotice = "Opened your last good save.";
+  }
+  function compare(copy) {
+    const other = unpackSave({ ...copy, generation: game?.generation || 0 }, null);
+    if (game && progressOf(other) !== progressOf(game)) keepConflict(other, game);
+  }
+  // A newer, smaller v46 primary may be her deliberate backup restore.
+  // A later write from a suspended 46 page is also a separate choice.
+  if (old && head.readable) compare(old);
+  if (compare46(primary, spare)) compare(spare);
+  for (const [key, text] of records) {
+    const id = "v46." + layoutHash([key, text]);
+    let record;
+    try {
+      record = readRecord(text);
+      if (pending.includes(key)) {
+        parseSave(record.base);
+        parseSave(record.body);
+      } else {
+        // Only the unsealed v46 pair format can contain stale *nested*
+        // marks copied by its writer. Validate each branch independently.
+        for (const part of ["local", "remote"]) {
+          const { counts, checksum, ...body } = record[part];
+          record[part] = parseSave(JSON.stringify(body));
+        }
+      }
+    } catch (e) {
+      verifiedWrite(SAVE_KEY + ".damaged." + id, text);
+      saveNotice = "One spare save was damaged.";
+      continue;
+    }
+    if (pending.includes(key)) {
+      if (previous && head.readable) compare(parseSave(record.body));
+      else verifiedWrite(pendingPrefix + id, seal(JSON.stringify(record), parseSave(record.body)));
+    } else {
+      for (const part of ["local", "remote"]) record[part].generation = game?.generation || 0;
+      verifiedWrite(conflictPrefix + id, seal(JSON.stringify(record), record.local));
+    }
+  }
+  verifiedWrite(receipt, stamp);
+  receiptAfterChoice = null;
+}
 function currentSave() {
   const raw = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
   const best = localStorage.getItem(bestKey);
   const copies = [];
   let readable = null, source = null;
-  for (const text of new Set([raw, good, best, mirrorRaw])) {
+  for (const text of new Set([raw, good, best, mirrorRaw, legacyFallback])) {
     const copy = storedSave(text);
     if (!copy) continue;
     copies.push(copy);
@@ -1071,12 +1235,13 @@ function boundedCopy(text, game) {
 }
 let cachedBest = null;
 // Refresh mutable keepsakes when earnings tie. Changing a setting or
-// taking an ordinary step alone needn't copy the entire undo stack.
+// browsing a shelf alone needn't copy the entire undo stack.
 function improvesCopy(game, previous) {
   const order = progressOrder(game, previous);
   if (order !== 0) return order === 1;
   if ((game.revision || 0) < (previous.revision || 0)) return false;
   const details = g => [g.ownCats, g.catGone, g.shop?.goal, g.daily, g.mem, g.room?.put,
+    g.spot?.board, g.dailySpot?.board, g.spot?.freed, g.dailySpot?.freed, g.spot?.opened, g.dailySpot?.opened,
     g.spot?.restart?.board, g.dailySpot?.restart?.board, g.stats?.bestChain, g.legacyChapterStickers];
   return !sameValue(details(game), details(previous));
 }
@@ -1097,20 +1262,20 @@ function keepBest(text, game, old) {
 // lock. Compare and replace in one transaction across tabs. Coalesce
 // requests behind a slow open and never await the mirror in gameplay.
 let mirrorBusy = false, mirrorNext;
-function mirrorBest(text) {
+function mirrorBest(text, boot) {
   if (mirrorBusy) {
     const candidate = storedSave(text);
     if (candidate && improvesCopy(candidate, storedSave(mirrorNext))) mirrorNext = text;
     return;
   }
   let open;
-  try {
-    if (!window.indexedDB) return;
-    open = window.indexedDB.open(bestKey, 1);
-  } catch (e) { return; }
+  try { open = window.indexedDB?.open(bestKey, 1); }
+  catch (e) { /* unavailable */ }
+  if (!open) return boot?.();
   mirrorBusy = true;
   function finish() {
     mirrorBusy = false;
+    boot?.();
     if (mirrorNext) {
       const next = mirrorNext;
       mirrorNext = null;
@@ -1131,7 +1296,7 @@ function mirrorBest(text) {
           if (candidate && improvesCopy(candidate, stored)) store.put(text, 0);
           else if (stored && get.result !== text && get.result !== mirrorRaw) {
             mirrorRaw = get.result;
-            recoverMirror();
+            if (!boot) recoverMirror();
           }
         } catch (e) { /* private storage or quota */ }
       };
@@ -1177,7 +1342,7 @@ function keepConflict(local, remote) {
     liveConflict = null;
   } catch (e) {
     liveConflict = pair;
-    if (screen === "home" && !overlay && !press) offerConflict();
+    if (!checkingSave && screen === "home" && !overlay && !press) offerConflict();
     throw e;
   }
   savePending = true;
@@ -1216,7 +1381,7 @@ function mergeGame(base, local, remote) {
   if ((remote.generation || 0) > (local.generation || 0)) {
     // Old idle tabs must not resurrect a discarded game. A win or purchase
     // made since this tab's base belongs in the current comparison first.
-    const changed = g => [g.ownCats, g.catGone, g.shop?.goal, g.spot?.restart, g.dailySpot?.restart, g.daily, g.room?.put];
+    const changed = g => [g.ownCats, g.catGone, g.shop?.goal, g.spot, g.dailySpot, g.daily, g.room?.put];
     if ((!covers(base, local) && !covers(remote, local)) ||
         (!sameValue(changed(base), changed(local)) && !sameValue(changed(remote), changed(local))))
       keepConflict({ ...local, generation: remote.generation }, remote);
@@ -1271,6 +1436,7 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
       verifiedWrite(SAVE_KEY + ".good", good);
     } else keepBroken(head.raw);
     verifiedWrite(SAVE_KEY, next);
+    legacyFallback = null;
   } catch (e) {
     // A full local store may still have a working IndexedDB. Never mirror
     // an uncommitted restore, which would change the generation on retry.
@@ -1307,7 +1473,12 @@ function quarantine(key, raw) {
   saveNotice = "One spare save was damaged. Your game is still here.";
 }
 function reconcilePending() {
-  const keys = saveKeys(pendingPrefix);
+  const keys = saveKeys(pendingPrefix).filter(k => k !== activeJournal);
+  // A kill between writing and retiring a snapshot can leave two
+  // checkpoints from the same writer and base. Read the newer one first.
+  const number = k => Number(k.slice(k.lastIndexOf(".") + 1)) || 0;
+  keys.sort((a, b) => number(b) - number(a));
+  const committed = new Map();
   // A clear can race an old tab's pagehide. Re-establish the live game's
   // verified base before comparing any snapshots against the missing file.
   const origin = saveOrigins.get(S);
@@ -1316,11 +1487,14 @@ function reconcilePending() {
     if (head.raw === null && !head.readable && !emptyGame(base)) remember(S, publish(head, origin.clean, origin.revision));
   }
   for (const key of keys) {
-    let base, local;
+    let base, local, writer, parent;
     const raw = localStorage.getItem(key);
     if (raw === null) continue;
     try {
       const record = readRecord(raw);
+      writer = record.writer;
+      parent = record.base;
+      if (writer && committed.get(writer) === parent) { localStorage.removeItem(key); continue; }
       base = parseSave(record.base);
       local = parseSave(record.body);
       local.revision = record.revision || 0;
@@ -1343,6 +1517,7 @@ function reconcilePending() {
     const { result } = mergeGame(base, local, compact ? null : remote);
     const merged = saveBody(result);
     if (!head.stored || merged !== head.body) publish(head, merged, local.revision);
+    if (writer) committed.set(writer, parent);
     localStorage.removeItem(key); // immutable, and either committed or archived
   }
 }
@@ -1365,7 +1540,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
     if (!restored) for (const key of ["spot", "dailySpot"]) {
       const p = game[key];
       if (p && refittedBoard(p.level)) p.layout = 1;
-      if (p && LEVELS[p.level]?.refit) p.layout = layoutHash(LEVELS[p.level]) >>> 0;
+      if (p && LEVELS[p.level]?.refit) p.layout = layoutHash(spotMap(p)) >>> 0;
     }
     body = saveBody(game);
     data = parseSave(body);
@@ -1381,13 +1556,16 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
     if (!restored && (submitted?.revision || !emptyGame(data))) mirrorAttempt(data, submitted);
     return saveFailed();
   }
-  if (hiding) {
-    if (restored) return false;
+  // A kill need not send pagehide. Journal the complete turn *before*
+  // queuing an asynchronous writer. Its own lock must not replay it.
+  if (hiding && restored) return false;
+  let journal, archived = false;
+  if (!restored && (hiding || asyncWriter())) {
     try {
       const base = saveOrigins.get(S)?.clean || saveBody(freshSave());
       const missing = onDisk === null || (onDisk !== submitted?.raw && emptyGame(storedSave(onDisk) || freshSave()));
       if (body !== base || (missing && !emptyGame(S))) {
-        const text = seal(JSON.stringify({ base, body, revision: submitted?.revision || 0 }), data);
+        const text = seal(JSON.stringify({ base, body, writer: saveWriter, revision: submitted?.revision || 0 }), data);
         if (localStorage.getItem(lastPending) !== text) {
           const previous = lastPending;
           const key = snapshotKey(pendingPrefix);
@@ -1396,15 +1574,20 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
           if (previous && localStorage.getItem(previous) && readRecord(localStorage.getItem(previous)).base === base)
             localStorage.removeItem(previous);
         }
+        journal = lastPending;
       }
-      return true;
+      if (hiding) { activeJournal = ""; return true; }
+      if (journal) activeJournal = journal;
     } catch (e) {
       mirrorAttempt(data, submitted);
-      return saveFailed();
+      saveFailed();
+      if (hiding) { activeJournal = ""; return false; }
     }
   }
-  return saveLock(() => {
+  const commit = () => {
     if (owner !== S || epoch !== saveEpoch || (point && point !== checkpointNumber)) return false;
+    // A later checkpoint already journaled this turn and retired ours.
+    if (journal && activeJournal && journal !== activeJournal && !localStorage.getItem(journal)) return false;
     reconcilePending();
     const origin = saveOrigins.get(S);
     // The usual drag has the same verified parent. No need to unpack it again.
@@ -1435,6 +1618,10 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       const generation = Math.max(S.generation, head.game.generation) + 1;
       remember(restored, publish(head, saveBody({ ...data, generation }), S.revision));
       restored.generation = generation;
+      if (card?.choices && receiptAfterChoice) {
+        try { verifiedWrite(SAVE_KEY + ".import", receiptAfterChoice); receiptAfterChoice = null; }
+        catch (e) { /* a repeat comparison is safer than losing the choice */ }
+      }
       liveConflict = null;
       for (const [key] of card?.records || []) {
         try { localStorage.removeItem(key); } catch (e) { /* stale generations cannot win */ }
@@ -1448,6 +1635,8 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       body = saveBody(withPreferences(local, parseSave(submitted.clean), local, parseSave(origin.clean)));
     }
     const saved = writeSave(head, body);
+    // Incoming also means the comparison, if needed, is durable.
+    archived = !saved;
     if (saved && verify) {
       const origin = saveOrigins.get(S);
       if (!origin.raw || localStorage.getItem(SAVE_KEY) !== origin.raw) return saveFailed();
@@ -1455,6 +1644,14 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       saveSucceeded();
     }
     return saved;
+  };
+  return saveLock(() => {
+    const ok = commit();
+    if ((ok || archived) && journal && journal === activeJournal) {
+      activeJournal = "";
+      localStorage.removeItem(journal);
+    }
+    return ok;
   });
 }
 function writeSave(head, body) {
@@ -1486,26 +1683,31 @@ function writeSave(head, body) {
   remember(S, { ...next, clean: saveBody(local) });
   return true;
 }
-let lastPending = "";
-let S = loadSave();
+let lastPending = "", activeJournal = "";
+let S = freshSave();
 function checkBootSpots(version) {
   boardVersion = version;
   const origin = saveOrigins.get(S);
   if (!origin) return;
-  protectSpots(S, origin.bootSpots);
-  const before = storedSave(origin.source), old = before?.spot;
-  const renewed = ["spot", "dailySpot"].find(k => before?.[k] && S[k] &&
-    LEVELS[S[k].level].refit && before[k].layout !== S[k].layout);
-  if (renewed && !saveNotice)
-    saveNotice = "Level " + (S[renewed].level + 1) + " has a fresh board. Your stars and coins are safe.";
-  else if (S.spot && old && old.level !== S.spot.level && !saveNotice)
-    saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
+  if (origin.bootSpots) protectSpots(S, origin.bootSpots);
+  const before = storedSave(origin.source);
+  const changed = ["spot", "dailySpot"].filter(k => before?.[k] && S[k] &&
+    (before[k].level !== S[k].level || (LEVELS[S[k].level].refit && before[k].layout !== S[k].layout)));
+  if (changed.length && !saveNotice) {
+    const key = changed[0], p = S[key], n = p.level + 1;
+    if (LEVELS[p.level].refit && !p.original)
+      saveNotice = "Level " + n + " has a fresh board. Your stars and coins are safe.";
+    else if (p.daily) {
+      if (!p.day || p.day === todayKey()) saveNotice = "You can finish your Daily nap.";
+    } else if (before[key].level !== p.level) saveNotice = "Your board moved to level " + n + ".";
+    else saveNotice = "You can finish your board on level " + n + ".";
+  }
   delete origin.bootSpots;
   origin.clean = saveBody(S);
-  if (renewed || hammerRefunds.has(S) || (old && S.spot && old.level !== S.spot.level)) {
+  if (changed.length || hammerRefunds.has(S)) {
     // Persist the validated move once, retaining the original in preservedSpots.
     origin.moved = true;
-    save();
+    if (!checkingSave) save();
   }
 }
 
@@ -1536,6 +1738,7 @@ function unpackBits(str, max) {
 }
 
 function makeCode(game = S) {
+  if (checkingSave) return "";
   let n = 0, np = 0;
   for (const k in game.stars) n = Math.max(n, Number(k) + 1);
   for (const k in game.perfect) np = Math.max(np, Number(k) + 1);

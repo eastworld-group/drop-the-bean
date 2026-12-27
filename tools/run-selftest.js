@@ -50,7 +50,14 @@ function page(frame, load = read) {
       insertBefore(n, next) {
         n.remove(); n.parentNode = el;
         children.splice(next ? children.indexOf(next) : children.length, 0, n);
-        change(el); return n;
+        change(el);
+        if (n.tagName === "SCRIPT" && n.src) {
+          const file = new URL(n.src, location).pathname.slice(1);
+          try { vm.runInContext(load(file), win, { filename: file }); }
+          catch (e) { n.onerror(e); return n; }
+          n.onload();
+        }
+        return n;
       },
       remove() {
         const p = el.parentNode;

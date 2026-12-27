@@ -103,19 +103,22 @@
     assert.equal(tookOver, 0, "a broken download replaced the game");
     await run("install");
     assert.equal(tookOver, 1, "a finished download never took over");
-    // One unanswered visible page holds the release for ten minutes.
+    // A silent client can still own an unsaved win, even while frozen.
+    // Finish installation promptly and let the browser wait for close.
     grace = true;
     const tick = async () => {
       while (!expire) await new Promise(resolve => setImmediate(resolve));
       const run = expire; expire = null; run();
       await new Promise(resolve => setImmediate(resolve));
     };
-    tabs = [{ id: "legacy", visibilityState: "visible" }]; expire = null;
+    tabs = [{ id: "legacy", visibilityState: "hidden" }]; expire = null;
     const staged = run("install");
-    for (let i = 0; i < 299; i++) await tick();
-    assert.equal(tookOver, 1);
+    await tick();
+    assert.equal(tookOver, 1, "hidden v46 lost its unsaved win");
     await tick(); await staged;
-    assert.equal(tookOver, 2, "a visible legacy tab held back the update past ten minutes");
+    tabs = [];
+    await run("install");
+    assert.equal(tookOver, 2, "closed game never updated");
     // A saving page can veto activation, then acknowledge without waiting.
     let signal;
     tabs = [{ id: "new", postMessage(message, [port]) {
@@ -137,8 +140,39 @@
       const before = tookOver, waiting = run("install");
       await tick(); assert.equal(tookOver, before);
       tabs = state === "closed" ? [] : [{ id: "a", visibilityState: state === "hidden" ? state : "visible", lifecycleState: state }];
-      await tick(); await waiting; assert.equal(tookOver, before + 1);
+      await tick(); await waiting; assert.equal(tookOver, before + (state === "closed" ? 1 : 0));
     }
+    // A fresh network page must ask the active worker before opening
+    // storage. A different app on the same origin isn't a Bean page.
+    async function permission(other) {
+      let reply, job;
+      tabs = [{ id: "here", url: root }, { id: "news", url: root + "news/" }, ...other];
+      events.message({ data: "open-save", source: tabs[0], ports: [{ postMessage: r => { reply = r; } }],
+        waitUntil: p => { job = p; } });
+      await job;
+      return reply;
+    }
+    assert.equal(await permission([]), cacheName);
+    assert.equal(await permission([{ id: "old", url: root + "index.html?xmas=1" }]), "busy");
+    assert.equal(await permission([{ id: "other", url: root, postMessage(name, [port]) {
+      assert.equal(name, "bean-version"); port.postMessage(cacheName);
+    } }]), cacheName);
+    // Real upgrade: activation belongs to the browser until the final
+    // v46 client closes. Even a quick close after verification must count.
+    const prior = tookOver;
+    worker.registration = { active: { state: "activated" } };
+    tabs = [{ id: "home", url: root, postMessage() {} }];
+    expire = null;
+    await run("install");
+    assert(!expire, "installation held for a silent v46 page");
+    assert.equal(tookOver, prior);
+    assert(stores.has(cacheName + "-good"));
+    // The same waiting worker also supports an explicit saved-page check.
+    let checked;
+    events.message({ data: "check-pages", waitUntil: job => { checked = job; } });
+    await tick(); await tick(); await checked;
+    assert.equal(tookOver, prior, "took over a silent legacy tab");
+    tabs = [];
     grace = false;
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
@@ -149,6 +183,10 @@
     for (const path of ["./", "index.html", "js/main.js?v=2", "js/cat-maker.js", "js/cat-rig.js", "levels-data.js"]) await checkFile(path);
     assert.equal(calls, 0, "mixed a network script into the cached release");
     const primary = stores.get(cacheName), spare = stores.get(cacheName + "-good");
+    assert(primary.has(url("js/boards-46.js")) && spare.has(url("js/boards-46.js")));
+    primary.delete(url("js/boards-46.js"));
+    await checkFile("js/boards-46.js");
+    assert.equal(calls, 0, "needed a network connection for Continue");
     primary.delete(url("js/play.js"));
     await checkFile("js/play.js");
     assert(primary.has(url("js/play.js")));
@@ -394,7 +432,8 @@
       win.__errors = [];
       win.addEventListener("error", e => { win.__errors.push(describe(e.error || e.message)); });
       win.addEventListener("unhandledrejection", e => { win.__errors.push("unhandled promise: " + describe(e.reason)); });
-      win.requestAnimationFrame = () => 0;                     // the game's own loop never starts
+      let bootFrames = 2;
+      win.requestAnimationFrame = fn => { if (bootFrames-- > 0) fn(0); };                     // the game's own loop never starts
       win.cancelAnimationFrame = () => {};
       win.AudioContext = undefined; win.webkitAudioContext = undefined;   // no sound at all
       try { win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) { /* fine */ }
@@ -4024,7 +4063,10 @@
   });
   /* ----- Late puzzles: v46 numbers, v47 numbers and current layouts ----- */
   Object.assign(saveFixChecks, {
-    lateBoardSpots() {
+    async lateBoardSpots() {
+      // This test replaces storage after boot. Request the same maps
+      // a cold launch would require before it examined these spots.
+      await new Promise(loadBoards46);
       const savedVersion = boardVersion, notice = saveNotice;
       try {
         for (const [from, to, version, layout] of [[1253, 1255, 0], [1255, 1255, 2],
@@ -4181,6 +4223,103 @@
       const old = { ...freshSave(), stars: { 0: 2 }, pawHelp: ["bad"], mem: { 0: null }, room: { own: ["missing"] } };
       this.reset(JSON.stringify(old)); S.shop.goal = "strawberry"; save(); S.calm = true; save();
       if (loadSave().shop.goal !== "strawberry" || !loadSave().calm) return "legacy debris outranked a clean save";
+    },
+  });
+  /* ----- Release 47: startup, interrupted turns and save comparisons ----- */
+  Object.assign(saveFixChecks, {
+    savedBedLabels() {
+      const games = [];
+      S.setup = true;
+      for (const [dr, dc] of [[-1, 0], [0, -1]]) {
+        startLevel(1225, false, false, true); this.closeStartCard();
+        if (!doStep(beds[0], dr, dc)) return "black bed could not move";
+        saveProgress(); games.push(loadSave());
+      }
+      goHome(); overlay = { kind: "loadsave", choices: games, t: 1, delay: 0, at: time - 1 };
+      render();
+      for (const [i, text] of ["Black bed · row 4, column 3", "Black bed · row 5, column 2"].entries())
+        if (overlay.details[i] !== text || !buttons[i]?.label?.includes(text) || buttons[i].h < 48)
+          return "the save button didn't describe " + text;
+      games[0].shop.goal = "b_night"; games[1].shop.goal = "b_rain";
+      if (gameDetail(games[0], games) !== "Goal · Starry night" || gameDetail(games[1], games) !== "Goal · Rainy day")
+        return "room style id shown";
+    },
+    spareDrag() {
+      S.setup = true;
+      startLevel(1225); this.closeStartCard();
+      for (let i = 0; i < 10; i++) {
+        pushUndo(snapshot());
+        if (!doStep(beds[0], i % 2 ? 1 : -1, 0)) return "step failed";
+        saveProgress(true);
+      }
+      for (const key of [SAVE_KEY, SAVE_KEY + ".good"]) localStorage.setItem(key, "{");
+      const p = loadSave().spot;
+      if (p?.board.slides !== 10 || p.undo.length !== 10) return "spare missed completed drag";
+    },
+    stalledWin() {
+      S.setup = true; save();
+      const schedule = window.setTimeout;
+      let warn;
+      try {
+        window.setTimeout = (fn, ms) => { if (ms === 4000) warn = fn; };
+        Object.defineProperty(navigator, "locks", { configurable: true, value: {
+          request: () => new Promise(() => {})
+        } });
+        S.stars[1225] = 3; S.coins += 25; save();
+        warn?.();
+        if (!saveWarned || saveKeys(pendingPrefix).length !== 1) return "no journal or warning";
+        const snapshot = readRecord(localStorage.getItem(saveKeys(pendingPrefix)[0]));
+        if (parseSave(snapshot.body).stars[1225] !== 3) return "missing pending reward";
+      } finally {
+        window.setTimeout = schedule;
+        saveWriters = 0; activeJournal = "";
+      }
+    },
+    readonly46() {
+      localStorage.clear();
+      const base = saveBody({ ...freshSave(), setup: true, coins: 5000 });
+      const body = saveBody({ ...JSON.parse(base), coins: 5025, stars: { 1225: 3 } });
+      localStorage.setItem(legacyKey, base);
+      localStorage.setItem(legacyKey + ".pending.a", JSON.stringify({ base, body }));
+      try {
+        readOnlyTurn();
+        if (loadSave().coins !== 5025 || localStorage.getItem(legacyKey) !== base ||
+            localStorage.getItem(SAVE_KEY)) return "couldn't read a legacy win without writes";
+      } finally { legacyFallback = null; }
+    },
+  });
+  /* ----- Joined Continue: both a new slot and a different map ----- */
+  Object.assign(saveFixChecks, {
+    joinedContinue() {
+      if (!usableBoards46() || Object.keys(window.BOARDS46).length !== 346) return "missing Continue maps";
+      const from = 1252, to = 1254, map = window.BOARDS46[to + 1];
+      if (movedSpots.get(from) !== to) return "wrong destination";
+      const p = { ...freshSpot({ daily: false }, from, map), version: 0, layout: undefined };
+      const old = { ...freshSave(), setup: true, spot: p };
+      const raw = JSON.stringify(old);
+      if (!needsBoards46(raw) || !needsBoards46(JSON.stringify({ base: "{}", body: raw })) ||
+          !needsBoards46(JSON.stringify({ local: {}, remote: old })) ||
+          needsBoards46(JSON.stringify({ preservedSpots: [p] }))) return "wrong archive request";
+      for (const previous of [0, 2, 3]) {
+        old.stars = previous ? { [to]: previous } : {};
+        this.reset(JSON.stringify(old)); checkBootSpots(spotVersion);
+        if (!saveNotice.includes("moved to level 1255") || !S.spot?.original) return "missing move notice";
+        render();
+        const caption = previous ? "Continue replay 1255" : "Continue level 1255";
+        if (!homeUI.play.box.label.startsWith(caption) || !homeUI.line.includes("level: 1")) return "wrong Home target";
+        resumeSpot(); overlay = null;
+        if (L !== map || starsNow() !== 3) return "wrong map";
+        const coins = S.coins;
+        finish("win", 0);
+        if (S.spot || S.stars[to] !== 3 || S.coins - coins !== [25, 0, 10, 1][previous] ||
+            overlay.next !== 0 || winNews(overlay).join(" ").includes("Replay") !== !!previous) return "wrong credit or next level";
+        startLevel(to);
+        if (L !== LEVELS[to]) return "old map escaped Continue";
+      }
+      this.reset(JSON.stringify({ ...JSON.parse(this.fullSave()), spot: p }));
+      resumeSpot(); finish("win", 0);
+      if (!overlay.allDone || overlay.next != null || winNews(overlay).join(" ").includes("next"))
+        return "offered a nonexistent gap";
     },
   });
   Object.assign(LIB, saveFixChecks);

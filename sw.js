@@ -1,13 +1,12 @@
 // Publish: bump CACHE, finish all edits, then run node tools/make-manifest.js.
 // Deploy release-manifest.json and the newly pinned sw.js with the game.
 // Keeps a copy of the game on the phone so it opens with no internet.
-// Install stages a complete release, then takes over without waiting for every
-// open tab to close. js/main.js reloads the page once she is back on Home.
+// Stage the whole release. A silent legacy tab must close naturally.
 const CACHE = "drop-the-bean-v47";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
-const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/cat-maker.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/cat-rig.js", "js/kitchen.js", "js/kitchen-things.js",
+const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/boards-46.js", "js/cat-maker.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/cat-rig.js", "js/kitchen.js", "js/kitchen-things.js",
   "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/access.js", "js/main.js",
   "manifest.webmanifest", "icon-bean-180.png", "icon-bean-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
@@ -28,7 +27,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "daaafd8fe45af4f18fccacef36896c4944b0eb62db56191e644eb01e8911fdac";
+const MANIFEST_HASH = "849af04635eddce4fdb6ac76704b0400ede32e65e181e514c140b91e4e71b334";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -199,18 +198,39 @@ async function repair() {
   }
 }
 self.addEventListener("message", e => {
+  if (e.data === "open-save" && e.ports[0]) {
+    // An uncontrolled first visit can outlive the installation. Check
+    // the other game windows too, including hidden and frozen ones.
+    e.waitUntil(gameWindows().then(open => Promise.all(open.filter(c => c.id !== e.source?.id).map(identify)))
+      .then(replies => e.ports[0].postMessage(replies.every(Boolean) ? CACHE : "busy")));
+    return;
+  }
   if (e.data === "check-pages") { e.waitUntil(takeOver()); return; }
   if (e.data !== "repair-shell" || !e.ports[0]) return;
   e.waitUntil(repair().then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
 });
-// v46 has no reply port handler. Its hide handler journals unsaved play.
-// Refresh WindowClient snapshots while we wait. A page that did answer
-// "saving" always has a veto, even after the ten-minute legacy grace.
+async function gameWindows() {
+  const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  return open.filter(c => !c.url || ["./", "index.html"].some(path =>
+    new Request(path).url === c.url.split(/[?#]/)[0]));
+}
+function identify(client) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const done = ok => { clearTimeout(timer); channel.port1.close(); resolve(ok); };
+    const timer = setTimeout(() => done(false), 2000);
+    channel.port1.onmessage = e => done(e.data === CACHE);
+    try { client.postMessage("bean-version", [channel.port2]); }
+    catch (e) { done(false); }
+  });
+}
+// Do not keep the install event alive for a stuck page. Finish installing
+// and let the browser activate on the last close, even while offline.
 async function takeOver() {
   const pages = new Map();
   try {
     for (;;) {
-      const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = await gameWindows();
       let waiting = false;
       for (const client of open) {
         const now = performance.now();
@@ -225,18 +245,30 @@ async function takeOver() {
         }
         if (page.reply === "ready and saved") continue;
         const age = now - page.since;
-        if (page.reply && age >= 10000) return; // check-pages will ask again
-        const hidden = client.visibilityState === "hidden" || client.lifecycleState === "frozen";
-        if (page.reply || age < 2000 || (!hidden && age < 600000)) waiting = true;
+        if (age >= (page.reply ? 10000 : 4000)) return; // silence is never consent
+        waiting = true;
       }
-      if (!waiting) return self.skipWaiting();
+      if (!waiting) {
+        // No clients: prefer native activation (also covers a new v46
+        // navigation racing this snapshot while the old worker is active).
+        if (!open.length && self.registration?.active) return;
+        return self.skipWaiting();
+      }
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
   } finally {
     for (const page of pages.values()) page.port.close();
   }
 }
-self.addEventListener("install", e => { e.waitUntil(install().then(takeOver)); });
+// An active v46 page cannot answer prepare-update. Make the verified
+// release eligible for native activation immediately on the last close,
+// even if she reopens within the old four-second polling window.
+// Newer clients can request the saved-page handshake once installed.
+self.addEventListener("install", e => {
+  e.waitUntil(install().then(() => {
+    if (!self.registration?.active) return takeOver();
+  }));
+});
 // A new version clears out the old game files. Music found in an old store is moved into
 // the music store first, so nothing she already downloaded has to be fetched again.
 async function tidy() {

@@ -13,13 +13,17 @@
       "size": 961066,
       "sha256": "0851ac565582e0179c4c3ea522febf1294f0d12dc97d3b9049242211f5706173"
     },
+    "js/boards-46.js": {
+      "size": 197166,
+      "sha256": "e2375ec39125e94b67c8b40e0060037aab6434238c0d94f332a25e588e6256fe"
+    },
     "js/cat-maker.js": {
       "size": 33099,
       "sha256": "4d1f37fbe7796eb14a58e29510bc31548cd8edf016c38c3d2e804de9c61fc96b"
     },
     "js/core.js": {
-      "size": 168324,
-      "sha256": "da2859a59b5bf414732d42c710e3ed0d65debce9fdb822bd0260823f9142cab4"
+      "size": 178403,
+      "sha256": "9671d0b12e8a7e0dc53dd71d096deaa49547d9f85f53318fd719a511bf1f4d66"
     },
     "js/art.js": {
       "size": 152942,
@@ -30,12 +34,12 @@
       "sha256": "43762c442b2687b96da48d6be2dbb12d0ed6d7514ae37273a4dc55ad5f623997"
     },
     "js/play.js": {
-      "size": 80900,
-      "sha256": "5b0b8ec3b16a307ebd9b9c1c98b04cd67afacd60bdad888118b90e19ed2b73f5"
+      "size": 81144,
+      "sha256": "bacb6d9b2a62d5ce3aa0c96fd12d00c9745a45b5815b4cc4036a2b7f66f8c860"
     },
     "js/screens.js": {
-      "size": 246831,
-      "sha256": "5070d18572ae44ea85859e3155a788622bcb0ad61aa0cbf2484fea1a7e5d430a"
+      "size": 247865,
+      "sha256": "1f7ef2c73b2007af3a9e49aa4fbd0dcd7b620655113248f94eb4e4e7af51c030"
     },
     "js/fun.js": {
       "size": 18205,
@@ -78,8 +82,8 @@
       "sha256": "305c8eff82ec428c9789e987a6f34ad1631cb6507601f4ac5506115480777124"
     },
     "js/main.js": {
-      "size": 36606,
-      "sha256": "d10949cb6e70bf4b0a61bbc7b826e66072ae5e3856fffe581a4b6c9d490a0d4d"
+      "size": 41705,
+      "sha256": "811e9fb52211380bdbfe1cd4fc49c68acc87140f6f701b7f25a4e9df2ca63d9f"
     },
     "manifest.webmanifest": {
       "size": 488,

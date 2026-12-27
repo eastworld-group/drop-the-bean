@@ -1567,6 +1567,10 @@ function companionGame(ref, seed = 34, suite = companionChecks, outline = false)
   const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding:"utf8", maxBuffer: 8e6 }) : fs.readFileSync(file,"utf8");
   let source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
     .map(m => read(m[1])).join("\n").split("/* ---------- start ---------- */")[0];
+  // The fixture stops before main's asynchronous startup. Enter the same
+  // ready state as a checked, empty save before exercising live frames.
+  if (source.includes("let levelsReady = false, checkingSave = true;"))
+    source += "\nlevelsReady = usableLevels(LEVELS); assert(levelsReady); checkingSave = false;\n";
   // Paint the exact fill contours in isolation. No sleeve, hat, shadow
   // or outline stroke can disguise a gap between two parts of the cat.
   if (outline) source=source.replace("render(frame);",`

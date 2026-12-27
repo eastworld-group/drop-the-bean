@@ -42,6 +42,7 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   roomPaint.clear();
   layout();
+  if (checkingSave) drawCheckingSave();
 }
 window.addEventListener("resize", resize);
 document.addEventListener("gesturestart", e => e.preventDefault());
@@ -65,6 +66,7 @@ function beginDrag(b, x, y) {
   b.popT = time; sfx.pick();                      // the bed lifts with a little pop
 }
 cv.addEventListener("pointerdown", e => {
+  if (checkingSave) return;
   if (press && e.pointerId !== press.id && !e.isPrimary) return;      // a second finger: not now
   if (typeof strokeAt !== "undefined") strokeAt = null;
   if (opening) { finishOpening(); wakeSound(); return; }
@@ -292,11 +294,12 @@ function feedbackBusy() {
 let uiUntil = 0;
 function animateUntil(end) { uiUntil = Math.max(uiUntil, end); }
 
-// Boot only. The save has already been read. Keep stage, pending cards,
+// The opening starts after the save check. Keep stage, pending cards,
 // messages and audio paused, including during the final dissolve.
 let opening = { t: 0 };
 prefetchEffects();
 function finishOpening() {
+  if (checkingSave) return;
   opening = null;
   screenAt = time;
   buttons = [];
@@ -416,6 +419,7 @@ function placeBox(el, box) {
   if (el.dataset.at !== style) { el.dataset.at = style; el.style.cssText = style; }
 }
 function render() {
+  if (checkingSave) return drawCheckingSave();
   if (!levelsReady) return drawLoadError();
   // Reserve a separate line so the warning never covers a control. Let
   // the current gesture finish before changing the board geometry.
@@ -550,24 +554,135 @@ function showSavedGame() {
   screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
   layout();
 }
-if (levelsReady) checkBootSpots(spotVersion);
 clearSaveWarning = () => {
   const stale = message => message?.text === saveWarning || message?.text === openWarning;
   if (stale(toastMsg?.next)) delete toastMsg.next;
   if (stale(toastMsg)) dismissToast();
 };
-resize();
-if (levelsReady) showSavedGame();
-else {
+// Match the opening's first frame. Most launches finish before there's
+// anything to explain, including to VoiceOver.
+let checkMessage = "";
+function drawCheckingSave(message = checkMessage) {
+  checkMessage = message;
+  ctx.fillStyle = roomShade(0, H, "#FFF9EA", "#FFE2D9");
+  ctx.fillRect(0, 0, W, H);
+  if (!message) return;
+  const status = document.getElementById("spoken");
+  if (status && status.textContent !== message) status.textContent = message;
+  // If storage takes long enough to trigger Retry, explain what is waiting.
+  const retry = document.getElementById("startup");
+  if (retry?.querySelector) {
+    retry.querySelector("strong").textContent = message;
+    retry.querySelector("p").textContent = "We’ll wait for your save.";
+  }
+  logo("Drop the Bean", W / 2, H / 2 - 20, Math.min(46, W / 9.4));
+  fitLabel(message, W / 2, H / 2 + 40, 16, W - 28, SOFT, 700);
+}
+// The worker pins and stores the archive in both offline copies. Load
+// it outside the writer lock, then re-read the turn under the lock.
+function loadBoards46(done) {
+  const script = document.createElement("script");
+  script.src = "js/boards-46.js";
+  script.onerror = failLevels;
+  script.onload = () => usableBoards46() ? done() : failLevels();
+  document.body.appendChild(script);
+}
+function openSavedGame() {
+  if (checkMessage) drawCheckingSave("Checking your save…");
+  // Read before writing even the spare. A full phone can have its
+  // newest win only in IndexedDB. Don't briefly export the older game.
+  mirrorBest(null, readTurn);
+  function readTurn() {
+    const ready = saveLock(() => {
+      const turn = legacyTurn();
+      if (!window.BOARDS46 && needsArchive(turn)) return "archive";
+      import46(turn);
+      reconcilePending();
+      return true;
+    });
+    function start(ok) {
+      if (ok === "archive") return loadBoards46(readTurn);
+      if (!ok && !window.BOARDS46) {
+        // A rejected writer lock can still leave a readable old turn.
+        let needed = needsBoards46(mirrorRaw);
+        try { needed ||= needsArchive(legacyTurn()); } catch (e) { /* denied local storage */ }
+        if (needed) return loadBoards46(readTurn);
+      }
+      if (!ok) readOnlyTurn();
+      levelsReady = true;
+      S = loadSave();
+      checkBootSpots(spotVersion);
+      roomHint = S.feather ? 0 : 1;
+      showSavedGame();
+      checkingSave = false;
+      if (!ok) {
+        saveFailed();
+        if (liveConflict) offerConflict();
+      }
+      if (saveOrigins.get(S)?.moved) save();
+      const refund = refundMessage();
+      if (refund) toast(refund);
+      adoptNewSave();
+      try {
+        const best = localStorage.getItem(bestKey);
+        if (best && best !== mirrorRaw) mirrorBest(best);
+      } catch (e) { /* unavailable */ }
+      setInterval(checkStorage, 5000);
+      setTimeout(maybeRemindSave, refund ? 3000 : 1500);
+      requestAnimationFrame(frame);
+    }
+    if (ready?.then) ready.then(start); else start(ready);
+  }
+}
+// A network page can be opened outside the old worker's control. Require
+// the active release to check its other clients before opening storage.
+function checkWindows() {
+  const shell = navigator.serviceWorker;
+  if (!shell?.getRegistration || location.protocol !== "https:") return openSavedGame();
+  function wait(busy) {
+    drawCheckingSave(busy === true ? "Please close the other game." : "Checking your save…");
+    setTimeout(checkWindows, 2500);
+  }
+  function ask(worker) {
+    if (!worker) {
+      // A first installation can still be staging, with no other game.
+      setTimeout(checkWindows, 500);
+      return;
+    }
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => { channel.port1.close(); wait(); }, 3000);
+    channel.port1.onmessage = e => {
+      clearTimeout(timer);
+      channel.port1.close();
+      if (e.data === "drop-the-bean-v" + GAME_VERSION) openSavedGame();
+      else wait(e.data === "busy");
+    };
+    try { worker.postMessage("open-save", [channel.port2]); }
+    catch (e) { clearTimeout(timer); channel.port1.close(); wait(); }
+  }
+  if (shell.controller) return ask(shell.controller);
+  shell.getRegistration().then(reg => {
+    if (reg) ask(reg.active || reg.waiting || reg.installing);
+    else registration.then(reg => reg ? ask(reg.active || reg.waiting || reg.installing) : openSavedGame());
+  }, wait);
+}
+function failLevels() {
+  checkingSave = false;
   opening = null;
   screen = "loadError";
   drawLoadError();
   window.beanDrawn?.();
   window.addEventListener("resize", drawLoadError);
 }
-const refund = refundMessage();
-if (refund) toast(refund);
-if (levelsReady) requestAnimationFrame(frame);
+resize();
+setTimeout(() => {
+  if (checkingSave && !checkMessage) drawCheckingSave("Checking your save…");
+}, 450);
+// Paint before inspecting all 1,800 maps. No minimum wait for the check.
+requestAnimationFrame(() => requestAnimationFrame(() => {
+  if (usableLevels(LEVELS)) checkWindows();
+  else failLevels();
+}));
 function saveOnHide() {
   if (!levelsReady) return;
   if (screen === "game") {
@@ -604,8 +719,8 @@ function recoverMirror() {
   const fallback = () => {
     if (!saveWarned || overlay || press || screen === "game") return;
     const copy = storedSave(mirrorRaw);
-    if (copy && emptyGame(S) && (progressOrder(copy, S) === 1 ||
-        (copy.generation || 0) === S.generation && (copy.setup || !emptyGame(copy)))) {
+    if (copy && (progressOrder(copy, S) === 1 ||
+        emptyGame(S) && (copy.generation || 0) === S.generation && (copy.setup || !emptyGame(copy)))) {
       switchSavedGame(unpackSave(copy, null));
       saveBlocked = false;
       saveNotice = saveWarning;
@@ -698,11 +813,6 @@ function checkStorage() {
     if (roomPhotoData && !localStorage.getItem(PHOTO_KEY)) recoverPhoto();
   } catch (e) { saveFailed(); }
 }
-if (levelsReady) {
-  adoptNewSave();
-  try { mirrorBest(localStorage.getItem(bestKey)); } catch (e) { mirrorBest(null); }
-  setInterval(checkStorage, 5000);
-}
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
 
 // Ask the phone to keep this game's saved data even when space runs low.
@@ -720,7 +830,6 @@ function maybeRemindSave() {
     toast(t("save_remind")); toastMsg.homeOnly = true;
   }
 }
-if (levelsReady) setTimeout(maybeRemindSave, refund ? 3000 : 1500);
 
 // A new version is ready behind this page. Open it from a quiet Home screen,
 // never in the middle of a level, a card or a tap.
@@ -755,16 +864,18 @@ function takeUpdate() {
   }, 1000);
 }
 try {
-  if (levelsReady && sessionStorage.getItem("dropthebean-updated")) {
+  if (sessionStorage.getItem("dropthebean-updated")) {
     sessionStorage.removeItem("dropthebean-updated");
     setTimeout(() => { if (screen === "home" && !overlay && !toastMsg) toast("Game updated! Version " + GAME_VERSION); }, 700);
   }
 } catch (e) { /* storage blocked */ }
 
 // On a real https address, keep a copy on the phone so it opens with no internet.
+let registration;
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   const shell = navigator.serviceWorker, updating = !!shell.controller;
   shell.addEventListener("message", async e => {
+    if (e.data === "bean-version") return e.ports[0]?.postMessage("drop-the-bean-v" + GAME_VERSION);
     if (e.data !== "prepare-update" || !e.ports[0]) return;
     const port = e.ports[0];
     port.postMessage("saving");
@@ -781,7 +892,21 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
     }
   });
   shell.addEventListener("controllerchange", () => { if (updating) takeUpdate(); });
-  shell.register("sw.js", { updateViaCache: "none" }).then(reg => {
+  registration = shell.register("sw.js", { updateViaCache: "none" }).then(reg => {
+    // Ask only once the verified worker is waiting. A closed page
+    // needs no handshake, the browser activates the update itself.
+    function checkWaiting() {
+      if (shell.controller && reg.waiting) reg.waiting.postMessage("check-pages");
+    }
+    function watchInstall() {
+      const worker = reg.installing;
+      worker?.addEventListener("statechange", () => {
+        if (worker.state === "installed") checkWaiting();
+      });
+    }
+    reg.addEventListener?.("updatefound", watchInstall);
+    watchInstall();
+    checkWaiting();
     // A Home Screen game can stay open for days. Look again when she comes back,
     // and soon after that: GitHub may still hand out the old file for a while.
     let asked = Date.now();
@@ -793,5 +918,6 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
     document.addEventListener("visibilitychange", ask);
     window.addEventListener("pageshow", ask);
     setInterval(ask, 5 * 60000);
+    return reg;
   }).catch(() => { /* still playable online */ });
 }
