@@ -338,7 +338,6 @@ function makerPicture(key, value, q, cx, cy, s) {
   const C = coatSpec(q), edge = C.dark;
   if (key === "fur" || key === "second") {
     oval(0,0,18,18); fs(makerFur[value], "#52425677", 1.6);
-    line([[-10,-9],[-6,-12],[-2,-13]], "#FFFFFF99", 3);
   } else if (key === "eyes") {
     C.eyes.forEach((c,i) => {
       const x = i ? 12 : -12;

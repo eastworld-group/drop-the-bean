@@ -325,7 +325,7 @@ Object.assign(THINGS, {
     ctx.beginPath(); ctx.moveTo(-50, -41);
     ctx.bezierCurveTo(-47, -4, 47, -4, 50, -41);
     ctx.quadraticCurveTo(0, -31, -50, -41);
-    fs(roomShade(-40, 28, "#FFCC7D", "#D58A4A"), "#905333", 2.5);
+    fs("#EDAB61", "#905333", 2.5);
     ctx.beginPath();
     for (let i = -3; i <= 3; i++) {
       const x = i * 11;

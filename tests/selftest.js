@@ -2087,6 +2087,36 @@
         }
       } finally { [W,H,time,press,pet,roomAt,xmasYear]=old; }
     },
+    // Flat cat ink on both the game canvas and a fresh card surface.
+    flatCatInk() {
+      const sheet = document.createElement("canvas");
+      sheet.width = sheet.height = 240;
+      const g = sheet.getContext("2d"), pose = CatRig.reset(), colors = new Set();
+      const noLight = () => { throw Error("Gradient in cat art"); };
+      const linear = ctx.createLinearGradient, radial = ctx.createRadialGradient;
+      try {
+        g.createLinearGradient = g.createRadialGradient = noLight;
+        ctx.createLinearGradient = ctx.createRadialGradient = noLight;
+        for (const key of CAST) {
+          for (const wake of [0, 1]) drawCat(60, 60, 52, key, { wake, still:true, noShadow:true });
+          colors.add(catShape(key).paint.small);
+        }
+        if (colors.size !== CAST.length) return "duplicate board fur";
+        for (const fur of makerOptions.fur) {
+          const coat = cleanCoat({ ...makerStart, fur, pattern:"Plain", eyes:"One of each" });
+          const { hat } = CatRig.draw(g, pose, { x:120, y:200, scale:2, coat });
+          for (const side of [-1, 1]) {
+            const x = Math.round(hat.x + side * 21), y = Math.round(hat.y - 26);
+            const rgb = g.getImageData(x, y, 1, 1).data;
+            if (rgb[3] !== 255 || hexRGB(makerFur[fur]).some((v,i) => v !== rgb[i])) return "uneven " + fur;
+          }
+        }
+        for (const hat of HATS) CatRig.draw(g, pose, { x:120, y:200, scale:2, coat:"f", outfit:{hat:hat.id, neck:"sweater"} });
+        for (const neck of NECKS) drawCat(100, 100, 170, "k", { wake:1, still:true, neck:neck.id });
+        cushion(100, 180, 150, PINK_BED);
+        for (const id of Object.keys(PET_BEDS)) THINGS[id](1);
+      } finally { ctx.createLinearGradient = linear; ctx.createRadialGradient = radial; }
+    },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */
   Object.assign(playChecks, {

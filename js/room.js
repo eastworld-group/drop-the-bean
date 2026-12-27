@@ -604,13 +604,12 @@ const THINGS = {
     }
     ctx.closePath(); fs("#FFBB49", "#B5662D", 3);
     ctx.restore();
-    oval(0, -12, 25, 12); fs(roomShade(-23, 22, "#FFF6AC", "#FFCC51"), "#DA8837", 2);
+    oval(0, -12, 25, 12); fs("#FFE482", "#DA8837", 2);
     for (let d = -1; d <= 1; d += 2) {
       ctx.beginPath(); ctx.moveTo(d * 6, -13); ctx.quadraticCurveTo(d * 9, -9, d * 12, -13); fs(null, "#814739", 1.8);
       oval(d * 15, -10, 3, 1.6); fs("#FF9877");
       if (d * press > 0) {
         ctx.save(); ctx.globalAlpha *= d * press;
-        glow(d * 24, -12, 23, "rgba(255,220,91,.9)");
         ctx.fillStyle = "#FFF8BB"; twinkle(d * 32, -19 - d * press * 6, 5); ctx.restore();
       }
     }
@@ -789,7 +788,6 @@ const THINGS = {
   b_round: () => {
     oval(0, -14, 42, 16); fs("#94BFEA", "#4A72B0", 2.8);
     oval(0, -17, 28, 9); fs("#E3EEFA", "#4A72B0", 2);
-    oval(-20, -22, 9, 3); fs("rgba(255,255,255,0.45)");
   },
   b_cave: () => {
     for (const d of [-1, 1]) { poly([[d * 10, -50], [d * 26, -66], [d * 28, -40]]); fs("#C2B0F2", "#6A55B0", 2.6); }
@@ -809,20 +807,19 @@ const THINGS = {
   c_heart: () => {
     contactShadow(0, 0, 21, 4.5, 0);
     ctx.save(); ctx.translate(0, -10); ctx.scale(1, .5);
-    heartPath(0, 6, 64); fs(roomShade(-19, 44, "#FFD2DE", "#F084A5"), "#C25A82", 4);
-    oval(-9, -11, 5.5, 3.3, -.38); fs("#FFEAF0"); ctx.restore();
+    heartPath(0, 6, 64); fs("#FFAAC2", "#C25A82", 4);
+    ctx.restore();
   },
   c_star: () => {
     contactShadow(0, 0, 26, 5, 0);
     ctx.save(); ctx.translate(0, -10); ctx.scale(1, .5);
-    starPath(0, 0, 36, .55); fs(roomShade(-34, 64, "#FFF2AC", "#FFBE57"), "#C9A23A", 4.5);
-    oval(-12, -6, 7, 2.6, -.25); fs("#FFF9D3"); ctx.restore();
+    starPath(0, 0, 36, .55); fs("#FFDC79", "#C9A23A", 4.5);
+    ctx.restore();
   },
   c_bean: () => {
     ctx.beginPath(); ctx.moveTo(-36, 0); ctx.bezierCurveTo(-42, -30, -18, -40, 0, -34); ctx.bezierCurveTo(20, -42, 42, -30, 36, 0); ctx.closePath();
     fs("#8FD4B4", "#3E8C6C", 2.8);
     ctx.beginPath(); ctx.moveTo(-16, -18); ctx.quadraticCurveTo(0, -10, 18, -20); fs(null, "#3E8C6C", 2);
-    oval(-18, -26, 8, 3); fs("rgba(255,255,255,0.4)");
   },
   y_yarn: () => {
     oval(0, -11, 11, 11); fs("#F7A3C0", "#C25A82", 2.6);
@@ -3133,8 +3130,7 @@ function petExpression(o) {
   }
 }
 
-// Crossfade between the two real supports. Never project a shadow onto
-// the empty wall between the floor and a shelf.
+// Keep a single oval on the nearer support, faintest at the handoff.
 function petShadow(p, m, hop) {
   const trip = p.move, s = m.s;
   const height = Math.max(hop / 7, m.lift, m.bound, trip?.flight || 0);
@@ -3143,9 +3139,8 @@ function petShadow(p, m, hop) {
     const ledge = up ? trip.to : trip.origin;
     // Keep the floor cue until the paws clear the lip.
     const weight = catEase((up ? u : 1 - u) - .52, .28);
-    contactShadow(p.x, up ? trip.feet : trip.to.feet, s * .34, s * .057, height * .78, 1 - weight);
-    contactShadow(ledge.x, ledge.feet + m.drop,
-      s * .34, s * .047, height * .78, weight, true);
+    if (weight < .5) contactShadow(p.x, up ? trip.feet : trip.to.feet, s * .34, s * .057, height * .78, 1 - weight);
+    else contactShadow(ledge.x, ledge.feet + m.drop, s * .34, s * .047, height * .78, weight, true);
     return;
   }
   const ledge = p.at && !p.at.ground && petLedge(p.at.sp);
