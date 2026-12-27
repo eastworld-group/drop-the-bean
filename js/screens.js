@@ -1807,6 +1807,7 @@ function downloadFile(text, name) {
 function loadFromFile() { fileInput.value = ""; fileInput.click(); }
 function gotFile(file) {
   if (!file) return;
+  if (file.size > maxBackupText) { toast(t("bad_file")); sfx.no(); return; }
   const reader = new FileReader();
   reader.onload = () => {
     if (screen !== "backup" || overlay) return; // the user has moved on or a conflict owns the screen
@@ -1842,17 +1843,13 @@ function offerConflict() {
     const pair = read(key);
     let copies;
     try {
-      const record = JSON.parse(pair);
+      const record = readRecord(pair);
       copies = (record.local ? [record.local, record.remote] : [record]).map(copy =>
         unpackSave(parseSave(JSON.stringify(copy)), null));
     } catch (e) {
       // Keep the exact bytes, outside the update queue. If even a rename
       // cannot fit, leave the only copy in place and stop retrying.
-      try {
-        verifiedWrite(snapshotKey(SAVE_KEY + ".damaged."), pair);
-        localStorage.removeItem(key);
-      } catch (err) { deferredGames.set(key, pair); }
-      saveNotice = "One spare save was damaged. Your game is still here.";
+      try { quarantine(key, pair); } catch (err) { deferredGames.set(key, pair); }
       continue;
     }
     if (key) records.push([key, pair]);

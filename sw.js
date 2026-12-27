@@ -28,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "b28321fcbe314fe12103950bc7ee342c914f39941d1159dbeec157a6baf64018";
+const MANIFEST_HASH = "0f080c592ce9bf9067b1b9f4dbf25a81fc96bba9906d5f16968effc2c7e2c350";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -203,25 +203,38 @@ self.addEventListener("message", e => {
   if (e.data !== "repair-shell" || !e.ports[0]) return;
   e.waitUntil(repair().then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
 });
-// v46 cannot acknowledge a save. Give it time to finish loading and
-// use a five-second Peek. A newer page can explicitly withhold consent.
-function ready(client) {
-  return new Promise(resolve => {
-    const channel = new MessageChannel();
-    let legacy = true;
-    const done = ok => { clearTimeout(timer); channel.port1.close(); resolve(ok); };
-    const timer = setTimeout(() => done(legacy), 10000);
-    channel.port1.onmessage = e => {
-      legacy = false;
-      if (e.data === "ready and saved") done(true);
-    };
-    try { client.postMessage("prepare-update", [channel.port2]); }
-    catch (e) { /* closed or legacy client */ }
-  });
-}
+// v46 has no reply port handler. Its hide handler journals unsaved play.
+// Refresh WindowClient snapshots while we wait. A page that did answer
+// "saving" always has a veto, even after the ten-minute legacy grace.
 async function takeOver() {
-  const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  if ((await Promise.all(open.map(ready))).every(Boolean)) await self.skipWaiting();
+  const pages = new Map();
+  try {
+    for (;;) {
+      const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      let waiting = false;
+      for (const client of open) {
+        const now = performance.now();
+        let page = pages.get(client.id);
+        if (!page) {
+          const channel = new MessageChannel();
+          page = { since: now, port: channel.port1 };
+          pages.set(client.id, page);
+          page.port.onmessage = e => { page.reply = e.data; };
+          try { client.postMessage("prepare-update", [channel.port2]); }
+          catch (e) { /* check for closure on the next pass */ }
+        }
+        if (page.reply === "ready and saved") continue;
+        const age = now - page.since;
+        if (page.reply && age >= 10000) return; // check-pages will ask again
+        const hidden = client.visibilityState === "hidden" || client.lifecycleState === "frozen";
+        if (page.reply || age < 2000 || (!hidden && age < 600000)) waiting = true;
+      }
+      if (!waiting) return self.skipWaiting();
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  } finally {
+    for (const page of pages.values()) page.port.close();
+  }
 }
 self.addEventListener("install", e => { e.waitUntil(install().then(takeOver)); });
 // A new version clears out the old game files. Music found in an old store is moved into

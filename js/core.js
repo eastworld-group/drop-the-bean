@@ -53,10 +53,11 @@ const probe = document.createElement("div");
 probe.style.cssText = "position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;" +
   "padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);";
 document.body.appendChild(probe);
+let saveInset = 0;
 function safeArea() {
   const cs = getComputedStyle(probe);
   return { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0,
-    t: parseFloat(cs.paddingTop) || 0, b: parseFloat(cs.paddingBottom) || 0 };
+    t: (parseFloat(cs.paddingTop) || 0) + saveInset, b: parseFloat(cs.paddingBottom) || 0 };
 }
 
 /* ---------- the cast ----------
@@ -627,16 +628,38 @@ function refundMessage() {
 }
 // Only rotate a readable game into the recovery slot. Older games may
 // lack newer fields. A parseable but empty object is not a saved game.
-function parseSave(raw) {
+// Seal the exact bytes, including revision, settings and any nested
+// snapshots. Two fields make a damaged field name fail closed too.
+// Strip both before migration so neither becomes part of the live game.
+const saveMultiply = Math.imul;
+function seal(raw, game) {
+  const counts = [Object.keys(game.stars).length, starSum(game), Object.keys(game.perfect || {}).length];
+  const text = raw.trimEnd().slice(0, -1) + ',"counts":' + JSON.stringify(counts);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = saveMultiply(hash ^ text.charCodeAt(i), 16777619);
+  return text + ',"checksum":' + (hash >>> 0) + '}';
+}
+function readRecord(raw) {
   const v = JSON.parse(raw);
+  if (v && (v.counts !== undefined || v.checksum !== undefined)) {
+    const body = raw.slice(0, raw.lastIndexOf(',"counts":')) + '}';
+    if (seal(body, v.local || (v.body ? JSON.parse(v.body) : v)) !== raw) throw Error("Damaged save");
+    delete v.counts;
+    delete v.checksum;
+  }
+  return v;
+}
+function parseSave(raw) {
+  const v = readRecord(raw);
   const record = x => !!x && typeof x === "object" && !Array.isArray(x);
   const count = n => Number.isSafeInteger(n) && n >= 0;
   if (!record(v) || !record(v.stars) || !count(v.coins) ||
       !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
       ["generation", "spent", "revision"].some(k => k in v && !count(v[k])) || ("writer" in v && typeof v.writer !== "string") ||
+      ["cats", "hats", "necks", "notes", "chests"].some(k => v[k] != null && !Array.isArray(v[k])) ||
+      (v.room?.own != null && !Array.isArray(v.room.own)) ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
-  // Pending writes merge two parsed snapshots before either is unpacked.
   return dropRetiredSpots(v);
 }
 function keepBroken(raw) {
@@ -662,7 +685,7 @@ function protectSpots(game, original) {
   if (Object.keys(kept).length) opaqueSpots.set(game, kept);
 }
 function saveBody(game) {
-  const { revision, writer, spot, dailySpot, ...data } = game;
+  const { revision, writer, counts, checksum, spot, dailySpot, ...data } = game;
   // Missing and null are the same empty slot. Carry unplayable boards
   // untouched, even if she later starts a different board in that slot.
   for (const key of ["spot", "dailySpot"]) {
@@ -672,28 +695,26 @@ function saveBody(game) {
   }
   return JSON.stringify(data);
 }
-let savePending = false;
+let savePending = false, mirrorRaw = null;
+const bestKey = SAVE_KEY + ".best", bestLimit = 500000;
 function loadSave() {
   if (!levelsReady) return freshSave();
-  let raw = null, got;
+  let raw = null;
   try {
-    raw = localStorage.getItem(SAVE_KEY);
-    if (raw === null && localStorage.getItem(SAVE_KEY + ".good") !== null) throw new Error("Missing save");
-    got = raw === null ? null : parseSave(raw);
+    const head = currentSave();
+    raw = head.raw;
+    if (head.damaged) {
+      try { keepBroken(raw); } catch (e) { /* retry before publishing */ }
+      if (!head.readable) throw Error("Missing save");
+      saveNotice = "Opened your last good save.";
+    }
     saveBlocked = false;
+    return head.game;
   } catch (e) {
     saveBlocked = true;
-    try { keepBroken(raw); } catch (err) { /* save() must retry before replacing it */ }
-    try {
-      got = parseSave(localStorage.getItem(SAVE_KEY + ".good"));
-      saveBlocked = false;   // a recovered game can be saved even before her first win
-      saveNotice = "Opened your last good save.";
-    } catch (err) {
-      saveNotice = openWarning;
-      return unpackSave({ ...freshSave(), setup: true }, raw);
-    }
+    saveNotice = openWarning;
+    return unpackSave({ ...freshSave(), setup: true }, raw);
   }
-  return unpackSave(got, raw);
 }
 const cleanPurr = n => Number.isSafeInteger(n) && n > 0 && n <= 1e8 ? n : 0;
 const cleanChain = n => Number.isSafeInteger(n) && n > 0 && n <= 999 ? n : 0;
@@ -706,6 +727,7 @@ function unpackSave(got, raw) {
     base.quietMusic = got.quietMusic === true;
     base.legacyChapterStickers = chapterBadges(got.legacyChapterStickers, got.stars);
   }
+  if (base.daily.paid) base.daily.paid = paidDays(base.daily.paid);
   base.shapesSeen = base.shapesSeen === true;
   base.keepsakesSeen = base.keepsakesSeen === true;
   base.peekGift = base.peekGift === true;
@@ -766,12 +788,12 @@ function unpackSave(got, raw) {
     bootSpots: boardVersion ? null : original });
   return base;
 }
-let S = loadSave();
 function storedSave(raw) {
-  if (raw === null) return null;
+  if (typeof raw !== "string") return null;
   try { return parseSave(raw); } catch (e) { return null; } // keepBroken handles this separately
 }
 const pendingPrefix = SAVE_KEY + ".pending.", conflictPrefix = SAVE_KEY + ".conflict.";
+const unsavedLabel = "Not saved yet";
 const saveWarning = "Could not save on this phone. Save a backup in Name and saving.";
 let hiding = false, saveEpoch = 0, snapshotNumber = 0;
 function saveFailed() {
@@ -885,17 +907,119 @@ function withPreferences(progress, base, local, remote) {
   }
   return out;
 }
+// Generation wins only on an explicit restore. Otherwise compare earned
+// progress in both directions. Equal totals may hide different wins.
+// Only a true tie uses revision. Incomparable branches need a choice.
+function progressOrder(a, b) {
+  if (!b) return 1;
+  const gen = (a.generation || 0) - (b.generation || 0);
+  if (gen) return Math.sign(gen);
+  const left = covers(a, b), right = covers(b, a);
+  return left && right ? 0 : left ? 1 : right ? -1 : null;
+}
 function currentSave() {
-  const raw = localStorage.getItem(SAVE_KEY), stored = storedSave(raw);
-  const readable = stored || storedSave(localStorage.getItem(SAVE_KEY + ".good"));
+  const raw = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
+  const best = localStorage.getItem(bestKey);
+  const copies = [];
+  let readable = null, source = null;
+  for (const text of new Set([raw, good, best, mirrorRaw])) {
+    const copy = storedSave(text);
+    if (!copy) continue;
+    copies.push(copy);
+    const order = progressOrder(copy, readable);
+    if (order === 1 || (order === 0 && (copy.revision || 0) > (readable.revision || 0))) {
+      readable = copy;
+      source = text;
+    }
+  }
+  // A tied writer may have spent coins in a different tab before the
+  // spent counter existed. Preserve that branch if the wins are equal.
+  const branches = copies.filter(g => progressOrder(g, readable) === null ||
+    (g.writer && g.writer !== readable.writer && g.revision === readable.revision &&
+      (g.generation || 0) === (readable.generation || 0) && g.coins !== readable.coins &&
+      starSum(g) === starSum(readable)));
   const game = unpackSave(readable && { ...readable }, raw);
-  return { raw, stored, readable, game, body: saveBody(game) };
+  saveOrigins.get(game).source = source;
+  const damaged = source !== raw || (!readable && (good !== null || best !== null));
+  return { raw, good, best, source, damaged, branches, stored: !damaged && readable, readable, game, body: saveBody(game) };
+}
+function protectBranches(head) {
+  for (const game of head.branches) keepConflict(unpackSave({ ...game }, null), head.game);
+}
+// One bounded high-water copy. Ordinary edits, Undo and a lower balance
+// alone never replace it. Keep the whole board if it fits. For unusually
+// large histories, retain earned progress even if Continue won't fit.
+function boundedCopy(text, game) {
+  if (text.length <= bestLimit) return text;
+  const { spot, dailySpot, preservedSpots, ...earned } = game;
+  const small = seal(JSON.stringify(earned), earned);
+  return small.length <= bestLimit ? small : null;
+}
+let cachedBest = null;
+function keepBest(text, game, old) {
+  const previous = cachedBest && old === cachedBest.text ? cachedBest.game : storedSave(old);
+  if (progressOrder(game, previous) !== 1) return old;
+  const copy = boundedCopy(text, game);
+  if (!copy) return old;
+  mirrorBest(copy);
+  try {
+    verifiedWrite(bestKey, copy);
+    cachedBest = { text: copy, game };
+    return copy;
+  } catch (e) { return old; } // optional copy, never fail a committed save
+}
+
+// The mirror has its own database, independent of the fallback writer
+// lock. Compare and replace in one transaction across tabs. Coalesce
+// requests behind a slow open and never await the mirror in gameplay.
+let mirrorBusy = false, mirrorNext;
+function mirrorBest(text) {
+  if (mirrorBusy) {
+    const candidate = storedSave(text);
+    if (candidate && progressOrder(candidate, storedSave(mirrorNext)) === 1) mirrorNext = text;
+    return;
+  }
+  let open;
+  try {
+    if (!window.indexedDB) return;
+    open = window.indexedDB.open(bestKey, 1);
+  } catch (e) { return; }
+  mirrorBusy = true;
+  function finish() {
+    mirrorBusy = false;
+    if (mirrorNext) {
+      const next = mirrorNext;
+      mirrorNext = null;
+      mirrorBest(next);
+    }
+  }
+  open.onupgradeneeded = () => open.result.createObjectStore("progress");
+  open.onerror = finish;
+  open.onsuccess = () => {
+    const db = open.result;
+    try {
+      const tx = db.transaction("progress", "readwrite"), store = tx.objectStore("progress");
+      tx.onabort = tx.oncomplete = finish;
+      const get = store.get(0);
+      get.onsuccess = () => {
+        try {
+          const stored = storedSave(get.result), candidate = storedSave(text);
+          if (candidate && progressOrder(candidate, stored) === 1) store.put(text, 0);
+          else if (stored && get.result !== text && get.result !== mirrorRaw) {
+            mirrorRaw = get.result;
+            recoverMirror();
+          }
+        } catch (e) { /* private storage or quota */ }
+      };
+    } catch (e) { finish(); }
+    db.close();
+  };
 }
 // Reserve room for the primary and .good. Never evict an undecided branch.
 // A full archive takes the same path as a quota error: keep the live game.
 const archiveLimit = 1500000;
 function archive(key, text) {
-  const keys = saveKeys(SAVE_KEY + ".").filter(k => k !== SAVE_KEY + ".good" && k !== key);
+  const keys = saveKeys(SAVE_KEY + ".").filter(k => k !== SAVE_KEY + ".good" && k !== bestKey && k !== key);
   if (keys.length >= 12 || keys.reduce((n, k) => n + localStorage.getItem(k).length, text.length) > archiveLimit)
     throw Error("Recovery space full");
   verifiedWrite(key, text);
@@ -908,7 +1032,7 @@ function keepConflict(local, remote) {
   let replace;
   for (const key of saveKeys(conflictPrefix)) {
     try {
-      const old = JSON.parse(localStorage.getItem(key));
+      const old = readRecord(localStorage.getItem(key));
       if (!old.local || (old.local.generation || 0) !== local.generation) continue;
       const a = progressOf(old.local), b = progressOf(old.remote);
       if ((a === left && b === right) || (a === right && b === left)) return;
@@ -917,7 +1041,7 @@ function keepConflict(local, remote) {
           covers(local, old.local) && a !== left) replace = key;
     } catch (e) { /* offerConflict quarantines unreadable records */ }
   }
-  const pair = JSON.stringify({ local, remote, branch: saveWriter });
+  const pair = seal(JSON.stringify({ local, remote, branch: saveWriter }), local);
   try {
     archive(replace || snapshotKey(conflictPrefix), pair);
     liveConflict = null;
@@ -931,26 +1055,40 @@ function keepConflict(local, remote) {
 // A purchase lowers the balance, but never the total earned or spent.
 // Revisions alone cannot order branches after a wipe or an older .good.
 function covers(a, b) {
-  const spent = g => g.spent || 0;
-  return spent(a) >= spent(b) && a.coins + spent(a) >= b.coins + spent(b) &&
+  // v46 had no spending counter. Buying a helper could legitimately
+  // lower its balance between two otherwise consecutive revisions.
+  const legacyPurchase = b.spent == null && a.revision > b.revision;
+  return (a.spent || 0) >= (b.spent || 0) &&
+    (legacyPurchase || a.coins + (a.spent || 0) >= b.coins + (b.spent || 0)) &&
     Object.keys(b.stars).every(i => a.stars[i] >= b.stars[i]) &&
     Object.keys(b.perfect || {}).every(i => a.perfect?.[i]) &&
     ["cats", "hats", "necks", "notes", "chests"].every(k => (b[k] || []).every(id => a[k]?.includes(id))) &&
     (b.room?.own || []).every(id => a.room?.own?.includes(id)) &&
-    (a.purr || 0) >= (b.purr || 0) && (!b.feather || a.feather);
+    (a.purr || 0) >= (b.purr || 0) && (!b.feather || a.feather) &&
+    ["cats", "gifts", "best"].every(k => (a.stats?.[k] || 0) >= (b.stats?.[k] || 0)) &&
+    (a.rollBest || 0) >= (b.rollBest || 0) && (a.gift?.weeks || 0) >= (b.gift?.weeks || 0) &&
+    (a.xmasGift || 0) >= (b.xmasGift || 0) && (!b.peekGift || a.peekGift) &&
+    (a.gift?.waiting || 0) + (a.stats?.gifts || 0) >= (b.gift?.waiting || 0) + (b.stats?.gifts || 0);
 }
 function mergeGame(base, local, remote) {
   if (!remote || (local.generation || 0) > (remote.generation || 0)) return { result: local, incoming: false };
-  if ((remote.generation || 0) > (local.generation || 0)) return { result: remote, incoming: true };
+  if ((remote.generation || 0) > (local.generation || 0)) {
+    // Old idle tabs must not resurrect a discarded game. A win or purchase
+    // made since this tab's base belongs in the current comparison first.
+    if (!covers(base, local) && !covers(remote, local))
+      keepConflict({ ...local, generation: remote.generation }, remote);
+    return { result: remote, incoming: true };
+  }
   const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
   // Equal play stays on disk as-is, even if these cats have different seeds.
   if (b === c) return { result: withPreferences(remote, base, local, remote), incoming: false };
-  const localHasAll = covers(local, remote), remoteHasAll = covers(remote, local);
+  const order = progressOrder(local, remote);
+  const localHasAll = order === 0 || order === 1, remoteHasAll = order === 0 || order === -1;
   let incoming;
   if (emptyGame(remote) && !emptyGame(local)) incoming = false;
   else if (emptyGame(local) && !emptyGame(remote)) incoming = true;
   else if (a === c && localHasAll) incoming = false;
-  else if (a === b && remoteHasAll && remote.revision >= local.revision) incoming = true;
+  else if (a === b && remoteHasAll && (!localHasAll || remote.revision >= local.revision)) incoming = true;
   // A lesson can be dismissed just before the first drag. If that was
   // the only local change and the other page saw it too, keep its board.
   else if (remoteHasAll && remote.revision >= local.revision && local.twists?.length > base.twists?.length &&
@@ -974,24 +1112,48 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
   if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu))
     throw new Error("Incomplete save");
   // body is already serialized and checked. Avoid encoding the Undo history twice.
-  const next = body.slice(0, -1) + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}';
-  if (head.stored) verifiedWrite(SAVE_KEY + ".good", head.raw);
-  else keepBroken(head.raw);
-  verifiedWrite(SAVE_KEY, next);
-  if (head.raw === null) {
-    try { if (!localStorage.getItem(SAVE_KEY + ".good")) verifiedWrite(SAVE_KEY + ".good", next); }
+  const next = seal(body.slice(0, -1) + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}', check);
+  let good = head.good;
+  try {
+    if (head.stored) {
+      good = head.raw.includes(',"checksum":') ? head.raw : seal(head.raw, head.stored);
+      verifiedWrite(SAVE_KEY + ".good", good);
+    } else keepBroken(head.raw);
+    verifiedWrite(SAVE_KEY, next);
+  } catch (e) {
+    // A full local store may still have a working IndexedDB. Never mirror
+    // an uncommitted restore, which would change the generation on retry.
+    if (check.generation === S.generation) mirrorBest(boundedCopy(next, check));
+    throw e;
+  }
+  if (!good || (!head.stored && !storedSave(good))) {
+    try { verifiedWrite(SAVE_KEY + ".good", next); good = next; }
     catch (e) { /* the primary is already durable */ }
   }
+  const best = keepBest(next, check, head.best);
+  // A regressed child can never use the fast path to rotate its parent.
+  const parent = head.readable || head.parent;
+  const safe = !parent || check.generation > (parent.generation || 0) || covers(check, parent);
+  return { raw: next, source: next, good, best, mirror: mirrorRaw, clean: body, revision, writer: saveWriter,
+    verified: true, parent: safe ? check : null };
+}
+function saveSucceeded() {
   saveBlocked = saveWarned = false;
   if (saveNotice === saveWarning || saveNotice === openWarning) saveNotice = "";
   clearSaveWarning();
-  return { raw: next, clean: body, revision, writer: saveWriter, verified: true };
 }
 let clearSaveWarning = () => {}; // installed when the toast queue is available
 function remember(game, origin) {
   game.revision = origin.revision;
   game.writer = origin.writer;
   saveOrigins.set(game, origin);
+  if (origin.verified) saveSucceeded();
+}
+function quarantine(key, raw) {
+  // Never remove the only copy if the rename itself fails.
+  verifiedWrite(snapshotKey(SAVE_KEY + ".damaged."), raw);
+  localStorage.removeItem(key);
+  saveNotice = "One spare save was damaged. Your game is still here.";
 }
 function reconcilePending() {
   const keys = saveKeys(pendingPrefix);
@@ -1004,18 +1166,24 @@ function reconcilePending() {
   }
   for (const key of keys) {
     let base, local;
+    const raw = localStorage.getItem(key);
+    if (raw === null) continue;
     try {
-      const record = JSON.parse(localStorage.getItem(key));
+      const record = readRecord(raw);
       base = parseSave(record.base);
       local = parseSave(record.body);
       local.revision = record.revision || 0;
-      if (!base.stats || !local.stats || !local.pu) throw Error("Incomplete snapshot");
+      if (!Number.isSafeInteger(local.revision) || local.revision < 0 || !base.stats || !local.stats || !local.pu ||
+          (base.generation || 0) !== (local.generation || 0)) throw Error("Incomplete snapshot");
+      base = JSON.parse(saveBody(unpackSave(base, null)));
+      local = unpackSave(local, null);
+      local = { ...JSON.parse(saveBody(local)), revision: local.revision };
     } catch (e) {
-      saveFailed();
-      continue; // keep damaged snapshots without blocking other writers
+      quarantine(key, raw);
+      continue;
     }
     const head = currentSave();
-    if (!head.stored && head.raw !== null && !head.game.revision) continue;
+    protectBranches(head);
     const remote = head.readable ? { ...parseSave(head.body), revision: head.game.revision || 0 } : null;
     const { result } = mergeGame(base, local, remote);
     const merged = saveBody(result);
@@ -1029,7 +1197,8 @@ function changedChoices(card) {
     saveKeys(conflictPrefix).some(key => !card.keys.includes(key)));
 }
 function save(restored = null, card = null, verify = false, checkpoint = false) {
-  if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
+  if (!levelsReady) return false;
+  if (saveBlocked && !restored && !Object.keys(S.stars).length) return saveFailed();
   const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
   const point = checkpoint ? ++checkpointNumber : 0;
   // Save the requested point even if play continues before the lock arrives.
@@ -1048,41 +1217,60 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       if (game[key] && !cleanSpot(data[key])) throw Error("Incomplete board");
     }
   } catch (e) { return saveFailed(); }
+  // A browser may disable localStorage altogether while leaving
+  // IndexedDB usable. Preserve validated earnings there even on hide.
+  let onDisk;
+  try { onDisk = localStorage.getItem(SAVE_KEY); }
+  catch (e) {
+    if (!restored && !emptyGame(data)) mirrorBest(boundedCopy(seal(body, data), data));
+    return saveFailed();
+  }
   if (hiding) {
     if (restored) return false;
     try {
       const base = saveOrigins.get(S)?.clean || saveBody(freshSave());
-      const raw = localStorage.getItem(SAVE_KEY);
-      const missing = raw === null || (raw !== submitted?.raw && emptyGame(storedSave(raw) || freshSave()));
+      const missing = onDisk === null || (onDisk !== submitted?.raw && emptyGame(storedSave(onDisk) || freshSave()));
       if (body !== base || (missing && !emptyGame(S))) {
-        const text = JSON.stringify({ base, body, revision: submitted?.revision || 0 });
+        const text = seal(JSON.stringify({ base, body, revision: submitted?.revision || 0 }), data);
         if (localStorage.getItem(lastPending) !== text) {
           const previous = lastPending;
           const key = snapshotKey(pendingPrefix);
           archive(key, text);
           lastPending = key;
-          if (previous && localStorage.getItem(previous) && JSON.parse(localStorage.getItem(previous)).base === base)
+          if (previous && localStorage.getItem(previous) && readRecord(localStorage.getItem(previous)).base === base)
             localStorage.removeItem(previous);
         }
       }
       return true;
-    } catch (e) { return saveFailed(); }
+    } catch (e) {
+      mirrorBest(boundedCopy(seal(body, data), data));
+      return saveFailed();
+    }
   }
   return saveLock(() => {
     if (owner !== S || epoch !== saveEpoch || (point && point !== checkpointNumber)) return false;
     reconcilePending();
     const origin = saveOrigins.get(S);
     // The usual drag has the same verified parent. No need to unpack it again.
-    if (!restored && !verify && origin === submitted && origin?.verified &&
-        localStorage.getItem(SAVE_KEY) === origin.raw) {
+    if (!restored && !verify && origin === submitted && origin?.parent &&
+        localStorage.getItem(SAVE_KEY) === origin.raw && localStorage.getItem(bestKey) === origin.best &&
+        localStorage.getItem(SAVE_KEY + ".good") === origin.good && mirrorRaw === origin.mirror) {
       if (body !== origin.clean || saveWarned)
-        remember(S, publish({ raw: origin.raw, stored: true, game: origin }, body, 0, data));
+        remember(S, publish({ ...origin, stored: true, game: origin }, body, 0, data));
       return true;
     }
     const head = currentSave();
+    protectBranches(head);
     if (restored) {
+      // A comparison can only discard the exact branches on its card.
+      // Pending wins recovered while she was reading require a fresh look.
+      if (!card?.choices && (liveConflict || saveKeys(conflictPrefix).length)) {
+        deferredGames.clear();
+        offerConflict();
+        if (overlay?.choices) return false;
+      }
       if (head.raw !== (card?.head !== undefined ? card.head : submitted?.raw ?? null) ||
-          changedChoices(card)) {
+          (!card?.choices && head.source !== (submitted?.source ?? null)) || changedChoices(card)) {
         if (card) card.conflicted = true;
         savePending = true;
         return false;
@@ -1108,15 +1296,14 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       const origin = saveOrigins.get(S);
       if (!origin.raw || localStorage.getItem(SAVE_KEY) !== origin.raw) return saveFailed();
       if (origin.raw === head.raw) verifiedWrite(SAVE_KEY, origin.raw);
-      saveWarned = false;
-      clearSaveWarning();
+      saveSucceeded();
     }
     return saved;
   });
 }
 function writeSave(head, body) {
   const origin = saveOrigins.get(S);
-  if (origin?.raw === head.raw || !head.readable) {
+  if ((origin?.raw === head.raw && origin?.source === head.source) || !head.readable) {
     if (body === origin?.clean && !origin.moved && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
     remember(S, publish(head, body, origin?.revision));
     return true;
@@ -1140,12 +1327,13 @@ function writeSave(head, body) {
   return true;
 }
 let lastPending = "";
+let S = loadSave();
 function checkBootSpots(version) {
   boardVersion = version;
   const origin = saveOrigins.get(S);
   if (!origin) return;
   protectSpots(S, origin.bootSpots);
-  const old = storedSave(origin.raw)?.spot;
+  const old = storedSave(origin.source)?.spot;
   if (S.spot && old && old.level !== S.spot.level && !saveNotice)
     saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
   delete origin.bootSpots;
@@ -1191,6 +1379,7 @@ function makeCode(game = S) {
     x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
   if (game.textSize) data.x.push(game.textSize);
   if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
+  if (game.daily.paid?.length) data.paid = game.daily.paid;
   if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
   const own = new Uint8Array(ROOM_OWN_BYTES);
@@ -1220,28 +1409,40 @@ function makeCode(game = S) {
 
 // Find the code inside whatever was pasted. Line breaks and spaces inside it are fine, and so are
 // words before or after it ("my code: BEAN-... thanks!"). The check digits must still match.
-function findCode(text) {
-  const flat = String(text).replace(/\s+/g, "");
-  for (let at = flat.indexOf("BEAN-"); at >= 0; at = flat.indexOf("BEAN-", at + 1)) {
-    const rest = flat.slice(at + 5);
-    const ends = [];                                   // every place the code could end: a dash and four check digits
-    for (let i = rest.indexOf("-"); i >= 0; i = rest.indexOf("-", i + 1)) if (/^[0-9a-f]{4}$/.test(rest.slice(i + 1, i + 5))) ends.push(i);
-    for (const i of ends.reverse()) {                  // longest first
-      const body = rest.slice(0, i);
-      if (/^[A-Za-z0-9_-]+$/.test(body) && codeSum(body) === rest.slice(i + 1, i + 5)) return body;
+const maxBackupText = 131072;
+function findCode(text, decode = body => body) {
+  text = String(text);
+  if (text.length > maxBackupText) return null;
+  const flat = text.replace(/\s+/g, "");
+  // One rolling checksum per plausible JSON start. Bound both scanning
+  // and decoding, including pasted runs of fake prefixes or check digits.
+  let work = 4 * maxBackupText;
+  for (let at = flat.indexOf("BEAN-"); at >= 0; at = flat.indexOf("BEAN-", at + 5)) {
+    const start = at + 5;
+    if (flat[start] !== "e") continue; // every exported JSON object starts with {
+    let sum = 0;
+    for (let i = start; i < flat.length && /[A-Za-z0-9_-]/.test(flat[i]); i++) {
+      if (--work < 0) return null;
+      if (flat[i] === "-" && sum.toString(16).padStart(4, "0") === flat.slice(i + 1, i + 5)) {
+        if ((work -= i - start) < 0) return null;
+        try {
+          const body = flat.slice(start, i);
+          const data = JSON.parse(new TextDecoder().decode(unb64(body)));
+          const got = data?.v === 1 && decode(body, data);
+          if (got) return got;
+        } catch (e) { /* a name or damaged code may precede the real one */ }
+      }
+      sum = (sum * 31 + flat.charCodeAt(i)) & 65535;
     }
   }
   return null;
 }
 
-// Returns a full save made from the code, or null if the code is damaged or not one of ours.
 function readCode(text) {
   if (!levelsReady || !LEVELS.length) { toast("Levels could not load. Please reopen the game to restore."); return null; }
-  const body = findCode(text);
-  if (!body) return null;
-  let d;
-  try { d = JSON.parse(new TextDecoder().decode(unb64(body))); } catch (e) { return null; }
-  if (!d || d.v !== 1) return null;
+  return findCode(text, (_, data) => decodeSave(data));
+}
+function decodeSave(d) {
   const count = (v, max) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
   const out = freshSave();
   out.setup = true;
@@ -1268,7 +1469,7 @@ function readCode(text) {
   out.hammerGot = d.hg === 1;
   refundHammers(out);
   // Lists keep only the ids this game knows, each one once. Older codes have no "ck", "nk" or "ns": those start empty.
-  const known = (list, ok) => (Array.isArray(list) ? list : []).filter((id, i, all) => ok(id) && all.indexOf(id) === i);
+  const known = (list, ok) => [...new Set(Array.isArray(list) ? list : [])].filter(ok);
   out.hero = HEROES.includes(d.h) ? d.h : "k";
   out.cats = known(d.ck, k => HEROES.includes(k) && CAT_STARS[k] > 0);
   keepHero(out);                                      // the cat she had as her own stays hers
@@ -1279,6 +1480,7 @@ function readCode(text) {
   out.neck = out.necks.includes(d.nk) ? d.nk : "";
   out.wear = cleanWear(d.w, out);                     // older codes have no "w": the other cats wear nothing
   if (Array.isArray(d.d)) out.daily = { ...out.daily, last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
+  if (d.paid) out.daily.paid = paidDays(d.paid);
   if (Number.isInteger(d.d?.[2]) && Math.abs(d.d[2]) <= 840) out.daily.zone = d.d[2];
   const x = Array.isArray(d.x) ? d.x : [1, 1, 0, 0, 1, 0, 0];
   out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
@@ -1371,11 +1573,33 @@ function dailyIndex() {
   save();
   return S.daily.pick;
 }
-// Keep the latest rewarded local date, even on a flight back across midnight.
-// The pillow still opens for practice on earlier dates.
-const dailyDone = () => /^\d{4}-\d\d-\d\d$/.test(S.daily.last) && S.daily.last >= todayKey();
+// Remember paid calendar days as inclusive runs. A short rollback is
+// travel (practice only). A larger correction can start a new streak,
+// but jumping back and forth never pays for the same date twice.
+function dayNumber(key) {
+  return /^\d{4}-\d\d-\d\d$/.test(key) ? Date.parse(key + "T00:00:00Z") / 86400000 : NaN;
+}
+function paidDays(list) {
+  const runs = Array.isArray(list) ? list.filter(r => Array.isArray(r) && r.length === 2 &&
+    r.every(Number.isSafeInteger) && r[0] <= r[1]).sort((a, b) => a[0] - b[0]) : [];
+  const out = [];
+  for (const [start, end] of runs) {
+    const last = out[out.length - 1];
+    if (last && start <= last[1] + 1) last[1] = Math.max(last[1], end);
+    else out.push([start, end]);
+  }
+  // Even after years of gaps, retain a conservative lower bound.
+  if (out.length > 512) out.splice(0, out.length - 511, [out[0][0], out[out.length - 512][1]]);
+  return out;
+}
+function dailyDone() {
+  const today = dayNumber(todayKey()), last = dayNumber(S.daily.last);
+  return last >= today && last - today < Math.max(3, S.daily.paid ? 0 : S.daily.streak || 0) ||
+    !!S.daily.paid?.some(([a, b]) => a <= today && today <= b);
+}
 function dailyStreak() {
   if (dailyDone()) return S.daily.streak || 1;
+  if (S.daily.last > todayKey()) return 0;
   const y = new Date(); y.setDate(y.getDate() - 1);
   if (S.daily.last === todayKey(y)) return S.daily.streak || 0;
   // A trip east can skip a calendar day. Also check the last win's zone.
@@ -1390,7 +1614,10 @@ function dailyStreak() {
 // day of the gift week (day 7 rounds off a week), and her cat brings today's gift (room.js).
 function markDaily() {
   if (dailyDone()) return false;
-  S.daily = Object.assign({}, S.daily, { last: todayKey(), streak: dailyStreak() + 1, zone: new Date().getTimezoneOffset() });
+  const today = dayNumber(todayKey()), last = dayNumber(S.daily.last);
+  const prior = S.daily.paid || (Number.isFinite(last) ? [[last - Math.max(1, S.daily.streak) + 1, last]] : []);
+  const paid = paidDays([...prior, [today, today]]);
+  S.daily = Object.assign({}, S.daily, { last: todayKey(), paid, streak: dailyStreak() + 1, zone: new Date().getTimezoneOffset() });
   S.stats.best = Math.max(S.stats.best, S.daily.streak);
   const day = S.gift.day >= 7 ? 1 : S.gift.day + 1;
   S.gift = Object.assign({}, S.gift, { day, weeks: S.gift.weeks + (day === 7 ? 1 : 0), waiting: (S.gift.waiting || 0) + 1 });

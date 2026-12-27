@@ -9,12 +9,13 @@ const load = path => {
   if (!files.has(path)) files.set(path, read(path));
   return files.get(path);
 };
-function tab(store, random) {
-  const w = page({ style: { width: 375, height: 812 } }, load);
+function tab(store, random = Math.random, indexedDB, source = load) {
+  const w = page({ style: { width: 375, height: 812 } }, source);
+  w.indexedDB = indexedDB;
   Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame() {}, setInterval() {}, setTimeout() {} });
   const run = code => vm.runInContext(code, w);
   run("Math.random = random");
-  w.runTags(load("index.html"));
+  w.runTags(source("index.html"));
   run("opening = null; S.music = S.sound = false");
   return run;
 }
@@ -27,15 +28,18 @@ function invariant(before, after, action) {
   assert(after.coins + after.spent >= before.coins + before.spent, "earned coins rolled back");
   if (action !== "buy") assert(after.coins >= before.coins, "balance dropped");
 }
+function storage(data = new Map()) {
+  return {
+    get length() { return data.size; }, key: i => [...data.keys()][i], getItem: k => data.get(k) ?? null,
+    setItem(k, v) { if (this.full) throw Error("full"); data.set(k, String(v)); }, removeItem: k => data.delete(k)
+  };
+}
 async function simulate(seed) {
   let state = seed;
   const random = () => ((state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296);
   const pick = n => Math.floor(random() * n);
   const data = new Map();
-  const store = {
-    get length() { return data.size; }, key: i => [...data.keys()][i], getItem: k => data.get(k) ?? null,
-    setItem(k, v) { if (this.full) throw Error("full"); data.set(k, String(v)); }, removeItem: k => data.delete(k)
-  };
+  const store = storage(data);
   const tabs = [tab(store, random)];
   tabs[0]('S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home"; S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = 3; save()');
   const key = tabs[0]("SAVE_KEY"), backup = tabs[0]("makeCode()");
@@ -49,6 +53,17 @@ async function simulate(seed) {
   // the other tab stale, including across a win, purchase or restore.
   const deck = "win win settings buy buy kill hide full wipe update restore".split(" ");
   const actions = deck.concat(deck), trace = [];
+  // Flip a byte in each real primary. Even parseable mutations to keys,
+  // counts, settings and the mark itself must be rejected.
+  const bytes = Buffer.from(store.getItem(key));
+  bytes[(Math.imul(seed, 2654435761) >>> 0) % bytes.length] ^= 1 + seed % 255;
+  const damaged = bytes.toString();
+  assert.equal(tabs[0]("storedSave(" + JSON.stringify(damaged) + ")"), null);
+  const original = store.getItem(key);
+  store.setItem(key, damaged);
+  assert.equal(tabs[0]("starSum(loadSave())"), 3675);
+  store.setItem(key, original);
+  tabs[0]('saveNotice = ""');
   let before = disk();
   while (actions.length) {
     const [action] = actions.splice(pick(actions.length), 1), i = pick(2);
@@ -95,8 +110,230 @@ async function simulate(seed) {
     } catch (e) { throw Error(trace.join(" ") + " / " + e.message); }
   }
 }
+// Exercise the release writer itself. No checkout or network access.
+function legacy46(path) {
+  const git = "/Library/Developer/CommandLineTools/usr/bin/git";
+  return require("node:child_process").execFileSync(require("node:fs").existsSync(git) ? git : "git",
+    ["show", "d574fa4:" + path], { encoding: "utf8", maxBuffer: 8e6 });
+}
+const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
+  S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
+const finish = `for (const [id, r, c] of solutions[levelIndex]) doStep(beds.find(b => b.id === id), r, c);
+  if (overlay?.kind !== "win") throw Error("bad solution"); goHome()`;
+function database(mode) {
+  const jobs = [], db = {
+    drain() { while (jobs.length) jobs.shift()(); },
+    open() {
+      if (mode === "throws") throw Error("disabled");
+      const open = {};
+      jobs.push(() => {
+        if (mode === "denied") return open.onerror();
+        open.result = {
+          close() {}, createObjectStore() { db.created = true; },
+          transaction(name, access) {
+            assert.equal(access, "readwrite");
+            const tx = { objectStore: () => ({
+              get() {
+                const get = {};
+                jobs.push(() => {
+                  get.result = db.raw;
+                  get.onsuccess();
+                  if (mode === "quota") tx.onabort(); else tx.oncomplete();
+                });
+                return get;
+              },
+              put(raw) { if (mode === "quota") throw Error("quota"); db.raw = raw; }
+            }) };
+            return tx;
+          }
+        };
+        if (!db.created) open.onupgradeneeded();
+        open.onsuccess();
+      });
+      return open;
+    }
+  };
+  return db;
+}
+async function audit() {
+  // 1. A v46 win cannot be acknowledged. Its hide journal can still
+  // rescue the turn as soon as storage accepts writes again.
+  const phone = storage(), old = tab(phone, Math.random, undefined, legacy46);
+  old(setup);
+  const key = old("SAVE_KEY"), best = key + ".best", good = key + ".good";
+  phone.full = true;
+  old("startLevel(1225); overlay = null;" + finish);
+  assert.equal(old("totalStars()"), 3603);
+  old('document.hidden = true; document.dispatchEvent(new Event("visibilitychange"))');
+  assert(!old("saveKeys(pendingPrefix).length"), "full v46 storage unexpectedly wrote a journal");
+  phone.full = false;
+  old('document.dispatchEvent(new Event("visibilitychange"))');
+  assert.equal(old("saveKeys(pendingPrefix).length"), 1);
+  old('window.dispatchEvent(new Event("pagehide"))');
+  assert.equal(old("saveKeys(pendingPrefix).length"), 1);
+  assert.equal(tab(phone)("totalStars()"), 3603);
+
+  // 2. Regression even without a checksum. Neither a settings edit
+  // nor a higher revision is evidence that the missing wins are stale.
+  const game = storage(), a = tab(game);
+  a(setup);
+  const pristine = game.getItem(key), full = JSON.parse(pristine);
+  assert.deepEqual(full.counts, [1225, 3600, 0]);
+  for (const marked of [false, true]) for (const empty of [false, true]) {
+    const copy = JSON.parse(pristine);
+    if (empty) copy.stars = {}; else delete copy.stars[512];
+    copy.revision += 5;
+    if (!marked) { delete copy.counts; delete copy.checksum; }
+    const broken = JSON.stringify(copy);
+    game.setItem(key, broken); game.setItem(good, pristine); game.removeItem(best);
+    const b = tab(game);
+    assert.equal(b("totalStars()"), 3600);
+    assert(!b("overlay?.choices"));
+    assert(b("S.calm = !S.calm; save()"));
+    assert.equal(game.getItem(key + ".broken"), broken);
+    for (const slot of [key, good, best]) assert.equal(JSON.parse(game.getItem(slot)).counts[0], 1225);
+  }
+  const legacy = storage();
+  const earlier = { revision: 1, coins: 100, stars: { 0: 3 } };
+  legacy.setItem(good, JSON.stringify(earlier));
+  legacy.setItem(key, JSON.stringify({ ...earlier, revision: 2, coins: 80, pu: { treat: 2 } }));
+  assert(tab(legacy)("S.coins === 80 && S.pu.treat === 2 && !overlay"));
+  const bestBefore = game.getItem(best);
+  const live = tab(game);
+  live("S.shapes = !S.shapes; save()");
+  assert.equal(game.getItem(best), bestBefore);
+  live("S.stars[1225] = 3; save()");
+  assert.equal(JSON.parse(game.getItem(best)).counts[1], 3603);
+  for (const slot of [key, good]) game.setItem(slot, "{");
+  assert.equal(tab(game)("totalStars()"), 3603);
+
+  // 3. Interrupt the lock, hide and damage all regular copies. An
+  // older restore must see the pending win before it can replace it.
+  const interrupted = storage(), writer = tab(interrupted);
+  writer(setup);
+  writer(`window.older = readCode(makeCode());
+    for (let i = 1100; i < 1225; i++) delete older.stars[i];
+    startLevel(1225); overlay = null;
+    navigator.locks = { request: () => new Promise(() => {}) };` + finish + "; saveOnHide()");
+  assert.equal(writer("saveKeys(pendingPrefix).length"), 1);
+  for (const slot of [key, good, best]) interrupted.setItem(slot, "{bad");
+  const older = writer("makeCode(older)");
+  const recover = tab(interrupted);
+  assert.equal(recover("totalStars()"), 3603);
+  assert.equal(recover("starSum(loadSave())"), 3603);
+  assert(!recover("saveBlocked"));
+  // A pending write arriving after the card was drawn invalidates it.
+  recover("window.older = readCode(" + JSON.stringify(older) + ")");
+  recover(`screen = "backup"; overlay = { kind: "loadsave", t: 1, got: older };
+    const base = saveBody(S), body = saveBody({ ...S, stars: { ...S.stars, 1226: 3 } });
+    localStorage.setItem(pendingPrefix + "late", JSON.stringify({ base, body }))`);
+  await recover("useSave(overlay.got)");
+  assert.equal(recover("totalStars()"), 3606);
+  assert(recover("overlay?.error || overlay?.choices"));
+
+  // 4. Idle, focus, pageshow and hide retry the whole dirty game.
+  for (const event of ["idle", "focus", "pageshow", "pagehide"]) {
+    const store = storage(), run = tab(store);
+    run(setup); store.full = true;
+    for (let n = 1225; n <= 1227; n++) run("startLevel(" + n + "); overlay = null;" + finish + "; updateToast(0); dismissToast()");
+    assert(run("saveWarned"));
+    assert(!await run("savedForUpdate()"));
+    store.full = false;
+    if (event === "idle") run("checkStorage()");
+    else run('window.dispatchEvent(new Event("' + event + '"))');
+    if (event !== "pagehide") assert(!run("saveWarned"));
+    assert.equal(tab(store)("totalStars()"), 3609);
+  }
+  // 5. Finish the last move after another tab restores. The rejected
+  // generation must remain playable from the comparison, even on reboot.
+  const shared = storage(), left = tab(shared);
+  left(setup);
+  const right = tab(shared);
+  left(`startLevel(1225); overlay = null;
+    const steps = solutions[levelIndex];
+    for (const [id, r, c] of steps.slice(0, -1)) doStep(beds.find(b => b.id === id), r, c);
+    press = { id: 1 }`);
+  right("adoptNewSave()");
+  await right("useSave(readCode(makeCode()))");
+  left(`{ const [id,r,c] = steps.at(-1); doStep(beds.find(b => b.id === id), r, c); }
+    press = null; goHome(); adoptNewSave()`);
+  assert(left("overlay?.choices?.some(g => starSum(g) === 3603)"));
+  const reopened = tab(shared);
+  assert(reopened("overlay?.choices?.some(g => starSum(g) === 3603)"));
+  await reopened("useSave(overlay.choices.find(g => starSum(g) === 3603))");
+  assert.equal(tab(shared)("totalStars()"), 3603);
+
+  // 6-8. Quarantine, bounded search through a misleading name, and
+  // a corrected clock including a backup and a second jump forward.
+  const test = tab(storage());
+  test(setup);
+  test(`localStorage.setItem(pendingPrefix + "bad", "{bad"); adoptNewSave(); updateToast(0); dismissToast()`);
+  assert(test('saveKeys(SAVE_KEY + ".damaged.").some(k => localStorage.getItem(k) === "{bad")'));
+  assert(await test("savedForUpdate()"));
+  const start = performance.now();
+  assert.equal(test('readCode("BEAN-0000-".repeat(800))'), null);
+  assert(performance.now() - start < 250, "slow malformed input");
+  assert.equal(test(`S.player = "BEAN-a-0061"; readCode(S.player + "\\n" + makeCode()).player`), "BEAN-a-0061");
+  assert.equal(test(`{ const fake = b64(new TextEncoder().encode('{"v":2}'));
+    readCode("BEAN-" + fake + "-" + codeSum(fake) + " " + makeCode()).player; }`), "BEAN-a-0061");
+  test(`const Real = Date; window.day = "2026-12-27";
+    window.Date = class extends Real { constructor(...args) { super(...(args.length ? args : [day + "T12:00:00"])); } }`);
+  for (const [day, pay] of [["2026-12-27", true], ["2027-12-28", true], ["2026-12-27", false],
+    ["2026-12-28", true], ["2027-12-28", false], ["2026-12-28", false], ["2026-12-29", true]]) {
+    assert.equal(test('window.day = "' + day + '"; markDaily()'), pay);
+    test("S = readCode(makeCode())");
+  }
+  assert.equal(test("S.gift.waiting"), 4);
+
+  for (const mode of ["missing", "throws", "denied", "quota", "present", "slow"]) {
+    const db = mode === "missing" ? undefined : database(mode);
+    const store = storage(), run = tab(store, Math.random, db);
+    run(setup);
+    if (mode !== "slow") db?.drain();
+    assert(run("S.stars[1225] = 3; save() && !saveWarned && !saveWriters"));
+    db?.drain();
+    assert(!run("saveWarned || saveNotice"));
+    if (!["present", "slow"].includes(mode)) continue;
+    assert.equal(db.raw, store.getItem(best));
+    const saved = db.raw;
+    const denied = storage();
+    denied.getItem = () => { throw Error("denied"); };
+    const offline = tab(denied, Math.random, db);
+    db.drain();
+    assert.equal(offline("totalStars()"), 3603);
+    offline("S.stars[1226] = 3; save()");
+    db.drain();
+    assert.equal(JSON.parse(db.raw).counts[1], 3606);
+    db.raw = saved;
+    const full = storage();
+    full.full = true;
+    const noSpace = tab(full, Math.random, db);
+    db.drain();
+    assert.equal(noSpace("totalStars()"), 3603);
+    full.full = false;
+    noSpace("checkStorage()"); db.drain();
+    assert.equal(tab(full)("totalStars()"), 3603);
+    db.raw = "{";
+    tab(store, Math.random, db); db.drain();
+    assert.equal(db.raw, saved);
+    const lost = storage(), rescue = tab(lost, Math.random, db);
+    assert.equal(rescue("totalStars()"), 0);
+    db.drain();
+    assert.equal(rescue("totalStars()"), 3603);
+    assert.equal(tab(lost)("totalStars()"), 3603);
+    const slow = tab(lost, Math.random, db);
+    await slow("useSave({ ...freshSave(), setup: true })");
+    db.drain();
+    assert.equal(slow("totalStars()"), 0);
+    assert.equal(JSON.parse(db.raw).counts[1], 0);
+    assert.equal(JSON.parse(db.raw).generation, 1);
+  }
+  console.log("Save audit reproductions passed");
+}
+
 (async () => {
-  const first = +(process.argv[2] || 1), last = +(process.argv[3] || 300), failures = [];
+  const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
+  if (first === 1) await audit();
   for (let seed = first; seed <= last; seed++) {
     try { await simulate(seed); }
     catch (e) { failures.push(seed); if (failures.length <= 5) console.error(seed, e.message); }

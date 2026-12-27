@@ -49,12 +49,12 @@
       return res;
     }
     let network, calls = 0, expire;
-    let tabs = [], tookOver = 0, grace = false;
+    let tabs = [], tookOver = 0, grace = false, elapsed = 0;
     const worker = { addEventListener: (kind, fn) => { events[kind] = fn; },
       clients: { matchAll: async () => tabs }, skipWaiting: async () => { tookOver++; } };
-    const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", source + "\nreturn CACHE;")(
+    const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", "performance", source + "\nreturn CACHE;")(
       worker, caches, async req => { calls++; return network(url(req)); }, SiteRequest,
-      (fn, ms, result) => { assert.equal(ms, grace ? 10000 : 3000); expire = () => fn(result); }, () => {});
+      (fn, ms, result) => { assert.equal(ms, grace ? 2000 : 3000); expire = () => { elapsed += ms; fn(result); }; }, () => {}, { now: () => elapsed });
     function run(kind) {
       let promise;
       events[kind]({ waitUntil: work => { promise = work; } });
@@ -103,27 +103,42 @@
     assert.equal(tookOver, 0, "a broken download replaced the game");
     await run("install");
     assert.equal(tookOver, 1, "a finished download never took over");
-    // An open page gets time to finish loading, then the release still steps in.
-    tabs = [{}]; grace = true; expire = null;
+    // One unanswered visible page holds the release for ten minutes.
+    grace = true;
+    const tick = async () => {
+      while (!expire) await new Promise(resolve => setImmediate(resolve));
+      const run = expire; expire = null; run();
+      await new Promise(resolve => setImmediate(resolve));
+    };
+    tabs = [{ id: "legacy", visibilityState: "visible" }]; expire = null;
     const staged = run("install");
-    while (!expire) await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 299; i++) await tick();
     assert.equal(tookOver, 1);
-    expire(); await staged;
-    assert.equal(tookOver, 2, "an open tab held back the update");
+    await tick(); await staged;
+    assert.equal(tookOver, 2, "a visible legacy tab held back the update past ten minutes");
     // A saving page can veto activation, then acknowledge without waiting.
     let signal;
-    tabs = [{ postMessage(message, [port]) {
+    tabs = [{ id: "new", postMessage(message, [port]) {
       assert.equal(message, "prepare-update"); signal = port; port.postMessage("saving");
     } }];
     const busy = run("install");
     while (!signal) await new Promise(resolve => setImmediate(resolve));
     await new Promise(resolve => setTimeout(resolve, 10));
-    expire(); await busy; assert.equal(tookOver, 2);
+    for (let i = 0; i < 5; i++) await tick();
+    await busy; assert.equal(tookOver, 2);
     signal = null;
     const ready = run("install");
     while (!signal) await new Promise(resolve => setImmediate(resolve));
     signal.postMessage("ready and saved");
-    await ready; assert.equal(tookOver, 3);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    await tick(); await ready; assert.equal(tookOver, 3);
+    for (const state of ["hidden", "frozen", "closed"]) {
+      tabs = [{ id: "a", visibilityState: "visible" }, { id: "b", visibilityState: "hidden" }];
+      const before = tookOver, waiting = run("install");
+      await tick(); assert.equal(tookOver, before);
+      tabs = state === "closed" ? [] : [{ id: "a", visibilityState: state === "hidden" ? state : "visible", lifecycleState: state }];
+      await tick(); await waiting; assert.equal(tookOver, before + 1);
+    }
     grace = false;
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
@@ -361,6 +376,7 @@
     window.__selftestPrepare = win => {
       try {
         Object.defineProperty(win, "localStorage", { configurable: true, get: () => store });
+        Object.defineProperty(win, "indexedDB", { configurable: true, value: undefined });
         Object.defineProperty(win, "sessionStorage", { configurable: true, get: () => store });
         if (win.localStorage !== store) return false;
         const proto = win.Storage && win.Storage.prototype;      // the real storage: writes are refused
@@ -406,7 +422,7 @@
     g.fr.style.width = w + "px"; g.fr.style.height = h + "px"; g.w = w; g.h = h;
     showStage(w, h, label);
     g.win.__safe = safe || { t: 0, b: 0 };
-    g.ev("safeArea = function () { return window.__safe; }");  // pretend there is a notch and a home bar
+    g.ev("safeArea = function () { return { ...window.__safe, t: window.__safe.t + saveInset }; }");  // pretend there is a notch and a home bar
     g.ev("resize()");
     if (g.ev("W") !== w || g.ev("H") !== h) {                   // the frame had not caught up yet: set it by hand
       g.ev(`W = ${w}; H = ${h}; cv.width = ${w}; cv.height = ${h}; ctx.setTransform(1, 0, 0, 1, 0, 0); layout();`);
@@ -465,6 +481,9 @@
     // Start from this save, quiet, with nothing open. The save goes in through the game's own
     // loadSave(), the way a real (maybe older) save does, so new fields get filled in.
     reset(json, calm) {
+      // A new fixture is a different phone. Reloads retain all its copies.
+      if (json !== localStorage.getItem(SAVE_KEY)) localStorage.clear();
+      saveNotice = ""; saveWarned = savePending = false;
       localStorage.setItem(SAVE_KEY, json); S = loadSave();
       S.sound = false; S.music = false; S.calm = !!calm;
       overlay = null; toastMsg = null; paused = false; aim = null; thinking = null; drag = null; press = null;
@@ -765,7 +784,7 @@
       check(S.pu[pu.id] === count + 1, "consumable count");
       S.timer = false;
       check(!shopList("help").some(q => q.id === "snooze"), "relaxed Snooze");
-      S.coins = 35;
+      S.spent += S.coins - 35; S.coins = 35;
       const fave = pick("hat", "flower");
       shopFavorite(fave); shopAction(fave.id);
       check(!overlay && S.coins === 35 && !shopOwned(fave), "unaffordable purchase");
@@ -1485,11 +1504,15 @@
       if (save() || localStorage.getItem(SAVE_KEY) !== raw) return "invalid save replaced progress";
       localStorage.setItem(SAVE_KEY, "{bad");
       S = loadSave();
+      if (S.coins !== 100) return "lost the best copy";
+      localStorage.removeItem(bestKey);
+      S = loadSave();
       if (S.coins !== 88 || localStorage.getItem(SAVE_KEY + ".broken") !== "{bad") return "missing last good save or raw text";
       if (!save() || parseSave(localStorage.getItem(SAVE_KEY)).coins !== 88 ||
           parseSave(localStorage.getItem(SAVE_KEY + ".good")).coins !== 88) return "recovery lost the working copy";
       localStorage.setItem(SAVE_KEY, "{bad");
       localStorage.removeItem(SAVE_KEY + ".good");
+      localStorage.removeItem(bestKey);
       S = loadSave();
       if (save() || localStorage.getItem(SAVE_KEY) !== "{bad") return "fresh save replaced unreadable progress";
       const write = localStorage.setItem;
@@ -2225,7 +2248,7 @@
       };
       try {
         size(390, 844, 47, 34);
-        this.reset('{"setup":true,"stars":{"1225":2}}', true);
+        this.reset('{"setup":true,"stars":{"1225":2},"coins":60}', true);
         check(!S.shapes && S.textSize === 0);
         card("settings");
         for (const size of [1, 2, 0]) {
@@ -2438,6 +2461,7 @@
           window.matchMedia = query => ({ matches: matches && query === "(prefers-reduced-motion: reduce)" });
           localStorage.removeItem(SAVE_KEY);
           localStorage.removeItem(SAVE_KEY + ".good");
+          localStorage.removeItem(bestKey);
           S = loadSave();
           if (S.calm !== matches || unpackSave({ setup: true, stars: {}, coins: 60 }).calm) return "Motion default changed an old save";
           flipSetting("calm")();
@@ -2829,6 +2853,7 @@
       if (slides !== 1 || levelIndex !== 934 || undoStack.length !== 1) return "new Continue lost";
       startLevel(934, true);
       if (!isDaily || slides !== 1 || undoStack.length !== 1) return "new Daily lost";
+      delete old.counts; delete old.checksum; // build an unmarked legacy fixture
       delete old.spot.layout; delete old.dailySpot.layout;
       old.preservedSpots = [old.spot];
       this.reset(JSON.stringify(old));
@@ -2910,7 +2935,7 @@
       const first = localStorage.getItem(SAVE_KEY);
       startLevel(0);
       if (localStorage.getItem(SAVE_KEY) !== first) return "empty spot claimed a revision";
-      const other = { ...JSON.parse(first), track: 12, music: true, shapes: true, timer: true, calm: true,
+      const other = { ...parseSave(first), track: 12, music: true, shapes: true, timer: true, calm: true,
         hat: "bow", meow: 2, sound: true, writer: "settings", revision: S.revision + 1 };
       localStorage.setItem(SAVE_KEY, JSON.stringify(other));
       window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY }));
@@ -2967,7 +2992,8 @@
       const queued = save();
       saveOnHide(); saveOnHide();
       if (localStorage.getItem(SAVE_KEY) !== before || saveKeys(pendingPrefix).length !== 1) return "pagehide published or duplicated a save";
-      const win = JSON.stringify({ ...JSON.parse(before), stars: { 0: 3 }, coins: 85, writer: "winner", revision: S.revision + 1 });
+      const winner = { ...parseSave(before), stars: { 0: 3 }, coins: 85, writer: "winner", revision: S.revision + 1 };
+      const win = seal(JSON.stringify(winner), winner);
       localStorage.setItem(SAVE_KEY, win);
       queue.shift()(); await queued;
       if (localStorage.getItem(SAVE_KEY) !== win) return "cancelled callback displaced the win";
@@ -3016,6 +3042,7 @@
       startLevel(0); doStep(beds[0], 1, 0); goHome();
       const game = JSON.parse(localStorage.getItem(SAVE_KEY));
       if (!sameValue(game.preservedSpots?.[0], spot)) return "replacement lost an incompatible spot";
+      delete game.counts; delete game.checksum;
       game.spot.version = 9;
       this.reset(JSON.stringify(game));
       S.track = 15; save();
@@ -3418,6 +3445,56 @@
       } finally { [W, H] = dims; layout(); }
     },
   });
+  /* ----- Save integrity, interrupted restores and automatic retry ----- */
+  Object.assign(saveFixChecks, {
+    integrityAndRetry() {
+      S.setup = true; S.stars[0] = 3; save();
+      S.stars[1] = 3; save();
+      const original = localStorage.getItem(SAVE_KEY), broken = JSON.parse(original);
+      delete broken.stars[1];
+      localStorage.setItem(SAVE_KEY, JSON.stringify(broken));
+      S = loadSave(); adoptNewSave();
+      if (totalStars() !== 6 || localStorage.getItem(SAVE_KEY + ".broken") !== JSON.stringify(broken))
+        return "a valid-looking edit cost a win";
+      const write = localStorage.setItem;
+      try {
+        localStorage.setItem = () => { throw Error("full"); };
+        S.stars[2] = 3; save(); updateToast(0); dismissToast(); render();
+        const info = Array.from(document.getElementById("spoken").parentNode.children).find(el => el.id === "accessInfo");
+        if (!saveWarned || !saveInset || !info.textContent.includes(unsavedLabel)) return "no warning after dismissal";
+        S.stars[3] = 3; save(); checkStorage();
+      } finally { localStorage.setItem = write; }
+      checkStorage(); render();
+      if (saveWarned || saveInset || starSum(loadSave()) !== 12) return "idle retry missed progress";
+    },
+    async pendingRepair() {
+      S.setup = true; S.stars[0] = 3; save();
+      const code = makeCode();
+      S.stars[1] = 3; saveOnHide();
+      for (const key of [SAVE_KEY, SAVE_KEY + ".good", bestKey]) localStorage.setItem(key, "{");
+      S = loadSave(); screen = "backup";
+      overlay = { kind: "loadsave", got: readCode(code), t: 1, delay: 0 };
+      await useSave(overlay.got);
+      if (starSum(loadSave()) !== 6 || !overlay?.error || totalStars() !== 6) return "restore beat the pending win";
+      overlay = null; screen = "home"; saveNotice = "";
+      localStorage.setItem(pendingPrefix + "bad", "{bad");
+      adoptNewSave(); updateToast(0); dismissToast();
+      if (saveKeys(pendingPrefix).length || !await savedForUpdate()) return "broken snapshot blocked update";
+    },
+    correctedDaily() {
+      const real = Date;
+      try {
+        for (const [day, reward] of [["2026-08-13", true], ["2027-08-14", true], ["2026-08-13", false],
+          ["2026-08-14", true], ["2027-08-14", false], ["2026-08-14", false]]) {
+          const date = new Date(day + "T12:00:00");
+          window.Date = class extends real { constructor(...args) { super(...(args.length ? args : [+date])); } };
+          if (markDaily() !== reward) return "wrong reward on " + day;
+          S = readCode(makeCode());
+        }
+        if (S.gift.waiting !== 3) return "repeated a gift";
+      } finally { window.Date = real; }
+    },
+  });
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 
@@ -3480,7 +3557,7 @@
       try {
         const i = LEVELS.findIndex((l, n) => n > 300 && l.beds.some(b => b.lock !== undefined) && l.gates?.length && l.map.join("").includes("#") && !l.hint);
         for (S.calm of [false, true]) {
-          S.pu.swipe = S.pu.bell = 2; S.coins = 0;
+          S.pu.swipe = S.pu.bell = 2; S.spent += S.coins; S.coins = 0;
           startLevel(i, false, false, true); overlay = null; this.frames(4);
           const [id, dr, dc] = hintPath()[0];
           undoStack.push(snapshot()); want(doStep(beds.find(b => b.id === id), dr, dc), "first slide");

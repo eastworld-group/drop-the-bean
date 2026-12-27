@@ -402,7 +402,7 @@ const gameAccess = (() => {
         last.peek === peeking() && last.freed === freed && last.downloads === downloadedMusic.size &&
         last.albumTab === albumTab && last.showCode === showCode && last.tryOn === tryOn && last.roomTry === roomTry && last.cardDetail === overlay?.detail &&
         last.screen === screen && last.card === overlay && last.count === buttons.length &&
-        last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
+        last.unsaved === saveWarned && last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
         last.notice === toastMsg && last.assist === assist && last.thinking === thinking &&
         last.slides === slides && last.guide === guideRuns && last.exportIndex === overlay?.exportIndex && last.error === overlay?.error &&
         last.scroll === scroll && last.lesson === overlay?.page &&
@@ -417,7 +417,8 @@ const gameAccess = (() => {
     if (last.screen !== screen) returns.clear();
     if (aim || screen !== "game" || !beds.includes(selected)) selected = null;
     if (!running || last.aim !== aim || last.level !== L) reading = -1;
-    const [title, detail = ""] = pageText(overlay);
+    const [title, description = ""] = pageText(overlay);
+    const detail = saveWarned ? unsavedLabel + ". " + description : description;
     if (heading.textContent !== title) heading.textContent = title;
     if (info.textContent !== detail) info.textContent = detail;
     if (changed) {
@@ -478,6 +479,8 @@ const gameAccess = (() => {
     const shut = running && (!sameBoard || !last.shut || last.slides !== slides || last.freed !== freed) ?
       barriers() : sameBoard ? last.shut : null;
     const updates = [];
+    if (last.unsaved && !saveWarned) updates.push("Progress saved.");
+    if (saveWarned && !last.unsaved && running) updates.push(unsavedLabel);
     if (movement) { updates.push(movement); movement = ""; }
     if (running && sameBoard) {
       if (peeking() && !last.peek) updates.push(revealed());
@@ -492,7 +495,7 @@ const gameAccess = (() => {
         changed && (overlay?.kind === "route" || overlay?.kind === "rules" || overlay?.kind === "win"))
       updates.push(title + ". " + detail);
     if (updates.length) say(updates.join(" "));
-    last = { context, screen, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
+    last = { context, screen, unsaved: saveWarned, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
       cardDetail: overlay?.detail, peek: peeking(), freed, downloads: downloadedMusic.size, albumTab, showCode, tryOn, roomTry, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
       spoken: notice, purchase, discovery, stickers: stickerEnd, page, albumPage,
       assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
