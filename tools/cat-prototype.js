@@ -726,10 +726,10 @@ if(process.argv[2]==="fit")fitCheck();
 // are read. The editor and save code never start or touch a real profile.
 function makerCheck(path){
   const assert=require("node:assert/strict");
-  const defs=fs.readFileSync(path,"utf8").split("/* ---------- Make a cat")[0];
+  const defs=fs.readFileSync(path,"utf8");
   const mock={readFileSync(name,encoding){
     const source=fs.readFileSync(name,encoding);
-    return name==="js/core.js"&&!source.includes("function coatSpec(")?defs+"\n"+source:source;
+    return name==="js/cat-maker.js"?defs:source;
   }};
   const load=Function("fs","createCanvas","Path2D","assert",
     "const fixtureCrypto={randomUUID:()=> '00000000-0000-4000-8000-000000000001'};function polishChecks(){}\n"+

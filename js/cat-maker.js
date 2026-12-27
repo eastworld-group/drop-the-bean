@@ -1,6 +1,6 @@
 "use strict";
 // Loaded before core so even the first disk read can validate a coat.
-// Only these small choices travel in a save. All colours come from here.
+// Only these small choices travel in a save. All colors come from here.
 const makerFur = { Black: "#363442", Grey: "#9899A9", White: "#FFFCF6", Orange: "#F99A4C",
   Cream: "#F8D7A4", Brown: "#A57252", Chocolate: "#654338", Silver: "#CDD3DC" };
 const makerEye = { Yellow: "#FFE363", Green: "#99DF86", Blue: "#85D6FF", Copper: "#FFA25A" };
@@ -179,7 +179,7 @@ function makerMask(g, C) {
     }
     g.fill();
   } else if (C.mark === "cow") {
-    spot(-18, -14, 15, 25, .28, a);
+    spot(-21, -15, 18, 26, .18, a);
     spot(23, -26, 11, 17, -.55, a);
     spot(25, 13, 6, 5, .4, a);
   } else if (C.mark === "patches" || C.mark === "tortie") {
@@ -217,7 +217,9 @@ function makerRim(g, show, extra = 1.35) {
 }
 
 /* ---------- Make a cat ---------- */
-const makerTabs = { fur: "Fur", pattern: "Pattern", second: "Second colour", eyes: "Eyes", paws: "Paws", nose: "Nose", tip: "Tail tip", extras: "Extras" };
+// Keep the original palette keys in saves.
+const furLabel = v => v === "Grey" ? "Gray" : v;
+const makerTabs = { fur: "Fur", pattern: "Pattern", second: "Second color", eyes: "Eyes", paws: "Paws", nose: "Nose", tip: "Tail tip", extras: "Extras" };
 const makerInput = document.getElementById("makerInput"), nightImage = document.getElementById("nightImage");
 let maker = null, makerBox = null, night = null, catSerial = 0;
 const makerPages = () => Object.keys(makerTabs).filter(k => k !== "second" || maker.q.pattern !== "Plain");
@@ -374,13 +376,13 @@ function makerGrid(x, y, w, h) {
     const mid = x+cw*3.5, top = y+ch;
     rr(mid-cw/2+3,top+3,cw-6,ch-6,15); fs("#FFFDF9","#B34A05",1.5);
     oval(mid,top+ch*.36,Math.min(ch*.18,14),Math.min(ch*.18,14)); fs(makerFur[m.q.second],INK,1.5);
-    fitLabel("Colour",mid,top+ch-15,14,cw-8,INK,800);
-    buttons.push({x:mid-cw/2+2,y:top+2,w:cw-4,h:ch-4,label:"Second colour, "+m.q.second,onTap:()=>{m.tab="second";}});
+    fitLabel("Color",mid,top+ch-15,14,cw-8,INK,800);
+    buttons.push({x:mid-cw/2+2,y:top+2,w:cw-4,h:ch-4,label:"Second color, "+furLabel(m.q.second),onTap:()=>{m.tab="second";}});
   }
   list.forEach((v,i) => {
     const mid = x+cw*(i%cols+.5+(list.length === 5 && i >= 3 ? .5 : 0)), top = y+ch*Math.floor(i/cols)+(list.length <= cols ? ch/2 : 0);
     const on = menu ? key === v : extras ? m.q[v] : m.q[key] === v;
-    const title = menu ? makerTabs[v] : extras ? makerExtras[v] : v;
+    const title = menu ? makerTabs[v] : extras ? makerExtras[v] : furLabel(v);
     const box = { x: mid-cw/2+2, y: top+2, w: cw-4, h: ch-4 };
     ctx.save(); pressFeedback(box.x,box.y,box.w,box.h);
     rr(box.x+1,box.y+1,box.w-2,box.h-2,15);
@@ -450,15 +452,15 @@ function makerDescription() {
   const m = maker;
   if (m.ask) return m.ask === "delete" ? "Remove " + (m.start.name || "Kitty") + "? Your album pictures will stay." :
     m.ask === "gone" ? "Cat removed. You can still bring this cat back." : "Leave without saving?";
-  return [m.q.fur, m.q.pattern, m.q.second, m.q.eyes + " eyes", m.q.paws + " paws", m.q.nose + " nose",
-    m.q.tip + " tail tip", ...Object.keys(makerExtras).filter(k => m.q[k]).map(k => makerExtras[k])].filter(Boolean).join(", ");
+  return [furLabel(m.q.fur), m.q.pattern, furLabel(m.q.second), m.q.eyes + " eyes", m.q.paws + " paws", m.q.nose + " nose",
+    furLabel(m.q.tip) + " tail tip", ...Object.keys(makerExtras).filter(k => m.q[k]).map(k => makerExtras[k])].filter(Boolean).join(", ");
 }
 
 /* ---------- Goodnight card ---------- */
 const nightLines = [
   "I saved you a warm spot.", "My paws are off duty.", "Meet me in the morning sun.",
   "One last purr for you.", "The moon is on tiptoe.", "My dreams have whiskers.",
-  "Sleep well, my favourite human.", "Your side is still warm.", "I put the stars to bed.", "Goodnight from under the quilt."
+  "Sleep well, my favorite human.", "Your side is still warm.", "I put the stars to bed.", "Goodnight from under the quilt."
 ];
 function nightMoon(x,y,r) {
   ctx.beginPath(); ctx.moveTo(x+r*.33,y-r*.95);

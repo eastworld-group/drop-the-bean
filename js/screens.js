@@ -1238,11 +1238,6 @@ function drawKeepsakes() {
   pillButton(x + 26, y + h - 64 - cardFoot(), w - 52, 48, t("done"), () => { overlay = null; }, true);
 }
 
-function weekIcon(wr) {
-  ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(0, 3, wr, wr); ctx.fill();
-  ctx.fillStyle = "#FFF3D6"; oval(0, 0, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
-  drawPresent(0, wr * 0.5, wr * 0.9, false);
-}
 function drawHome() {
   const next = nextUnsolved();
   const { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
@@ -1281,13 +1276,8 @@ function drawHome() {
   homeUI.cat.label = gift ? "Open gift" : "Pet " + catName(S.hero);
   homeUI.cat.onTap = gift ? openGift : purrHome;
   // The present and cat are one action. Keep clear of the corner buttons.
-<<<<<<< HEAD
-  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - 68 : cx - 108));
-  const start = Math.max(homeFavorite && !wide && !menuScroll ? Math.max(stageTop+50,topY+141) : stageTop, catY - cs * .55);
-=======
-  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - 20 : cx - 112));
+  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - 68 : cx - 112));
   const start = Math.max(stageTop, catY - cs * .55);
->>>>>>> codex-clear3
   placeButton(homeUI.cat, cx - half, start, 2 * half, Math.max(48, cushY + cs * .1 - start));
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ui = homeUI;
@@ -1313,25 +1303,6 @@ function drawHome() {
   if (!small && (shortNap || !ui.ready)) fitLabel(shortNap ? "Short puzzle" : WORDS.en.daily_done, px, py + ps * 0.3 + 28, 13, 96, SOFT, 700);
   ui.daily.label = ui.ready ? WORDS.en.daily + (shortNap ? ", Short puzzle" : "") : "Daily nap done, Gift week";
   placeButton(ui.daily, px - 44, py - ps * .5, 88, ps + 30);
-<<<<<<< HEAD
-  // the gift week: a small present at the bottom right of the stage, the pillow's partner.
-  // Tapping it shows the week (one day for each Daily nap won; day 7 is a big one).
-  const wx = wide ? mid + 16 : W - 62, wr = ps * 0.36;
-  homeStamp(ui.week, wx, py, wr, weekIcon);
-  fitLabel(WORDS.en.gift_week, wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
-  ui.week.label = WORDS.en.gift_week;
-  placeButton(ui.week, wx - 36, py - ps * .5, 72, ps + 30);
-
-  if (!menuScroll || wide) readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
-  const fav = !menuScroll && homeFavorite;
-  if (fav && S.favorites.includes(fav.id) && !shopOwned(fav) && shopPrice(fav) <= S.coins) {
-    const fw = wide ? 48 : Math.min(212, W - 126), fy = Math.max(stageTop + 9, topY + 101);
-    rr(25, fy, wide ? 34 : fw, 32, 16); fs("#FFFDF9");
-    ctx.fillStyle = "#DB426D"; drawHeart(42, fy + 17, 20);
-    if (!wide) fitLabel(t("shop_fave", fav.name, shopPrice(fav)), 35 + fw / 2, fy + 16, 14, fw - 38, INK);
-    buttons.push({ x: wide ? 18 : 25, y: fy - 8, w: fw, h: 48, label: t("shop_fave", fav.name, shopPrice(fav)), onTap: () => {
-      openShop(); shopFilter("favorites"); shopSelect(fav); S.shop.scroll.favorites = 0;
-=======
   if (!menuScroll || wide) readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
   if (goal) {
     const x = wide ? mid + 18 : W - 111, y = py - 23, price = shopPrice(goal);
@@ -1342,7 +1313,6 @@ function drawHome() {
     fitLabel(label, x + 59, y + 41, 14, 64, "#88440E", 800);
     buttons.push({ x, y, w: 96, h: 60, label: "Save up for " + goal.name + ", " + label, onTap: () => {
       openShop(); S.shop.affordable = false; shopFilter(goal.filter); shopSelect(goal);
->>>>>>> codex-clear3
     } });
   }
   // the chapter she is in, with a thin bar: tapping it opens the Levels tab
@@ -1375,7 +1345,7 @@ function drawHome() {
   for (let i = 0; i < count; i++) if (S.stars[from + i]) done++;
   if (ui.next !== next || ui.done !== done || ui.resume !== S.spot) {
     ui.next = next; ui.done = done; ui.resume = S.spot;
-    ui.line = t("chapter_line", ch + 1, chapterName(ch), done, count);
+    ui.line = t("chapter_line", ch + 1, chapterTitle(ch), done, count);
     ui.caption = S.spot ? continueCaption() : t("play", next + 1);
   }
   fitLabel(ui.line, mid, lineY + 10, 15, panel - 20, INK, 800);
@@ -1461,7 +1431,7 @@ function drawLevels(next, y0, y1) {
     label("Double coins", cx + 13, cy, 14, "#FFFFFF", 700, "left", bw / 2);
   } else fitLabel("Chapters · " + (page * CHAPTER_SIZE + 1) + "–" + to, W / 2, cy, 14, bw - 10, "#FFFFFF", 700);
   ctx.restore();
-  buttons.push({ x: bx, y: y0, w: bw, h: 48, label: "Choose chapter, " + t("chapter_n", page + 1) + ", " + chapterName(page), onTap: openChapters });
+  buttons.push({ x: bx, y: y0, w: bw, h: 48, label: "Choose chapter, " + t("chapter_n", page + 1) + ", " + chapterTitle(page), onTap: openChapters });
 
   // 25 level buttons
   const room = y1 - (y0 + 54), landscape = room < 256 && W >= 500;
@@ -1649,7 +1619,7 @@ function drawMyCat() {
   }
   if (catFromShop) nightButton(66,topY+3,48);
   else nightButton(W-104,topY+2,94);
-  fitLabel(setup ? t("pick_cat") : t("mycat"), setup ? (W-86)/2 : W/2, topY+28, 26, W-(setup ? 118 : 212), INK, 900);
+  fitLabel(setup ? t("pick_cat") : t("mycat"), setup ? (W-86)/2 : W/2 + (catFromShop ? 6 : 0), topY+28, 26, W-(setup ? 118 : catFromShop ? 228 : 212), INK, 900);
 
   // Everything sits between the title and the tab bar (or the Start button). The big cat takes
   // whatever room is left, and no size can drop below its smallest value.
@@ -1793,13 +1763,8 @@ function drawMyCat() {
     cellBox(cx, yy, outfitW, cellH, on, trying, false);
     drawCat(cx, yy + cellH * 0.46, Math.min(outfitW * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5, wag: 0,
       hat: hat ? q.id : "", neck: hat ? "" : q.id });
-<<<<<<< HEAD
-    if (owned) fitLabel(q.id === "sweater" ? "Sweater" : t((hat ? "hat_" : "neck_") + q.id), cx, ly, 14, outfitW - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
-    return { id: q.slot + q.id, label: t(q.slot + "_" + q.id) + (owned ? "" : (trying ? ", buy for " : ", preview, ") + q.price + " coins"), state: on, onTap: () => pickWear(q.slot, q.id) };
-=======
-    if (owned) fitLabel(t(on ? "take_off" : "shop_wear"), cx, ly, 14, cw - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
+    if (owned) fitLabel(t(on ? "take_off" : "shop_wear"), cx, ly, 14, outfitW - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
     return { id: q.slot + q.id, label: t(on ? "take_off" : owned ? "shop_wear" : trying ? "buy_wear" : "try") + " " + t(q.slot + "_" + q.id) + (owned ? "" : ", " + q.price + " coins"), state: on, onTap: () => pickWear(q.slot, q.id) };
->>>>>>> codex-clear3
   });
   y += cellH + 4;
   if (tipH) fitLabel(tryOn ? t("buy_tip") : t("wear_tip"), W / 2, y + 12, 14, W - 32, SOFT, 700);
@@ -1973,7 +1938,7 @@ async function useSave(got) {
   if (card) card.saving = false;
   if (!saved) {
     if (card) {
-      card.error = epoch !== saveEpoch ? "Restore cancelled. Please try again." :
+      card.error = epoch !== saveEpoch ? "Restore canceled. Please try again." :
         card.conflicted || card !== overlay ? "Save changed. Please compare again." :
         "Couldn’t save. Free up space and retry.";
     }
@@ -2733,9 +2698,9 @@ function drawChapters() {
     const room = rw - h - starsW - 14;
     const season = n >= 60 && n < 72 ? " · " + (n < 66 ? "Bunk Beds" : "Sweet Dreams") : "";
     leftLabel(t("chapter_n", n + 1) + (mine ? (room < 180 ? " · Here" : ".  " + t("you_here")) : room < 200 ? "" : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
-    leftLabel(chapterName(n), tx, y + 38 + down, 16, room, INK);
+    leftLabel(chapterTitle(n), tx, y + 38 + down, 16, room, INK);
     const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);
-    if (bottom - top >= MIN_TAP) buttons.push({ x: rx, y: top, w: rw - (chestReady(n) ? starsW : 0), h: bottom - top, label: t("chapter_n", n + 1) + ", " + chapterName(n) + ", " + t("stars_of", got, max), onTap: () => { page = n; go("levels"); } });
+    if (bottom - top >= MIN_TAP) buttons.push({ x: rx, y: top, w: rw - (chestReady(n) ? starsW : 0), h: bottom - top, label: t("chapter_n", n + 1) + ", " + chapterTitle(n) + ", " + t("stars_of", got, max), onTap: () => { page = n; go("levels"); } });
     if (chestReady(n)) {                                    // 3 stars on all 25: a treasure chest waits here
       const cx = rx + rw - starsW / 2, cy = y + h / 2 + down;
       drawChest(cx, cy + 4, 34, false);
@@ -3519,7 +3484,7 @@ function drawComplete() {
   const missing = LEVELS.findIndex((_, i) => (S.stars[i] || 0) < 3);
   if (missing >= 0) pillButton(left, y + 209, bw, 44, "Find missing stars", () => { showLevel(missing); go("levels"); }, true);
   else fitLabel("You found every star!", cx, y + 232, 18, bw, "#924314", 800);
-  pillButton(left, y + 263, bw, 44, "Play a favourite again", () => goTab("levels"), missing < 0);
+  pillButton(left, y + 263, bw, 44, "Play a favorite again", () => goTab("levels"), missing < 0);
   pillButton(left, y + 317, bw, 44, "Visit the room", () => goTab("room"), false);
   pillButton(left, y + 370 - cardFoot(), bw, 44, t("home"), () => { overlay = null; }, false, { quiet: true });
 }

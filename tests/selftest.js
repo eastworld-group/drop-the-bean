@@ -131,7 +131,7 @@
     assert(stores.has("another-game") && stores.has("drop-the-bean-music") && stores.has(cacheName));
     calls = 0;
     network = () => answer("next", "text/javascript");
-    for (const path of ["./", "index.html", "js/main.js?v=2", "js/cat-rig.js", "levels-data.js"]) await checkFile(path);
+    for (const path of ["./", "index.html", "js/main.js?v=2", "js/cat-maker.js", "js/cat-rig.js", "levels-data.js"]) await checkFile(path);
     assert.equal(calls, 0, "mixed a network script into the cached release");
     const primary = stores.get(cacheName), spare = stores.get(cacheName + "-good");
     primary.delete(url("js/play.js"));
@@ -1531,7 +1531,7 @@
       const paid = this.chooseRoute("treat", beds[1]), balance = S.coins;
       this.frames(1, 0.4); buttons[0].onTap();
       confirmRoute(paid);
-      if (assist || slides || S.coins !== balance || paid.cost !== 20) return "cancelled Paw charged coins";
+      if (assist || slides || S.coins !== balance || paid.cost !== 20) return "canceled Paw charged coins";
       confirmRoute(this.chooseRoute("treat", beds[1])); while (assist) assistStep();
       if (S.coins !== balance - 20 || S.pu.treat || !usedPowerup) return "wrong coin price for Paw";
     },
@@ -1775,7 +1775,7 @@
       const album = buttons.find(b => b.onTap === openAlbum);
       homeUI.play.box.onTap();
       if (overlay?.kind !== "complete" || !album) return "ending did not offer the finished page and Album";
-      render(); buttons.find(b => b.label === "Play a favourite again").onTap();
+      render(); buttons.find(b => b.label === "Play a favorite again").onTap();
       if (screen !== "levels") return "ending lost replays";
       album.onTap();
       if (screen !== "album") return "Album link";
@@ -2866,7 +2866,6 @@
       } finally { document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })); }
     },
   });
-<<<<<<< HEAD
   /* ----- Make a cat and Goodnight card ----- */
   Object.assign(playChecks, {
     makerAndCard() {
@@ -2936,17 +2935,18 @@
             if (!eye || !mouth || !snout) return JSON.stringify(q);
           }
       }
-=======
+    },
+  });
   /* ----- Clarity for returning players ----- */
   Object.assign(playChecks, {
     steadyHelpersAndRestart(solutions) {
       S.twists = TWISTS.map((_, i) => i); S.peekGift = true; S.pu.peek = 0;
-      startLevel(1460); render();
+      startLevel(1464); render();
       const seats = () => buttons.filter(b => [useHint, useTreat, useSwipe, useBell].includes(b.onTap)).map(b => b.x + b.w / 2).join();
       const before = seats();
       if (!before || !buttons.some(b => b.label === "Peek, 5 coins")) return "missing helper price";
       for (const row of floorCats) for (const cat of row) if (cat) cat.hidden = false;
-      setGuide(runsOf(solutions[1460].slice(0, 1)), true); render();
+      setGuide(runsOf(solutions[1464].slice(0, 1)), true); render();
       if (buttons.some(b => b.onTap === usePeek)) return "exhausted Peek still live";
       setGuide([]); render();
       if (before !== seats()) return "helpers moved";
@@ -3017,7 +3017,27 @@
       go("home"); openKeepsakes(); render();
       buttons.find(b => b.label === "Music box, visit Bedroom").onTap();
       if (screen !== "room" || S.roomView || overlay?.focus !== "s_music") return "keepsake destination";
->>>>>>> codex-clear3
+    },
+  });
+  /* ----- Shared maker, wardrobe and chapter labels ----- */
+  Object.assign(playChecks, {
+    joinedCatAndGoal() {
+      S.setup = true; S.firstPlay = false; S.shop.goal = "wizard";
+      const id = "cat-abcdef0";
+      S.hero = id; S.ownCats[id] = cleanCoat({ ...makerStart, fur: "Grey", pattern: "Cow spots" });
+      S.hats = ["bow"]; S.hat = "bow";
+      const copy = readCode(makeCode());
+      if (copy.shop.goal !== "wizard" || copy.hero !== id || copy.ownCats[id].fur !== "Grey" ||
+          coatName(id) !== "Gray" || coatSpec(id).mark !== "cow") return "coat or goal lost";
+      if (chapterTitle(24) !== "Window Seat" || chapterTitle(53) !== "Window Seat") return "repeated chapter number";
+      go("mycat"); render();
+      const action = word => buttons.find(b => b.label === word + " " + t("hat_bow"));
+      if (!action("Take off")) return "missing outfit action";
+      action("Take off").onTap(); render();
+      if (S.hat || !action("Wear")) return "outfit toggle";
+      go("home"); render();
+      if (!buttons.some(b => b.label.startsWith("Save up for ")) ||
+          !buttons.includes(moonButton) || buttons.includes(homeUI.week)) return "Home actions";
     },
   });
   Object.assign(LIB, playChecks);
@@ -3184,7 +3204,7 @@
       const win = JSON.stringify({ ...JSON.parse(before), stars: { 0: 3 }, coins: 85, writer: "winner", revision: S.revision + 1 });
       localStorage.setItem(SAVE_KEY, win);
       queue.shift()(); await queued;
-      if (localStorage.getItem(SAVE_KEY) !== win) return "cancelled callback displaced the win";
+      if (localStorage.getItem(SAVE_KEY) !== win) return "canceled callback displaced the win";
       S = loadSave();
       const reopen = adoptNewSave();
       queue.shift()(); await reopen;
@@ -3203,7 +3223,7 @@
       } });
       const result = useSave(card.got);
       saveOnHide(); drain(); await result;
-      if (card.saving || !card.error?.includes("cancelled") || S.track !== 13) return "silent cancellation";
+      if (card.saving || !card.error?.includes("canceled") || S.track !== 13) return "silent cancellation";
       Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
       try {
         localStorage.setItem = (k, v) => { if (k === SAVE_KEY) throw Error("full"); write(k, v); };

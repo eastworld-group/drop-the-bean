@@ -7,11 +7,7 @@ const CACHE = "drop-the-bean-v47";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
-<<<<<<< HEAD
-const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/cat-rig.js", "js/kitchen.js", "js/kitchen-things.js",
-=======
-const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/cat-maker.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
->>>>>>> codex-maker
+const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/cat-maker.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/cat-rig.js", "js/kitchen.js", "js/kitchen-things.js",
   "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/access.js", "js/main.js",
   "manifest.webmanifest", "icon-bean-180.png", "icon-bean-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
@@ -32,19 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-<<<<<<< HEAD
-<<<<<<< HEAD
-<<<<<<< HEAD
-const MANIFEST_HASH = "78e5305d2071d733cb98ad52b093e7dcb62977cd998f343f9affea8e91d127ec";
-=======
-const MANIFEST_HASH = "5cf3269bbb992385163cf08d13666483fea4e34ef64778ee7d58db6270d63493";
->>>>>>> codex-levels3
-=======
-const MANIFEST_HASH = "d88cabd5a91e69f3c52d562a938aadee34a063cd3f4ab5fb49ba09086218151a";
->>>>>>> codex-maker
-=======
-const MANIFEST_HASH = "98068af413892acdf91c5edfb498001f5b3b210ebf5a473f5e4ab0bca9cc1462";
->>>>>>> codex-clear3
+const MANIFEST_HASH = "d75e614f5b0ed3a3a19d91b73367410a7117fafb4d67c08225f6091d439649d5";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));

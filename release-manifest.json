@@ -2,92 +2,52 @@
   "release": "drop-the-bean-v47",
   "entries": {
     "./": {
-<<<<<<< HEAD
-      "size": 6261,
-      "sha256": "4d667d422ab1902a8e674937919eba68e7c87bb14eb4668d13a2fa50b8cfa1f9"
+      "size": 6623,
+      "sha256": "8dc7782002d7a28f301c87683f294d79b21dd27b061886eca82d1a0531a7407d"
     },
     "index.html": {
-      "size": 6261,
-      "sha256": "4d667d422ab1902a8e674937919eba68e7c87bb14eb4668d13a2fa50b8cfa1f9"
-=======
-      "size": 6585,
-      "sha256": "fe76c6d3021a977e34984758c502f0e774b732adb730d4994ea59ebbd10aff7f"
-    },
-    "index.html": {
-      "size": 6585,
-      "sha256": "fe76c6d3021a977e34984758c502f0e774b732adb730d4994ea59ebbd10aff7f"
->>>>>>> codex-maker
+      "size": 6623,
+      "sha256": "8dc7782002d7a28f301c87683f294d79b21dd27b061886eca82d1a0531a7407d"
     },
     "levels-data.js": {
       "size": 971303,
       "sha256": "b7515a0e7636f0d26f1c65bd089042164a763e262efaced840df2abdb5b9da34"
     },
     "js/cat-maker.js": {
-      "size": 32863,
-      "sha256": "1386b40c69025aeb2f09c093a686d13f27a7391cf868802818b39ba9b60f2097"
+      "size": 33001,
+      "sha256": "fed64294d2c8f4cdbea0646af4f659afdcdf3a71738c97d8a325d10b61150bb0"
     },
     "js/core.js": {
-<<<<<<< HEAD
-<<<<<<< HEAD
-      "size": 149572,
-      "sha256": "5527a6458d679d4faae7fc37a4638a7f33d62354fd911c870e039dc8d99599dc"
-=======
-      "size": 148864,
-      "sha256": "411ddac12169236ebfcdd26a799b8d0b481d149533e4c40343f2ecf3f50323e3"
->>>>>>> codex-clear3
+      "size": 152312,
+      "sha256": "1f87ed49c9b9ec1daff4b338b1d96d0b9f104cc98f65c732757efc870dd664ad"
     },
     "js/art.js": {
-      "size": 151046,
-      "sha256": "125cdb17d717827afccde7245965348ed777e75ed1a1bbed5bf91fe487a4f736"
-=======
-      "size": 148324,
-      "sha256": "06353310959e6ce45ec56b1654cd155db8a2fca0bbc3e944270f72b02ce13ef2"
-    },
-    "js/art.js": {
-      "size": 151736,
-      "sha256": "3d0db54ffce8fd4728dbb0938efdca58c83f829e5e72e5881d9fe9b3d10d5766"
->>>>>>> codex-maker
+      "size": 152619,
+      "sha256": "e78cc02b5155d1956b9758f1f614e79207bbcb6f7fe0f141eab44b6fcf0b73b8"
     },
     "js/board-art.js": {
       "size": 15672,
       "sha256": "43762c442b2687b96da48d6be2dbb12d0ed6d7514ae37273a4dc55ad5f623997"
     },
     "js/play.js": {
-<<<<<<< HEAD
-      "size": 75684,
-      "sha256": "13d3c9732ef9843af5d08ece1e127cc6fde025838179b54d4c398cd816097703"
+      "size": 80078,
+      "sha256": "e3934d0beeb69863ad8b9a521b76e3d4e8104d7b12b4c1fcff68aaa0425eda40"
     },
     "js/screens.js": {
-      "size": 216164,
-      "sha256": "c5da5591cbb17895c10d711f48fee741bb13edc30cba1f1dd1e5ce15281c1f72"
+      "size": 221244,
+      "sha256": "888d001b89cd499bf2999319f733b38709aedd5ec7d8ea41ff7ebac0056bab04"
     },
     "js/fun.js": {
-      "size": 18132,
-      "sha256": "94a8ee0f778cd32977e1ab1227d2a658440ca2ba5a6cd62c7f9f0bfbbab4c212"
+      "size": 18178,
+      "sha256": "a4923fe5144bed9beccd712bdee21324f3cef250ea7140d16e7b81c145c2780c"
     },
     "js/room.js": {
-      "size": 212740,
-      "sha256": "31e6b7ef709fae1aa9a98c1b7edf868f1f6e15fe0bd7ce20ccc4e7eda07dbffc"
+      "size": 217376,
+      "sha256": "a6a41f3d0a28c2f16307fd918824af1adf6be633b7338f8aed4f7653a5bdf50c"
     },
     "js/cat-rig.js": {
       "size": 44990,
-      "sha256": "bf2aa1c141fd4d532fa49ce005a3bc588033c2a655dd91350428ee59ecf4e079"
-=======
-      "size": 80059,
-      "sha256": "f46d37e76ec0e4973483d9cefbf14d115df6d8cd55bcef1cd02027b1d236be76"
-    },
-    "js/screens.js": {
-      "size": 220000,
-      "sha256": "cec98608bc48565e68b2e159a5ee7cb0101d7c51debddbf4a72ce965a555190c"
-    },
-    "js/fun.js": {
-      "size": 18174,
-      "sha256": "17a1cbddccc21303e822bf220be4fb75dd055c3df358517c3b3c2f749d122afd"
-    },
-    "js/room.js": {
-      "size": 217380,
-      "sha256": "b74533bb6c2d6c51d05f1f60ddfd9c1259e8529f60cab922c74e174b726a626c"
->>>>>>> codex-clear3
+      "sha256": "c127f7d3040dda677cf6078174ac31271b1da49a8193799fc356627acae874c9"
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -110,29 +70,16 @@
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
-<<<<<<< HEAD
-      "size": 30036,
-      "sha256": "3c4b78f0e49b24de8acf55d9e4e8ecc8a30fd19c9f127bc914e2d044a634ed37"
+      "size": 31071,
+      "sha256": "7f2c33082e0ead948bfee84189497e075a86acf63e0f7df2193e1d844c41033a"
     },
     "js/access.js": {
-      "size": 31928,
-      "sha256": "e0083b74d2dd9fa78f58e222f0b2baa74e83cf46dc48c80e6948cd766db28698"
+      "size": 32146,
+      "sha256": "cfa2a08f7c4a574728a8da7312df2e8e921f674609bc508ff455dae89b96b8bf"
     },
     "js/main.js": {
-      "size": 34587,
-      "sha256": "38d7a0a5e752e8c31f2ee742570c0a6f8562ac255607379b4e2627f2c89dc8f6"
-=======
-      "size": 30991,
-      "sha256": "f07e2ba013183fcdb0d451d699accd3cdb55b20c410f367cc2dcd3234459299a"
-    },
-    "js/access.js": {
-      "size": 31755,
-      "sha256": "a23447c9db3efb978d6abbfbd17dae8b0bf52f3e875611cbc47e52cdcba33662"
-    },
-    "js/main.js": {
-      "size": 33756,
-      "sha256": "c939e558fd40cc4b9df48d2d5145e45abbff388970dfeb48942230939bc8abc4"
->>>>>>> codex-clear3
+      "size": 34555,
+      "sha256": "64c1d3b7355895c983acbdfe43b1c6f57d6d58d7a1611d2e564da554d94be441"
     },
     "manifest.webmanifest": {
       "size": 488,

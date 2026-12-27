@@ -612,7 +612,7 @@ const CatRig = (() => {
           ctx.moveTo(0,-15);ctx.bezierCurveTo(-10,-14,-25,-10,-24,2);ctx.bezierCurveTo(-23,12,-10,19,0,19);
           ctx.fillStyle=a||C.ear;ctx.fill();
         }else if(C.mark==="cow"){
-          spot(-18,-14,15,25,.28,a);spot(23,-26,11,17,-.55,a);spot(25,13,6,5,.4,a);
+          spot(-21,-15,18,26,.18,a);spot(23,-26,11,17,-.55,a);spot(25,13,6,5,.4,a);
         }else if(C.mark==="patches"||C.mark==="tortie"){
           ctx.fillStyle=a;ctx.beginPath();ctx.moveTo(-42,-46);ctx.lineTo(-3,-46);
           ctx.bezierCurveTo(1,-26,-10,-21,-6,-12);ctx.bezierCurveTo(-1,1,-6,12,-17,11);

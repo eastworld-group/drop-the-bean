@@ -213,7 +213,7 @@ const gameAccess = (() => {
         "Only the game you choose will stay." : t("load_current", stars(totalStars())) + ". " + t("load_incoming", stars(starSum(o.got))) +
         ". " + t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
       case "roompick": return [chipName(decorOf(o.spot)), o.detail || t("try_tip")];
-      case "note": return [t("note_from", o.n + 1, chapterName(o.n)), noteText(o.n)];
+      case "note": return [t("note_from", o.n + 1, chapterTitle(o.n)), noteText(o.n)];
       case "complete": return [t("win"), S.stars[nextUnsolved()] ? "All 1,800 levels complete." : "You reached the last bed!"];
       case "calendar": return [t("gift_week"), calendarDay() + " of 7 days"];
       case "treasure": case "chest": return [t("chest_title"), t("chest_coins", o.coins) + (o.item ? ", " + t(o.item.join("_")) : "")];
@@ -222,7 +222,7 @@ const gameAccess = (() => {
     }
     switch (screen) {
       case "home": return [t("t_home"), counted(S.coins, "coin") + ", " + stars(totalStars()) + ". " + counted(levelsDone(), "level") + " complete."];
-      case "levels": return [t("t_levels"), t("chapter_n", page + 1) + ", " + chapterName(page)];
+      case "levels": return [t("t_levels"), t("chapter_n", page + 1) + ", " + chapterTitle(page)];
       case "chapters": return [t("chapters"), listRange("Chapter ")];
       case "mycat": return [t(S.setup ? "mycat" : "pick_cat"), catName(S.hero) + ". " +
         (tryOn ? t(tryOn.slot + "_" + tryOn.id) + ". " + t("buy_tip") : catBio())];

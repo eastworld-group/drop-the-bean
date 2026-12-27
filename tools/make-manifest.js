@@ -15,10 +15,10 @@ const list = worker.match(/const FILES = (\[[\s\S]*?\]);/)[1];
 const files = JSON.parse(list.replace(/\/\/[^\n]*/g, ""));
 const name = "release-manifest.json";
 if (!files.includes(name)) throw Error("Add " + name + " to FILES");
-// The rig has no screen consumer yet. Still require it in both shell lists.
-const rig = "js/cat-rig.js";
-if (!files.includes(rig) || !read("index.html").toString().includes('src="' + rig + '"'))
-  throw Error("Register " + rig + " in index.html and sw.js before publishing");
+for (const file of ["js/cat-maker.js", "js/cat-rig.js"]) {
+  if (!files.includes(file) || !read("index.html").toString().includes('src="' + file + '"'))
+    throw Error("Register " + file + " in index.html and sw.js before publishing");
+}
 const entries = {};
 for (const file of files) {
   if (file === name || file.startsWith("sounds/")) continue;

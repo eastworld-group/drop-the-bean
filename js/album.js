@@ -186,7 +186,7 @@ function drawChestCard() {
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   scrollCard(x, y, cw, ch, 70);
   label(t("chest_title"), cx, y + 34, 24, INK, 900);
-  fitLabel(t("note_from", o.n + 1, chapterName(o.n)), cx, y + 58, 14, cw - 30, SOFT, 800);
+  fitLabel(t("note_from", o.n + 1, chapterTitle(o.n)), cx, y + 58, 14, cw - 30, SOFT, 800);
   if (o.kind === "treasure") {
     drawChest(cx, y + 154, 70, false);
     fitLabel(t("chest_coins", o.coins), cx, y + 189, 19, cw - 32, "#914B10", 800);
@@ -252,7 +252,7 @@ function drawNote() {
     glints(hx, hy, 29, 16, o.t - REWARD_LAND, 6, 5, 0.20);
   }
   fitLabel(t("note_title"), W / 2, y + 76, 21, cw - 30, INK, 900);
-  fitLabel(t("note_from", o.n + 1, chapterName(o.n)), W / 2, y + 100, 12, cw - 30, SOFT, 800);
+  fitLabel(t("note_from", o.n + 1, chapterTitle(o.n)), W / 2, y + 100, 12, cw - 30, SOFT, 800);
   lines.forEach((ln, i) => label(ln, W / 2, y + 140 + i * 26, 18, INK, 700));
   fitLabel(t("note_where"), W / 2, y + ch - 82, 11, cw - 30, SOFT, 700);
   pillButton(x + 28, y + ch - 64 - cardFoot(), cw - 56, 46, t("done"), closeNote, true);
@@ -402,14 +402,14 @@ function drawAlbumChapters(top, bottom) {
   albumGrid(count, colsN, cw, chh, gap, top + 22, bottom, (n, x, y) => {
     const done = noteUnlocked(n);
     drawChapterCard(n, x, y, cw, ph, done);
-    const title = (n + 1) + " · " + chapterName(n);
+    const title = (n + 1) + " · " + chapterTitle(n);
     label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
     if (done) {
       label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 11 + pitch, 14, INK, 700);
       if (S.mem[n]) fitLabel(catCaption(S.mem[n][1], cw - 4), x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
     }
     const ready = done && chestReady(n);
-    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? (S.notes.includes(n) ? ", read note" : ", unread note") + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
+    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterTitle(n) + (done ? (S.notes.includes(n) ? ", read note" : ", unread note") + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
     if (ready) {
       const cx = x + cw - 24, cy = y + ph - 24;
       oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);
@@ -512,8 +512,8 @@ function drawAlbum() {
   if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
   const tabs = ["chapters", "stickers", "stats"];
   if (!tabs.includes(albumTab)) albumTab = "chapters";
-  const mid = wide ? (W - 96) / 2 : W / 2;
-  const tw = Math.min(132, (mid * 2 - 40) / 3);
+  const mid = wide ? (W - 44) / 2 : W / 2;
+  const tw = Math.min(132, (mid * 2 - (wide ? 152 : 40)) / 3);
   tabs.forEach((id, i) => pillButton(mid + (i - 1) * (tw + 8) - tw / 2, ty, tw, 40, t("tab_" + id), () => {
     if (albumTab !== id) { albumTab = id; albumPage = id === "chapters" ? -1 : 0; }
   }, albumTab === id, { state: albumTab === id, fill: "#FFFFFF", text: 0.38 }));

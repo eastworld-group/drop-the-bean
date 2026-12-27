@@ -1,7 +1,7 @@
 "use strict";
 /* ==================================================================
    DROP THE BEAN - core: canvas, saved data, words, cats, sound.
-   Files load in this order: core, art, play, screens, main.
+   Load cat-maker before core and cat-rig after room.
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
@@ -301,6 +301,9 @@ const PUZZLE_THEMES = [
   ["Stairway to Bed", "leaf"], ["Double Decker", "bunk"], ["Dream Hourglass", "diamond"], ["Stretch and Yawn", "zzz"],
   ["Bedtime Books", "patch"], ["Shooting Stars", "star"], ["Family Cuddle", "heart"], ["Goodnight, Bean", "moon"],
 ];
+function chapterTitle(n) {
+  return chapterName(n).replace(new RegExp(" " + (n + 1) + "$"), "");
+}
 function chapterName(n) {                       // n counts from 0
   if (PUZZLE_THEMES[n - 40]) return PUZZLE_THEMES[n - 40][0];
   if (n < CHAPTER_KEYS.length) return t(CHAPTER_KEYS[n]);
@@ -1408,7 +1411,7 @@ function skin(key) {
 }
 const coats = { k: "Black", g: "Gray", o: "Orange", b: "Blue", w: "White", p: "Purple",
   m: "Green", a: "Pink", c: "Brown", z: "Teal", f: "Calico" };
-const coatName = key => coats[key] || madeCat(key)?.fur;
+const coatName = key => coats[key] || furLabel(madeCat(key)?.fur);
 const catName = key => (key === S.hero && !ownId(key) && S.names[key]) || coatSpec(key).name;
 
 /* ---------- daily puzzle ---------- */
@@ -1511,10 +1514,10 @@ const WORDS = {
     teal_bed: "Drag the teal bed to {0}.",
     pu_hint_d: "Shows steps to the next cat", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
     peek_free: "2 free Peeks! Tap the eye to see under blankets.",
-    move_goal: "{0} moves for 3 stars", move_count: "{0} / {1} moves", move_done: "Solved in {0} moves",
+    move_goal: "{0} steps for 3 stars", move_count: "{0} / {1} steps", move_done: "Solved in {0} steps",
     try_three: "Try for 3 stars", guide_again: "Show me again", go_back: "Go back",
     restart_q: "Start this level over?", replace_spot: "Leave level {0}?", replace_warn: "Starting this level will clear your saved moves.",
-    paw_slide: "Slide for me", paw_route: "Helping Paw", paw_first: "Move this bed first", paw_moves: "{0} moves", paw_one: "1 move",
+    paw_slide: "Slide for me", paw_route: "Helping Paw", paw_first: "Move this bed first", paw_moves: "{0} steps", paw_one: "1 move",
     route_warn: "May lose a star",
     hint_use: "Use hint", route_changed: "The beds moved. Try again.", route_failed: "No safe path found. Try Undo.",
     paw_busy: "Helping Paw is sliding the bed", buy_use: "Use for {0} coins",
