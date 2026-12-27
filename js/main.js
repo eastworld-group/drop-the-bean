@@ -478,16 +478,13 @@ function render() {
   drawToast(notice);
   if (fade > 0) { ctx.globalAlpha = easeInOutSine(fade); ctx.fillStyle = look().bg[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
-<<<<<<< HEAD
-  placeBox(makerInput, (screen === "maker" || screen === "goodnight") && !overlay && makerBox);
-  placeBox(nightImage, screen === "goodnight" && !overlay && night.hold && night.box);
-=======
   if (saveWarned) {
     const y = safeArea().t - saveInset;
     rr(W / 2 - 64, y + 1, 128, 19, 9); fs("#FFF4CC");
     fitLabel(unsavedLabel, W / 2, y + 11, 14, 120, INK, 800);
   }
->>>>>>> codex-safe4
+  placeBox(makerInput, (screen === "maker" || screen === "goodnight") && !overlay && makerBox);
+  placeBox(nightImage, screen === "goodnight" && !overlay && night.hold && night.box);
   placeBox(nameInput, screen === "mycat" && !overlay && nameBox);
   placeBox(playerInput, screen === "backup" && !overlay && playerBox);
   placeBox(codeBox, overlay?.exportIndex != null ? overlay.codeBox : screen === "backup" && !overlay && codeBoxAt);
@@ -602,7 +599,8 @@ function recoverMirror() {
   const fallback = () => {
     if (!saveWarned || overlay || press || screen === "game") return;
     const copy = storedSave(mirrorRaw);
-    if (copy && progressOrder(copy, S) === 1 && emptyGame(S)) {
+    if (copy && emptyGame(S) && (progressOrder(copy, S) === 1 ||
+        (copy.generation || 0) === S.generation && (copy.setup || !emptyGame(copy)))) {
       switchSavedGame(unpackSave(copy, null));
       saveBlocked = false;
       saveNotice = saveWarning;

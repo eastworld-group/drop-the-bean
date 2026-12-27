@@ -1422,7 +1422,9 @@ function drawLevels(next, y0, y1) {
   rr(bx, y0 + 2 + down, bw, 40, 20); ctx.fillStyle = TH.tray; ctx.fill();
   const to = Math.min(LEVELS.length, (page + 1) * CHAPTER_SIZE);
   const crown = isGolden(to - 1) && !S.stars[to - 1];
-  fitLabel(chapterName(page), W / 2, y0 + 13 + down, 15, bw - 12, "#FFFFFF", 800);
+  const title = chapterTitle(page), numbered = (page + 1) + " · " + title;
+  ctx.font = "800 " + readingSize(15) + "px " + FONT;
+  fitLabel(ctx.measureText(numbered).width <= bw - 12 ? numbered : title, W / 2, y0 + 13 + down, 15, bw - 12, "#FFFFFF", 800);
   const cy = y0 + 31 + down;
   if (crown) {
     const cx = W / 2 - 16;
@@ -1896,6 +1898,8 @@ function offerConflict() {
       if (seen.has(id)) continue;
       seen.add(id);
       const merged = withPreferences(JSON.parse(saveBody(game)), game, game, S);
+      // Preserve the exact collection and goal offered for export or replay.
+      for (const k of [...outfit, "shop"]) merged[k] = game[k];
       choices.push(unpackSave({ ...merged, player: game.player, names: game.names, revision: game.revision || 0 }, null));
     }
   }
@@ -1951,6 +1955,19 @@ async function useSave(got) {
 }
 function gameDetail(game, choices) {
   const differs = read => choices.some(g => read(g) !== read(game));
+  for (const id of new Set(choices.flatMap(g => Object.keys(g.ownCats)))) {
+    if (!differs(g => JSON.stringify(g.ownCats[id]))) continue;
+    const cat = game.ownCats[id];
+    if (!cat) return game.catGone.includes(id) ? "Cat removed" : "Cat not made yet";
+    const key = Object.keys(cat).find(k => k !== "name" && differs(g => g.ownCats[id]?.[k]));
+    const detail = makerExtras[key] ? makerExtras[key] + (cat[key] ? " on" : " off") : furLabel(cat[key] || cat.fur);
+    return catCaption(cat.name || "Kitty", 112) + " · " + detail;
+  }
+  if (differs(g => g.shop.goal)) {
+    const id = game.shop.goal;
+    return id ? "Goal · " + t((roomItem(id) ? "ri_" : HATS.some(h => h.id === id) ? "hat_" :
+      NECKS.some(n => n.id === id) ? "neck_" : "") + id) : "No goal";
+  }
   for (const spot of ALL_SPOTS) if (differs(g => g.room.put[spot]))
     return t("rs_" + spot) + " · " + (game.room.put[spot] ? t("ri_" + game.room.put[spot]) : "Empty");
   for (const k of HEROES) if (differs(g => g.names[k])) return game.names[k] || CATS[k].name;
@@ -1963,6 +1980,12 @@ function gameDetail(game, choices) {
     return t("hat_" + item.id) + (game.hats.includes(item.id) ? " · Owned" : " · Not owned");
   for (const item of NECKS) if (differs(g => g.necks.includes(item.id)))
     return t("neck_" + item.id) + (game.necks.includes(item.id) ? " · Owned" : " · Not owned");
+  for (const k of ["spot", "dailySpot"]) if (differs(g => g[k]?.restart?.board.slides)) {
+    const prior = game[k]?.restart;
+    return prior ? "Before restart · " + counted(prior.board.slides, "step") : "No restart to undo";
+  }
+  if (differs(g => g.daily.last)) return game.daily.last ? "Daily nap · " + game.daily.last : "No Daily nap yet";
+  if (differs(g => g.daily.pick)) return game.daily.pick == null ? "No Daily nap picked" : "Daily nap · Level " + (game.daily.pick + 1);
   const p = game.spot || game.dailySpot;
   return p ? counted(p.board.catsLeft || 0, "cat") + " left" : counted(game.purr, "purr");
 }

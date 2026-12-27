@@ -718,6 +718,12 @@ function parseSave(raw) {
       (v.room?.own != null && !Array.isArray(v.room.own)) ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
+  // Compare only usable entries. A malformed legacy item would otherwise
+  // make its cleaned successor look like it had lost progress forever.
+  if ("ownCats" in v || "catGone" in v) cleanOwn(v);
+  if (v.mem) v.mem = cleanMem(v.mem);
+  if (v.pawHelp) v.pawHelp = cleanPawHelp(v.pawHelp);
+  if (v.room) v.room = cleanRoom(v.room, v.stars);
   return dropRetiredSpots(v);
 }
 function keepBroken(raw) {
@@ -916,7 +922,7 @@ function requestSaveLock(work) {
 const preferences = ["player", "names", "shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
 const outfit = ["ownCats", "catGone", "hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-function progressOf(game) {
+function progressOf(game, playOnly = false) {
   // Apply Continue migrations. Sort sets, never move lists or Undo history.
   const input = opaqueSpots.has(game) ? JSON.parse(saveBody(game)) : { ...game };
   const data = JSON.parse(saveBody(unpackSave(input, null)));
@@ -928,12 +934,20 @@ function progressOf(game) {
   delete data.stats.time;
   delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
-  for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
+  // A conflict choice must identify the actual cats and goal. During a
+  // three-way merge those travel independently of the board and wallet.
+  const goal = data.shop.goal;
+  for (const key of [...preferences, ...outfit, "revision", "writer"]) {
+    if (!playOnly && (key === "ownCats" || key === "catGone")) continue;
+    delete data[key];
+  }
+  if (!playOnly && goal) data.shop = { goal };
   return JSON.stringify(data, (key, value) => key === "seed" ? undefined : value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
 }
 // A new tab can finish setup or visit Levels before it sees the real game.
 function emptyGame(g) {
+  if (g.shop?.goal || Object.keys(g.pawHelp || {}).length || g.daily?.paid?.length || g.daily?.day || Object.keys(g.mem || {}).length) return false;
   if (Object.keys(g.ownCats || {}).length || g.catGone?.length || g.spent || Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
   const defaults = freshSave();
   return g.coins === defaults.coins && !g.purr && !g.daily?.last && !g.gift?.waiting &&
@@ -947,6 +961,8 @@ function withPreferences(progress, base, local, remote) {
   const out = { ...progress };
   const choose = (a, b, c) => sameValue(a, b) ? c : b;
   for (const key of preferences) out[key] = choose(base[key], local[key], remote[key]);
+  // Browsing a different shelf in another tab must not unpin a goal.
+  out.shop = cleanShop({ ...out.shop, goal: choose(base.shop?.goal, local.shop?.goal, remote.shop?.goal) });
   out.track = fixTrack(out.track);
   out.quietMusic = out.quietMusic === true;
   out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
@@ -972,12 +988,29 @@ function withPreferences(progress, base, local, remote) {
 // Generation wins only on an explicit restore. Otherwise compare earned
 // progress in both directions. Equal totals may hide different wins.
 // Only a true tie uses revision. Incomparable branches need a choice.
-function progressOrder(a, b) {
+function progressOrder(a, b, playOnly = false) {
   if (!b) return 1;
   const gen = (a.generation || 0) - (b.generation || 0);
   if (gen) return Math.sign(gen);
-  const left = covers(a, b), right = covers(b, a);
+  const left = covers(a, b, playOnly), right = covers(b, a, playOnly);
   return left && right ? 0 : left ? 1 : right ? -1 : null;
+}
+// Two offline copies can have exactly the same play but different free
+// cats. Keep both collections when they fit. A deletion always wins.
+function combineCats(a, b) {
+  if ((b.revision || 0) > (a.revision || 0)) [a, b] = [b, a];
+  const joined = { ...a, wear: { ...a.wear }, ownCats: { ...b.ownCats, ...a.ownCats },
+    catGone: [...new Set([...(b.catGone || []), ...(a.catGone || [])])] };
+  for (const id of joined.catGone) {
+    delete joined.ownCats[id]; delete joined.wear[id];
+    if (joined.hero === id) { joined.hero = "k"; [joined.hat, joined.neck] = joined.wear.k || ["", ""]; delete joined.wear.k; }
+  }
+  if (Object.keys(joined.ownCats).length > catLimit || joined.catGone.length > 96) return null;
+  for (const id of Object.keys(joined.ownCats)) if (!a.ownCats?.[id]) {
+    const clothes = id === b.hero ? [b.hat, b.neck] : b.wear?.[id];
+    if (clothes?.some(Boolean)) joined.wear[id] = clothes;
+  }
+  return joined;
 }
 function currentSave() {
   const raw = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
@@ -992,6 +1025,12 @@ function currentSave() {
     if (order === 1 || (order === 0 && (copy.revision || 0) > (readable.revision || 0))) {
       readable = copy;
       source = text;
+    } else if (order === null && progressOf(copy, true) === progressOf(readable, true)) {
+      const joined = combineCats(readable, copy);
+      if (joined) {
+        readable = joined;
+        source = seal(JSON.stringify(joined), joined);
+      }
     }
   }
   // A tied writer may have spent coins in a different tab before the
@@ -1008,19 +1047,42 @@ function currentSave() {
 function protectBranches(head) {
   for (const game of head.branches) keepConflict(unpackSave({ ...game }, null), head.game);
 }
-// One bounded high-water copy. Ordinary edits, Undo and a lower balance
-// alone never replace it. Keep the whole board if it fits. For unusually
-// large histories, retain earned progress even if Continue won't fit.
+// Heavy campaign and Daily attempts can each have two full histories.
+// Shorten only the spare's history, keeping both restart points playable.
+function shorterHistory(game) {
+  const { preservedSpots, ...copy } = game;
+  function trim(p, nested = false) {
+    if (!p || !Array.isArray(p.undo)) return p;
+    const next = { ...p, undo: p.undo.slice(-20) };
+    if (Array.isArray(p.pending)) next.pending = p.pending.slice(-20);
+    if (!nested && p.restart) next.restart = trim(p.restart, true);
+    return next;
+  }
+  for (const k of ["spot", "dailySpot"]) if (copy[k]) copy[k] = trim(copy[k]);
+  return copy;
+}
 function boundedCopy(text, game) {
   if (text.length <= bestLimit) return text;
+  const compact = seal(JSON.stringify(shorterHistory(game)), game);
+  if (compact.length <= bestLimit) return compact;
   const { spot, dailySpot, preservedSpots, ...earned } = game;
   const small = seal(JSON.stringify(earned), earned);
   return small.length <= bestLimit ? small : null;
 }
 let cachedBest = null;
+// Refresh mutable keepsakes when earnings tie. Changing a setting or
+// taking an ordinary step alone needn't copy the entire undo stack.
+function improvesCopy(game, previous) {
+  const order = progressOrder(game, previous);
+  if (order !== 0) return order === 1;
+  if ((game.revision || 0) < (previous.revision || 0)) return false;
+  const details = g => [g.ownCats, g.catGone, g.shop?.goal, g.daily, g.mem, g.room?.put,
+    g.spot?.restart?.board, g.dailySpot?.restart?.board, g.stats?.bestChain, g.legacyChapterStickers];
+  return !sameValue(details(game), details(previous));
+}
 function keepBest(text, game, old) {
   const previous = cachedBest && old === cachedBest.text ? cachedBest.game : storedSave(old);
-  if (progressOrder(game, previous) !== 1) return old;
+  if (!improvesCopy(game, previous)) return old;
   const copy = boundedCopy(text, game);
   if (!copy) return old;
   mirrorBest(copy);
@@ -1038,7 +1100,7 @@ let mirrorBusy = false, mirrorNext;
 function mirrorBest(text) {
   if (mirrorBusy) {
     const candidate = storedSave(text);
-    if (candidate && progressOrder(candidate, storedSave(mirrorNext)) === 1) mirrorNext = text;
+    if (candidate && improvesCopy(candidate, storedSave(mirrorNext))) mirrorNext = text;
     return;
   }
   let open;
@@ -1066,7 +1128,7 @@ function mirrorBest(text) {
       get.onsuccess = () => {
         try {
           const stored = storedSave(get.result), candidate = storedSave(text);
-          if (candidate && progressOrder(candidate, stored) === 1) store.put(text, 0);
+          if (candidate && improvesCopy(candidate, stored)) store.put(text, 0);
           else if (stored && get.result !== text && get.result !== mirrorRaw) {
             mirrorRaw = get.result;
             recoverMirror();
@@ -1076,6 +1138,12 @@ function mirrorBest(text) {
     } catch (e) { finish(); }
     db.close();
   };
+}
+// A denied local store still has a last known revision. Without it a
+// rename, pin or restart alone looks older than the mirror it came from.
+function mirrorAttempt(game, origin) {
+  const candidate = { ...game, revision: (origin?.revision || 0) + 1, writer: saveWriter };
+  mirrorBest(boundedCopy(seal(JSON.stringify(candidate), candidate), candidate));
 }
 // Reserve room for the primary and .good. Never evict an undecided branch.
 // A full archive takes the same path as a quota error: keep the live game.
@@ -1116,11 +1184,22 @@ function keepConflict(local, remote) {
 }
 // A purchase lowers the balance, but never the total earned or spent.
 // Revisions alone cannot order branches after a wipe or an older .good.
-function covers(a, b) {
+function covers(a, b, playOnly = false) {
   // v46 had no spending counter. Buying a helper could legitimately
   // lower its balance between two otherwise consecutive revisions.
   const legacyPurchase = b.spent == null && a.revision > b.revision;
+  if (!playOnly) {
+    const gone = a.catGone || [];
+    if (!Object.keys(b.ownCats || {}).every(id => a.ownCats?.[id] || gone.includes(id))) return false;
+    // A full deletion history rolls forward, dropping its oldest ids.
+    if (!(b.catGone || []).every(id => gone.includes(id) ||
+        (gone.length === 96 && a.revision > b.revision && !a.ownCats?.[id]))) return false;
+  }
+  const paid = paidDays(a.daily?.paid);
   return (a.spent || 0) >= (b.spent || 0) &&
+    paidDays(b.daily?.paid).every(([from, to]) => paid.some(([l, r]) => l <= from && r >= to)) &&
+    Object.entries(b.pawHelp || {}).every(([i, n]) => a.pawHelp?.[i] >= n) &&
+    Object.keys(b.mem || {}).every(i => a.mem?.[i]) &&
     (legacyPurchase || a.coins + (a.spent || 0) >= b.coins + (b.spent || 0)) &&
     Object.keys(b.stars).every(i => a.stars[i] >= b.stars[i]) &&
     Object.keys(b.perfect || {}).every(i => a.perfect?.[i]) &&
@@ -1137,14 +1216,24 @@ function mergeGame(base, local, remote) {
   if ((remote.generation || 0) > (local.generation || 0)) {
     // Old idle tabs must not resurrect a discarded game. A win or purchase
     // made since this tab's base belongs in the current comparison first.
-    if (!covers(base, local) && !covers(remote, local))
+    const changed = g => [g.ownCats, g.catGone, g.shop?.goal, g.spot?.restart, g.dailySpot?.restart, g.daily, g.room?.put];
+    if ((!covers(base, local) && !covers(remote, local)) ||
+        (!sameValue(changed(base), changed(local)) && !sameValue(changed(remote), changed(local))))
       keepConflict({ ...local, generation: remote.generation }, remote);
     return { result: remote, incoming: true };
   }
-  const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
+  const a = progressOf(base, true), b = progressOf(local, true), c = progressOf(remote, true);
+  function merged(incoming) {
+    const result = withPreferences(incoming ? remote : local, base, local, remote);
+    // Two pages can fill the last place at once. Preserve the other
+    // sixth cat as a playable choice before replacing the local list.
+    if (Object.keys(local.ownCats || {}).some(id => !madeCat(id, base) &&
+        !madeCat(id, result) && !result.catGone.includes(id))) keepConflict(local, result);
+    return { result, incoming };
+  }
   // Equal play stays on disk as-is, even if these cats have different seeds.
-  if (b === c) return { result: withPreferences(remote, base, local, remote), incoming: false };
-  const order = progressOrder(local, remote);
+  if (b === c) return merged(false);
+  const order = progressOrder(local, remote, true);
   const localHasAll = order === 0 || order === 1, remoteHasAll = order === 0 || order === -1;
   let incoming;
   if (emptyGame(remote) && !emptyGame(local)) incoming = false;
@@ -1155,13 +1244,13 @@ function mergeGame(base, local, remote) {
   // the only local change and the other page saw it too, keep its board.
   else if (remoteHasAll && remote.revision >= local.revision && local.twists?.length > base.twists?.length &&
       base.twists.every(id => local.twists.includes(id)) && local.twists.every(id => remote.twists?.includes(id)) &&
-      progressOf({ ...base, twists: local.twists }) === b) incoming = true;
+      progressOf({ ...base, twists: local.twists }, true) === b) incoming = true;
   else if (a === b && localHasAll && !remoteHasAll && remote.revision < local.revision) incoming = false;
   else {
     keepConflict(local, remote);
     incoming = remoteHasAll || !localHasAll;
   }
-  return { result: withPreferences(incoming ? remote : local, base, local, remote), incoming };
+  return merged(incoming);
 }
 // Only called under the writer lock. A failed replacement leaves the old
 // primary in place. Keep a verified copy before the atomic setItem as well.
@@ -1185,14 +1274,14 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
   } catch (e) {
     // A full local store may still have a working IndexedDB. Never mirror
     // an uncommitted restore, which would change the generation on retry.
-    if (check.generation === S.generation) mirrorBest(boundedCopy(next, check));
+    if (check.generation === S.generation) mirrorBest(boundedCopy(next, { ...check, revision, writer: saveWriter }));
     throw e;
   }
   if (!good || (!head.stored && !storedSave(good))) {
     try { verifiedWrite(SAVE_KEY + ".good", next); good = next; }
     catch (e) { /* the primary is already durable */ }
   }
-  const best = keepBest(next, check, head.best);
+  const best = keepBest(next, { ...check, revision, writer: saveWriter }, head.best);
   // A regressed child can never use the fast path to rotate its parent.
   const parent = head.readable || head.parent;
   const safe = !parent || check.generation > (parent.generation || 0) || covers(check, parent);
@@ -1247,7 +1336,11 @@ function reconcilePending() {
     const head = currentSave();
     protectBranches(head);
     const remote = head.readable ? { ...parseSave(head.body), revision: head.game.revision || 0 } : null;
-    const { result } = mergeGame(base, local, remote);
+    // A compact spare of this exact base is not a competing turn.
+    // Recover the full Undo history from the journal when available.
+    const compact = !head.stored && remote && local.revision === remote.revision &&
+      saveBody(shorterHistory(base)) === head.body;
+    const { result } = mergeGame(base, local, compact ? null : remote);
     const merged = saveBody(result);
     if (!head.stored || merged !== head.body) publish(head, merged, local.revision);
     localStorage.removeItem(key); // immutable, and either committed or archived
@@ -1285,7 +1378,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
   let onDisk;
   try { onDisk = localStorage.getItem(SAVE_KEY); }
   catch (e) {
-    if (!restored && !emptyGame(data)) mirrorBest(boundedCopy(seal(body, data), data));
+    if (!restored && (submitted?.revision || !emptyGame(data))) mirrorAttempt(data, submitted);
     return saveFailed();
   }
   if (hiding) {
@@ -1306,7 +1399,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
       }
       return true;
     } catch (e) {
-      mirrorBest(boundedCopy(seal(body, data), data));
+      mirrorAttempt(data, submitted);
       return saveFailed();
     }
   }
@@ -1385,7 +1478,7 @@ function writeSave(head, body) {
   }
   if (previousHero !== S.hero || previousName !== madeCat(S.hero)?.name) catField();
   if (madeCat(local.hero, local) && !madeCat(local.hero, result) && !madeCat(local.hero, base) &&
-      Object.keys(result.ownCats).length === catLimit) toast("All six places are full. This cat was not saved.");
+      Object.keys(result.ownCats).length === catLimit) toast("All six places are full. Choose a save on Home.");
   S.stats.time = Math.max(S.stats.time, result.stats.time);
   S.stats.bestChain = Math.max(S.stats.bestChain, result.stats.bestChain);
   // Cosmetic seeds may differ between the verified disk and live boards.
@@ -1400,17 +1493,12 @@ function checkBootSpots(version) {
   const origin = saveOrigins.get(S);
   if (!origin) return;
   protectSpots(S, origin.bootSpots);
-<<<<<<< HEAD
-  const before = storedSave(origin.raw), old = before?.spot;
+  const before = storedSave(origin.source), old = before?.spot;
   const renewed = ["spot", "dailySpot"].find(k => before?.[k] && S[k] &&
     LEVELS[S[k].level].refit && before[k].layout !== S[k].layout);
   if (renewed && !saveNotice)
     saveNotice = "Level " + (S[renewed].level + 1) + " has a fresh board. Your stars and coins are safe.";
   else if (S.spot && old && old.level !== S.spot.level && !saveNotice)
-=======
-  const old = storedSave(origin.source)?.spot;
-  if (S.spot && old && old.level !== S.spot.level && !saveNotice)
->>>>>>> codex-safe4
     saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
   delete origin.bootSpots;
   origin.clean = saveBody(S);
@@ -1425,7 +1513,12 @@ function checkBootSpots(version) {
    Everything a player has earned, packed into one line of text that starts with
    "BEAN-". Typing it into the game on another phone brings it all back.
    Nothing is sent anywhere: the code is the save. */
-const b64 = bytes => btoa(String.fromCharCode.apply(null, bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+function b64(bytes) {
+  // Album portraits and long cat names can exceed the argument limit.
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 const unb64 = str => Uint8Array.from(atob(str.replace(/-/g, "+").replace(/_/g, "/")), ch => ch.charCodeAt(0));
 const codeSum = body => { let sum = 0; for (const ch of body) sum = (sum * 31 + ch.charCodeAt(0)) % 65536; return sum.toString(16).padStart(4, "0"); };
 
@@ -1459,6 +1552,8 @@ function makeCode(game = S) {
   if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
   if (game.daily.paid?.length) data.paid = game.daily.paid;
   if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
+  if (game.daily.day && Number.isInteger(game.daily.pick)) data.pick = [game.daily.day, game.daily.pick, +!!game.daily.borrowed];
+  if (game.spent) data.spent = game.spent;
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
   const extended = game.room.own.some(id => roomItem(id)?.n >= 165);
   const own = new Uint8Array(extended ? Math.ceil(ROOM_ITEMS.length / 8) : ROOM_OWN_BYTES);
@@ -1489,7 +1584,7 @@ function makeCode(game = S) {
 
 // Find the code inside whatever was pasted. Line breaks and spaces inside it are fine, and so are
 // words before or after it ("my code: BEAN-... thanks!"). The check digits must still match.
-const maxBackupText = 131072;
+const maxBackupText = 262144;
 function findCode(text, decode = body => body) {
   text = String(text);
   if (text.length > maxBackupText) return null;
@@ -1508,7 +1603,7 @@ function findCode(text, decode = body => body) {
         try {
           const body = flat.slice(start, i);
           const data = JSON.parse(new TextDecoder().decode(unb64(body)));
-          const got = data?.v === 1 && decode(body, data);
+          const got = data?.v === 1 && typeof data.s === "string" && decode(body, data);
           if (got) return got;
         } catch (e) { /* a name or damaged code may precede the real one */ }
       }
@@ -1540,6 +1635,7 @@ function decodeSave(d) {
     for (let i = 0; i < perfect.length * 8 && i < limit; i++) if (out.stars[i] && (perfect[i >> 3] >> (i & 7)) & 1) out.perfect[i] = 1;
   } catch (e) { out.perfect = {}; }
   out.coins = count(d.c, Number.MAX_SAFE_INTEGER);
+  out.spent = count(d.spent, Number.MAX_SAFE_INTEGER);
   const u = Array.isArray(d.u) ? d.u : [];
   // The fourth slot and hg keep codes readable both ways, even on an older phone.
   out.pu = Object.fromEntries(["hint", "snooze", "treat", "hammer", "peek", "swipe", "bell"].map((id, i) =>
@@ -1549,14 +1645,9 @@ function decodeSave(d) {
   out.hammerGot = d.hg === 1;
   refundHammers(out);
   // Lists keep only the ids this game knows, each one once. Older codes have no "ck", "nk" or "ns": those start empty.
-<<<<<<< HEAD
-  const known = (list, ok) => (Array.isArray(list) ? list : []).filter((id, i, all) => ok(id) && all.indexOf(id) === i);
+  const known = (list, ok) => [...new Set(Array.isArray(list) ? list : [])].filter(ok);
   out.ownCats = d.mc; out.catGone = d.mg; cleanOwn(out);
   out.hero = HEROES.includes(d.h) || madeCat(d.h, out) ? d.h : "k";
-=======
-  const known = (list, ok) => [...new Set(Array.isArray(list) ? list : [])].filter(ok);
-  out.hero = HEROES.includes(d.h) ? d.h : "k";
->>>>>>> codex-safe4
   out.cats = known(d.ck, k => HEROES.includes(k) && CAT_STARS[k] > 0);
   keepHero(out);                                      // the cat she had as her own stays hers
   if (d.n && typeof d.n === "object") for (const k of Object.keys(d.n)) if (HEROES.includes(k) && typeof d.n[k] === "string" && d.n[k]) out.names[k] = d.n[k].slice(0, 12);
@@ -1568,6 +1659,9 @@ function decodeSave(d) {
   if (Array.isArray(d.d)) out.daily = { ...out.daily, last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
   if (d.paid) out.daily.paid = paidDays(d.paid);
   if (Number.isInteger(d.d?.[2]) && Math.abs(d.d[2]) <= 840) out.daily.zone = d.d[2];
+  if (Array.isArray(d.pick) && Number.isFinite(dayNumber(d.pick[0])) && Number.isInteger(d.pick[1]) && LEVELS[d.pick[1]]) {
+    out.daily.day = d.pick[0]; out.daily.pick = d.pick[1]; out.daily.borrowed = d.pick[2] === 1;
+  }
   const x = Array.isArray(d.x) ? d.x : [1, 1, 0, 0, 1, 0, 0];
   out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
   out.meow = fixMeow(count(x[3], 99));                // a meow that was taken out comes back as Mrow

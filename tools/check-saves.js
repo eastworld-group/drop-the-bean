@@ -110,15 +110,11 @@ async function simulate(seed) {
     } catch (e) { throw Error(trace.join(" ") + " / " + e.message); }
   }
 }
-<<<<<<< HEAD
 // Simultaneous free cats, independent changes, delete against stale edits,
 // pagehide journals, actual restore and the same text as a backup file.
 async function ownCatChecks() {
   const data = new Map();
-  const store = {
-    get length() { return data.size; }, key: i => [...data.keys()][i], getItem: k => data.get(k) ?? null,
-    setItem(k, v) { data.set(k, String(v)); }, removeItem(k) { data.delete(k); }
-  };
+  const store = storage(data);
   const a = tab(store, Math.random);
   a('S.setup=true; S.stars[1225]=3; S.hats=["bow"]; save()');
   const b = tab(store, Math.random);
@@ -187,19 +183,92 @@ async function ownCatChecks() {
   damaged.catGone = Array.from({length:1000},(_,i) => "cat-oldcat" + i);
   for (let i=0;i<80;i++) damaged.ownCats["cat-added"+i] = {fur:"Grey"};
   data.set(a("SAVE_KEY"), JSON.stringify(damaged));
-  const c = tab(store, Math.random);
+  assert.equal(tab(store)("makeCode()"), code, "a damaged mark must fall back to the intact game");
+  // Exercise the pre-integrity cleaner separately, with no newer spare.
+  delete damaged.checksum; delete damaged.counts;
+  const c = tab(storage(new Map([[a("SAVE_KEY"), JSON.stringify(damaged)]])), Math.random);
   assert(c('render(); S.hero==="k" && S.catGone.length===96 && Object.keys(S.ownCats).length===6 && JSON.stringify(S.ownCats).length < 2000'));
   assert.equal(c('S.stars[1225]'),3);
+
+  const db = database("slow"), local = storage(), left = tab(local, Math.random, db);
+  left('S.setup=true; S.shop.goal="moonlight"; save()');
+  const empty = local.getItem(a("SAVE_KEY"));
+  const ivy = create(left, "Ivy"), kit = create(left, "Kit");
+  db.drain();
+  const rightStore = storage(new Map([[a("SAVE_KEY"), empty]]));
+  const third = create(tab(rightStore), "Pip");
+  const right = tab(rightStore, Math.random, db);
+  db.drain();
+  assert.deepEqual(Object.keys(JSON.parse(db.raw).ownCats).sort(), [ivy,kit,third].sort());
+  assert.equal(right("Object.keys(S.ownCats).length"), 3);
+  right('pickCat("' + ivy + '"); openMaker(S.hero); deleteMaker()');
+  db.drain();
+  assert(JSON.parse(db.raw).catGone.includes(ivy));
+  const denied = storage();
+  denied.getItem = () => { throw Error("denied"); };
+  const fallback = tab(denied, Math.random, db);
+  db.drain();
+  fallback('S.shop.goal="wizard"; save()'); db.drain();
+  const reopen = tab(denied, Math.random, db);
+  db.drain();
+  assert.equal(reopen("S.shop.goal"), "wizard");
+  assert.equal(reopen("Object.keys(S.ownCats).length"), 2);
+  db.raw = empty;
+  const pinOnly = tab(denied, Math.random, db);
+  db.drain();
+  assert.equal(pinOnly("S.shop.goal"), "moonlight");
+  pinOnly("delete S.shop.goal; save()"); db.drain();
+  assert.equal(JSON.parse(db.raw).shop.goal, undefined);
 }
-(async () => {
-  await ownCatChecks();
-  const first = +(process.argv[2] || 1), last = +(process.argv[3] || 300), failures = [];
-=======
 // Exercise the release writer itself. No checkout or network access.
 function legacy46(path) {
   const git = "/Library/Developer/CommandLineTools/usr/bin/git";
   return require("node:child_process").execFileSync(require("node:fs").existsSync(git) ? git : "git",
     ["show", "d574fa4:" + path], { encoding: "utf8", maxBuffer: 8e6 });
+}
+// --midpoints [first last]: write with the shipped game, independently
+// map its level number, then finish the actual Continue board in v47.
+function midpoints(first = 1, last = 1800) {
+  const { originalSlots } = require("./rhythm");
+  const before = new Map(), after = new Map();
+  const old = tab(storage(before), Math.random, undefined, legacy46), run = tab(storage(after));
+  const key = run("SAVE_KEY");
+  old("window.routes = " + legacy46("tools/solutions.json"));
+  let moved = 0, replaced = 0, both = 0;
+  for (let i = first - 1; i < last; i++) {
+    before.clear(); after.clear();
+    const j = i - i % 25 + originalSlots(1 + Math.floor(i / 25), true)[i % 25] - 1;
+    const fresh = run("!!LEVELS[" + j + "].refit");
+    moved += +(i !== j); replaced += +fresh; both += +(fresh && i !== j);
+    old(`S = loadSave(); S.setup = S.peekGift = true; S.coins = 417; S.stars[1225] = 3;
+      S.sound = S.music = false; startLevel(${i}); overlay = null;
+      for (const [id,r,c] of routes[levelIndex].slice(0, Math.floor(routes[levelIndex].length / 2))) {
+        undoStack.push(snapshot());
+        if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v46 step " + levelIndex);
+      }
+      saveProgress(); if (!JSON.parse(localStorage.getItem(SAVE_KEY)).spot) throw Error("v46 write " + levelIndex)`);
+    const raw = before.get(key), spot = JSON.parse(raw).spot;
+    after.set(key, raw);
+    const loaded = run("boardVersion = null; saveNotice = ''; S = loadSave(); checkBootSpots(spotVersion); S.shapes = !S.shapes; save(); S = loadSave(); JSON.stringify(S)");
+    const g = JSON.parse(loaded), msg = (i + 1) + " -> " + (j + 1);
+    assert.equal(g.spot?.level, j, msg);
+    assert.equal(g.coins, 417, msg);
+    assert.equal(g.stars[1225], 3, msg);
+    if (fresh || i !== j) assert.deepEqual(g.preservedSpots, [spot], msg);
+    if (fresh) {
+      assert.equal(g.spot.board.slides, 0, msg);
+      assert.equal(g.spot.undo.length, 0, msg);
+    } else {
+      assert.deepEqual(g.spot.board, spot.board, msg);
+      assert.deepEqual(g.spot.undo, spot.undo, msg);
+    }
+    assert(run(`!!readRecord(localStorage.getItem(SAVE_KEY)) && !!JSON.parse(localStorage.getItem(SAVE_KEY)).counts`), msg);
+    assert(run(`resumeSpot(); overlay = null;
+      for (const [id,r,c] of solutions[levelIndex].slice(slides))
+        if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v47 step " + levelIndex);
+      overlay?.kind === "win" && !!loadSave().stars[levelIndex]`), msg);
+  }
+  console.log({ first, last, moved, replaced, both });
 }
 const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
   S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
@@ -417,9 +486,9 @@ async function audit() {
 }
 
 (async () => {
+  if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
-  if (first === 1) await audit();
->>>>>>> codex-safe4
+  if (first === 1) { await ownCatChecks(); await audit(); }
   for (let seed = first; seed <= last; seed++) {
     try { await simulate(seed); }
     catch (e) { failures.push(seed); if (failures.length <= 5) console.error(seed, e.message); }

@@ -3679,7 +3679,6 @@
       } finally { [W, H] = dims; layout(); }
     },
   });
-<<<<<<< HEAD
   /* ----- Late puzzles: v46 numbers, v47 numbers and current layouts ----- */
   Object.assign(saveFixChecks, {
     lateBoardSpots() {
@@ -3720,7 +3719,8 @@
         saveProgress(); S = loadSave(); resumeSpot();
         if (levelIndex !== 1472 || slides !== 2 || undoStack.length !== 1 || !S.shapes) return "new route reset twice";
       } finally { boardVersion = savedVersion; saveNotice = notice; }
-=======
+    },
+  });
   /* ----- Save integrity, interrupted restores and automatic retry ----- */
   Object.assign(saveFixChecks, {
     integrityAndRetry() {
@@ -3769,7 +3769,75 @@
         }
         if (S.gift.waiting !== 3) return "repeated a gift";
       } finally { window.Date = real; }
->>>>>>> codex-safe4
+    },
+  });
+  /* ----- Joined save recovery: collections, goals and Continue ----- */
+  Object.assign(saveFixChecks, {
+    joinedCopies() {
+      const id = "cat-picked", other = "cat-sleepy", gone = "cat-former";
+      S.setup = true; S.stars[1225] = 3; S.hero = id;
+      S.ownCats[id] = cleanCoat({ ...makerStart, name: "Ivy" });
+      S.catGone = [gone]; S.room.own = ROOM_SETS[0].ids.slice(); S.room.put.pic = "p_lake";
+      S.shop.goal = "strawberry"; S.pawHelp[1225] = 3;
+      S.daily = { ...S.daily, day: todayKey(), pick: 2, borrowed: true, paid: [[20000, 20001]], zone: 480 };
+      save();
+      const first = localStorage.getItem(SAVE_KEY);
+      S.ownCats[other] = cleanCoat({ ...makerStart, name: "Kit" }); save();
+      const second = localStorage.getItem(SAVE_KEY), full = parseSave(second);
+      if (progressOrder(full, parseSave(first)) !== 1 || localStorage.getItem(bestKey) !== second) return "missed new cat";
+      for (const key of ["ownCats", "catGone", "room", "shop", "pawHelp", "daily"]) {
+        const broken = JSON.parse(second); delete broken[key];
+        if (storedSave(JSON.stringify(broken))) return "unsigned change to " + key;
+        const decoded = readCode(makeCode())[key];
+        if (Object.keys(S[key]).some(k => !sameValue(decoded[k], S[key][k]))) return "backup lost " + key;
+      }
+      const short = parseSave(first); short.revision += 10;
+      localStorage.setItem(SAVE_KEY, seal(JSON.stringify(short), short));
+      S = loadSave(); adoptNewSave();
+      if (S.ownCats[other]?.name !== "Kit" || !loadSave().ownCats[id]) return "revision beat collection";
+      delete S.ownCats[other]; S.catGone.push(other); save();
+      S.shop.goal = "wizard"; save();
+      const best = parseSave(localStorage.getItem(bestKey));
+      if (best.ownCats[other] || !best.catGone.includes(other) || best.shop.goal !== "wizard") return "stale best";
+      const copy = { ...full, generation: S.generation };
+      keepConflict(copy, S); offerConflict();
+      if (overlay?.choices?.length !== 2 || !overlay.choices[1].ownCats[other] ||
+          overlay.choices[1].shop.goal !== "strawberry") return "comparison overwrote the archived game";
+    },
+    joinedRestart() {
+      S.setup = true; startLevel(2); this.closeStartCard();
+      if (!doStep(beds[1], 0, 1)) return "opening";
+      restartLevel();
+      const raw = localStorage.getItem(bestKey), damaged = JSON.parse(raw);
+      if (damaged.spot?.restart?.board.slides !== 1) return "restart missing from best";
+      damaged.spot.restart.board.slides++;
+      if (storedSave(JSON.stringify(damaged))) return "restart outside mark";
+      const heavy = parseSave(raw);
+      heavy.spot.undo = Array(60).fill(heavy.spot.board);
+      heavy.preservedSpots = [{ extra: "x".repeat(bestLimit) }];
+      const compact = parseSave(boundedCopy(seal(JSON.stringify(heavy), heavy), heavy));
+      if (compact.spot?.restart?.board.slides !== 1 || !compact.spot.undo.length ||
+          !cleanSpot(compact.spot) || heavy.spot.undo.length !== 60) return "oversized spare lost restart or changed live history";
+      for (const k of [SAVE_KEY, SAVE_KEY + ".good"]) localStorage.setItem(k, "{");
+      S = loadSave(); resumeSpot(); undo();
+      if (slides !== 1 || !loadSave().spot) return "restart undo lost after repair";
+    },
+    joinedQuarantine() {
+      S.setup = true; S.stars[1225] = 3; S.shop.goal = "moonlight"; save();
+      S.ownCats["cat-picked"] = cleanCoat({ ...makerStart, name: "Ivy" });
+      saveOnHide(); keepConflict(S, loadSave());
+      const damaged = [pendingPrefix, conflictPrefix].map(prefix => {
+        const key = saveKeys(prefix)[0], raw = localStorage.getItem(key).replace("Ivy", "Kit");
+        localStorage.setItem(key, raw);
+        return raw;
+      });
+      adoptNewSave();
+      const kept = saveKeys(SAVE_KEY + ".damaged.").map(key => localStorage.getItem(key));
+      if (!damaged.every(raw => kept.includes(raw)) || saveKeys(pendingPrefix).length ||
+          saveKeys(conflictPrefix).length || loadSave().shop.goal !== "moonlight") return "damaged cat entered recovery";
+      const old = { ...freshSave(), stars: { 0: 2 }, pawHelp: ["bad"], mem: { 0: null }, room: { own: ["missing"] } };
+      this.reset(JSON.stringify(old)); S.shop.goal = "strawberry"; save(); S.calm = true; save();
+      if (loadSave().shop.goal !== "strawberry" || !loadSave().calm) return "legacy debris outranked a clean save";
     },
   });
   Object.assign(LIB, saveFixChecks);
