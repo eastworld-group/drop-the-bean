@@ -341,7 +341,7 @@ function introduceFun(i) {
 function nextGoal() {
   if (isDaily) return "";
   const next = nextUnsolved(), goals = [];
-  if (S.stars[next]) return "";
+  if (S.stars[next] || levelIndex + 1 !== next) return "";
   const gift = 10 - next % 10, chapter = CHAPTER_SIZE - next % CHAPTER_SIZE;
   goals.push([gift, gift === 1 ? t("goal_gift1") : t("goal_gift", gift)]);
   goals.push([chapter - .5, t(chapter === 1 ? "goal_chapter1" : "goal_chapter", chapter, chapterName(pageOf(next)))]);

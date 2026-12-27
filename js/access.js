@@ -191,7 +191,8 @@ const gameAccess = (() => {
     if (turnPrompt()) return [t("upright")];
     if (o) switch (o.kind) {
       case "win": return [t("win") + " " + stars(o.stars), [winSummary(o), counted(o.coins, "coin"), ...winNews(o)].join(". ")];
-      case "lose": return [t("lose"), t("use_snooze") + ". " + t("snooze_cap")];
+      case "lose": return [t("lose"), catsRemaining() + (canSnooze() ?
+        " " + (S.pu.snooze ? t("use_snooze") : "Snooze for " + counted(routePrice("snooze"), "coin")) + ". " + t("snooze_cap") : "")];
       case "pause": return [t("paused"), attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0])];
       case "restart": return [t("restart_q"), "You can undo a restart."];
       case "replace": return [t("replace_spot", S.spot.level + 1), t("replace_warn")];
@@ -200,7 +201,7 @@ const gameAccess = (() => {
       case "route": return o.free ? ["Free Paw", "Paw tucks in the next cat for free." + (o.warn ? " " + t("route_warn") : "")] : [t("pu_" + o.id), (o.id === "treat" || o.wait ?
         bedName(layers[o.path[0][0]]) + (o.wait ? " first, " : ", ") +
         (o.id === "treat" ? o.path.slice(0, o.count).map(([, r, c]) => dirs[wayOf(r, c)]).join(", ") + ". " : "") +
-        t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " : "") + (o.warn ? t("route_warn") : "")];
+        t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " + (pawSetup(o) ? "No cat yet. " : "") : "") + (o.warn ? t("route_warn") : "")];
       case "settings": return [t("settings"), "Version " + GAME_VERSION];
       case "rules": return [t("how_play"), o.detail];
       case "stars": return ["Stars and treasure", o.detail];
@@ -376,8 +377,9 @@ const gameAccess = (() => {
   }
   const returns = new Map();
   let nodes = new Map();
+  const makerPromptOpen = () => screen === "maker" && maker?.ask;
   function activate(el) {
-    if (dirty || press || drag || !panel.contains(el) || last.card !== overlay || last.screen !== screen || last.aim !== aim) return;
+    if (dirty || press || drag || !panel.contains(el) || last.card !== overlay || last.ask !== makerPromptOpen() || last.screen !== screen || last.aim !== aim) return;
     const box = el.control;
     // Do not carry an old press through a modal transition or a tap guard.
     if (box.target && !buttons.some(b => b.target === aim && (box.bed ? b.targetBed === box.bed : b.label === box.label))) return;
@@ -406,17 +408,18 @@ const gameAccess = (() => {
     if (!dirty && last.keys === keyTools && last.seconds === seconds && last.rating === rating && last.reserved === reserved && last.position === position &&
         last.peek === peeking() && last.freed === freed && last.downloads === downloadedMusic.size &&
         last.albumTab === albumTab && last.showCode === showCode && last.tryOn === tryOn && last.roomTry === roomTry && last.cardDetail === overlay?.detail &&
-        last.screen === screen && last.card === overlay && last.count === buttons.length &&
+        last.screen === screen && last.ask === makerPromptOpen() && last.card === overlay && last.count === buttons.length &&
         last.unsaved === saveWarned && last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
         last.notice === toastMsg && last.assist === assist && last.thinking === thinking &&
         last.slides === slides && last.guide === guideRuns && last.exportIndex === overlay?.exportIndex && last.error === overlay?.error &&
         last.scroll === scroll && last.lesson === overlay?.page &&
         last.width === W && last.height === H && last.left === canvasLeft && last.turn === beforeTurn && last.daily === homeUI.ready &&
         last.purchase === purchase && last.discovery === discovery && last.stickers === stickerEnd &&
-        (!last.skipping || rewardActive(overlay))) return;
+        (!last.skipping || (rewardActive(overlay) && !rewardReady(overlay)))) return;
     dirty = false;
-    const skipping = !opening && levelsReady && rewardActive(overlay);
-    const modal = !!(overlay || turnPrompt()), context = opening || (turnPrompt() && beforeTurn) || overlay || screen;
+    const skipping = !opening && levelsReady && rewardActive(overlay) && !rewardReady(overlay);
+    const ask = makerPromptOpen(), modal = !!(overlay || turnPrompt() || ask);
+    const context = opening || (turnPrompt() && beforeTurn) || overlay || ask || screen;
     const changed = last.context !== context, active = document.activeElement, prior = active?.control;
     if (changed && prior && (overlay?.prev === last.card || !last.card && modal)) returns.set(last.context, prior.key || prior.id || prior.label);
     if (last.screen !== screen) returns.clear();
@@ -497,10 +500,10 @@ const gameAccess = (() => {
     else if (!modal && screen === "game" && last.guide !== guideRuns && guide()) updates.push(guide());
     if (last.error !== overlay?.error && overlay?.error) updates.push(overlay.error);
     if ((!changed && (last.detail !== detail || last.title !== title) && (overlay || screen !== "game")) ||
-        changed && (overlay?.kind === "route" || overlay?.kind === "rules" || overlay?.kind === "win"))
+        changed && (overlay?.kind === "route" || overlay?.kind === "rules" || overlay?.kind === "win" || overlay?.kind === "lose"))
       updates.push(title + ". " + detail);
     if (updates.length) say(updates.join(" "));
-    last = { context, screen, unsaved: saveWarned, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
+    last = { context, screen, ask, unsaved: saveWarned, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
       cardDetail: overlay?.detail, peek: peeking(), freed, downloads: downloadedMusic.size, albumTab, showCode, tryOn, roomTry, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
       spoken: notice, purchase, discovery, stickers: stickerEnd, page, albumPage,
       assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
@@ -516,7 +519,7 @@ const gameAccess = (() => {
     }
     if (fields.includes(e.target) && !(e.key === "Tab" && overlay?.exportIndex != null)) return;
     const box = e.target?.control;
-    if (e.key === "Tab" && (overlay || turnPrompt())) {
+    if (e.key === "Tab" && (overlay || turnPrompt() || makerPromptOpen())) {
       const stops = [...nodes.values()];
       if (overlay?.exportIndex != null) stops.unshift(codeBox);
       const at = stops.indexOf(document.activeElement);

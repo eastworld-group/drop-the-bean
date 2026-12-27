@@ -7,7 +7,7 @@
 Object.assign(WORDS.en, {
   notes_none: "Clear a chapter’s last bed to unlock a note.", pic_locked: "Clear level {0} to unlock this note.",
   open_chest: "Chest", chest_coins: "+{0} coins", chest_extra: "Every outfit is yours, so: extra coins!",
-  st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "3 stars unaided", st_best: "Best chain", st_run: "Best perfect run", st_chapters: "Chapters done",
+  st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "Perfect levels", st_best: "Best chain", st_run: "Best perfect run", st_chapters: "Chapters done",
   st_streak: "Best daily streak", st_gifts: "Gifts opened", st_time: "Time played", stats_title: "My stats",
   time_hm: "{0} h {1} min", time_m: "{0} min", finished_with: "Finished with {0}",
 });
@@ -273,8 +273,8 @@ const STICKERS = [
   { id: "stars500", icon: "star", col: "#D9920C", name: "500 stars", how: "Collect 500 stars", got: () => totalStars() >= 500 },
   { id: "cats500", icon: "cat", col: "#FF8A1F", name: "500 cats", how: "Tuck in 500 cats", got: () => S.stats.cats >= 500 },
   { id: "cats2500", icon: "cat", col: "#B4296B", name: "2500 cats", how: "Tuck in 2500 cats", got: () => S.stats.cats >= 2500 },
-  { id: "perfect10", icon: "stamp", col: "#FF5C8A", name: "10 perfect", how: "10 perfect levels: 3 stars, no powerups", got: () => perfectCount() >= 10 },
-  { id: "perfect50", icon: "stamp", col: "#B8234F", name: "50 perfect", how: "50 perfect levels: 3 stars, no powerups", got: () => perfectCount() >= 50 },
+  { id: "perfect10", icon: "stamp", col: "#FF5C8A", name: "10 perfect", how: "Get 3 stars without helpers on 10 levels", got: () => perfectCount() >= 10 },
+  { id: "perfect50", icon: "stamp", col: "#B8234F", name: "50 perfect", how: "Get 3 stars without helpers on 50 levels", got: () => perfectCount() >= 50 },
   { id: "streak3", icon: "moon", col: "#4450B8", name: "3-day streak", how: "Win the Daily nap 3 days in a row", got: () => S.stats.best >= 3 },
   { id: "streak7", icon: "moon", col: "#2A337F", name: "7-day streak", how: "Win the Daily nap 7 days in a row", got: () => S.stats.best >= 7 },
   { id: "room1", icon: "heart", col: "#FF5C8A", name: "First decor", how: "Buy your first room thing", got: () => S.room.own.length >= 1 },
@@ -285,7 +285,7 @@ const STICKERS = [
   { id: "outfit", icon: "crown", col: "#D9920C", name: "Dressed up", how: "Get your first hat or neckwear", got: () => S.hats.length + S.necks.length >= 1 },
   { id: "chest", icon: "chest", col: "#B5652A", name: "Treasure", how: "Open a chapter chest: 3 stars on all 25 levels", got: () => S.chests.length >= 1 },
   { id: "giftweek", icon: "gift", col: "#FF7EB6", name: "Gift week", how: "Win the Daily nap on 7 days to fill a gift week", got: () => S.gift.weeks >= 1 },
-  { id: "roll", icon: "roll", col: "#E0732A", name: "On a roll", how: "3 perfect levels in a row: 3 stars, no powerups", got: () => S.rollBest >= 3 },
+  { id: "roll", icon: "roll", col: "#E0732A", name: "On a roll", how: "Get 3 stars without helpers 3 times in a row", got: () => S.rollBest >= 3 },
 ];
 // A round sticker. Not earned yet: a grey outline only.
 function drawSticker(st, x, y, r, got) {
@@ -493,7 +493,7 @@ function drawAlbumStickers(top, bottom) {
     drawSticker(st, cx, cy, r, got);
     ctx.restore();
     rewardLabel(st.name, cx, y + r * 2 + 23, cw - 2, got ? INK : SOFT);
-    buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.name + ": " + st.how) });
+    buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.how) });
   };
   if (!separate && gTop + gridH <= bottom) {
     albumPage = 0;

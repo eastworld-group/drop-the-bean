@@ -2182,7 +2182,7 @@ function playMusicBox() {
 }
 
 // One small contact per visit, with a shared refractory period across rooms.
-let roomSoundAt = -10, strokeVoice = null;
+let roomSoundAt = -10, strokeAtTime = -10, strokeVoice = null;
 function roomSound(kind) {
   if (!S.sound || S.calm || actx?.state !== "running" || document.hidden) return;
   const now = actx.currentTime;
@@ -2213,8 +2213,8 @@ function strokePurr() {
   if (!S.sound || S.calm || !sfxBuffers.purr || actx?.state !== "running") return;
   const now = actx.currentTime;
   if (!strokeVoice || now >= strokeVoice.end) {
-    if (now - roomSoundAt < 4) return;
-    roomSoundAt = now;
+    if (now - strokeAtTime < 4) return;
+    strokeAtTime = now;
     const src = actx.createBufferSource(), g = actx.createGain();
     src.buffer = sfxBuffers.purr; src.loop = true;
     g.gain.value = 0;
@@ -2222,7 +2222,7 @@ function strokePurr() {
     strokeVoice = { src, g };
   }
   const v = strokeVoice;
-  fadeGain(v.g, .028, .055);
+  fadeGain(v.g, .045, .055);
   v.g.gain.setTargetAtTime(0, now + .13, .08);
   v.src.stop(v.end = now + .6);
 }
@@ -2681,7 +2681,7 @@ function tickMix() {
   let i = Math.floor(Math.random() * mixBag.length);
   if (mixBag[i] === mixSong) i = (i + 1) % mixBag.length;
   mixSong = mixBag.splice(i, 1)[0];
-  mixLeft = 480 + Math.random() * 240;
+  mixLeft = 180 + Math.random() * 120;
   if (songBus && songId !== mixSong) stopSong(false, 2);
 }
 

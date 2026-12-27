@@ -216,7 +216,7 @@ function closeTwist() {
 }
 
 /* ---------- starting a level ---------- */
-let layers = [];
+let layers = [], resumedReplay = false;
 function makeBed(id, r, c, need) {
   const src = layers[id];
   const fills = [];
@@ -245,6 +245,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   rescued = new Set(); avoid = null;
   finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
+  if (!resume) resumedReplay = false;
   rows = L.rows; cols = L.cols;
   arrowLesson = L.hint === "h_oneway" && learning() ? -1 : -2;
   rugs = Array.from(L.map.join(""), rugColor);
@@ -442,6 +443,7 @@ function resumeSpot() {
 }
 function resumeBoard(p) {
   startLevel(p.level, p.daily, true);           // static map, rails, teaching guide and fresh animation state
+  resumedReplay = !isDaily && !!S.stars[levelIndex];
   restartBefore = p.restart || null;
   attemptTimer = p.snoozed || (p.timer ?? S.timer);
   lastSafe = p.safe || lastSafe; pendingSteps = (p.pending || []).slice();
@@ -659,7 +661,10 @@ function doStep(bed, dr, dc) {
   if (got.balls.length) { lastPushT = time; sfx.yarn(); }
   if (got.length) comboStep(bed, got.length);
   for (const [r, c] of got) tuck(bed, r, c);
-  if (bed.need === 0) completeBed(bed);
+  if (bed.need === 0) {
+    bed.singleArrival = got.length === 1 && !S.calm;
+    completeBed(bed);
+  }
   if (arrowLesson !== -2) {
     if (!bed.need && onArrow(bedCells(bed))) arrowLesson = -2;
     else updateArrowLesson();
@@ -759,7 +764,7 @@ function comboStep(bed, count) {
     S.stats.bestChain = combo;
   }
   if (combo >= 3) popups = [{ bed, count: combo, from: Math.max(3, from + 1), word, t: 0, life: .9 }];
-  if (combo >= 6 && !chorusDone) { chorusDone = true; if (count < catsLeft) sfx.chorus(VOICE[skin(bed.color)]); }
+  if (combo >= 6 && !chorusDone) { chorusDone = true; if (count < catsLeft && count < bed.need) sfx.chorus(VOICE[skin(bed.color)]); }
   partyStep(bed, from, combo);
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
@@ -788,6 +793,12 @@ function jostle(bed, dx, dy, force) {
   }
 }
 function playExtras(dt, ease) {
+  // Compress only the last solo flight to meet Mrow. Keep the full landing and wake.
+  for (const b of leaving) if (b.singleArrival) {
+    const f = b.fills[b.fills.length - 1];
+    f.t = b.leaveT < .16 ? b.leaveT / .16 : 1 + (b.leaveT - .16) * 4;
+    if (f.t >= 1) b.singleArrival = false;
+  }
   if (!paused && !overlay && !beforeTurn && !document.hidden) {
     if (peekLeft) {
       // Count only visible play. Checkpoint each consumed second and expiry,
@@ -895,6 +906,10 @@ function finish(kind, delay) {
   S.stats.cats += layers.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
   if (!practice && previous < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
+  if (resumedReplay && previous) {
+    const next = nextUnsolved();
+    if (!S.stars[next]) overlay.next = next;
+  }
   overlay.party = first && chapterDone(pageOf(levelIndex));
   if (stars === 3 && !usedPowerup) { if (!practice) S.perfect[levelIndex] = 1; overlay.perfect = true; }   // 3 stars with no powerups: counted under Stats
   // perfect levels in a row: any win that is not perfect starts the count again (a lost level does not count)
@@ -1304,6 +1319,8 @@ function hintTick() {
   else confirmRoute(plan);
 }
 
+const pawSetup = o => o.id === "treat" && !o.path[o.count - 1][3];
+
 // Recheck the entire route from the live position, without branching.
 // Nothing is spent on a stale preview, a broken path or a cancelled search.
 function confirmRoute(plan) {
@@ -1539,6 +1556,8 @@ function requestRestart() {
   if (slides < 5 && catsLeft === levelCats) return restartLevel();
   overlay = { kind: "restart", t: 0, delay: 0, prev: overlay };
 }
+const canSnooze = () => S.coins >= routePrice("snooze");
+const catsRemaining = () => catsLeft === 1 ? t("need_bed1") : t("need_bed", catsLeft);
 // Snooze: only on the Time's up card (and for sale in the Shop), so there is always a clock to add to.
 function useSnooze() {
   if (!attemptTimer || !overlay || overlay.kind !== "lose") return;

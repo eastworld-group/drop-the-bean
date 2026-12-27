@@ -67,7 +67,7 @@ function beginDrag(b, x, y) {
 cv.addEventListener("pointerdown", e => {
   if (press && e.pointerId !== press.id && !e.isPrimary) return;      // a second finger: not now
   if (typeof strokeAt !== "undefined") strokeAt = null;
-  if (opening) { finishOpening(); return; }
+  if (opening) { finishOpening(); wakeSound(); return; }
   wakeSound();
   if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();   // tapping the game closes the keyboard
   lastInput = time;
@@ -81,7 +81,9 @@ cv.addEventListener("pointerdown", e => {
   if (top?.notice && pressedIn(top.x, top.y, top.w, top.h)) { press.notice = top.notice; return; }
   if (turnPrompt()) return; // only the prompt's Home button can receive this tap
   if (confirmingAction() && !buttons.length) { press = null; return; }
-  if (rewardActive(overlay)) { press.skip = true; return; }
+  if (rewardActive(overlay) && !(rewardReady(overlay) && buttons.some(b => pressedIn(b.x, b.y, b.w, b.h)))) {
+    press.skip = true; return;
+  }
   tapPulse = press;
   if (overlay) {
     if (cardScroll?.owner === overlay && press.y >= cardScroll.top && press.y < cardScroll.end)
@@ -170,7 +172,7 @@ function release() {
       press = null;
       return;
     }
-    if (press.skip || rewardActive(overlay)) { press = null; skipReward(overlay); return; }
+    if (press.skip || (rewardActive(overlay) && !rewardReady(overlay))) { press = null; skipReward(overlay); return; }
     let hit = null;
     for (let i = buttons.length - 1; i >= 0 && !hit; i--) {            // the last one drawn is on top
       const b = buttons[i];
@@ -249,6 +251,9 @@ function cardDuration(o) {
     default: return CARD_IN;
   }
 }
+// A press begun while the buttons were moving still only skips.
+const rewardReady = o => o && buttons.length && !purchase && !discovery && !o.delay &&
+  cardAge(o) >= (o.kind === "win" ? WIN_BUTTON_AT : CARD_IN);
 function rewardActive(o) {
   if (turnPrompt() || confirmingAction()) return false;
   if (purchase || discovery || (!o && stickerPlaying())) return true;

@@ -1798,7 +1798,7 @@
       const album = buttons.find(b => b.onTap === openAlbum);
       homeUI.play.box.onTap();
       if (overlay?.kind !== "complete" || !album) return "ending did not offer the finished page and Album";
-      render(); buttons.find(b => b.label === "Play a favorite again").onTap();
+      render(); buttons.find(b => b.label === "Choose a level").onTap();
       if (screen !== "levels") return "ending lost replays";
       album.onTap();
       if (screen !== "album") return "Album link";
@@ -2132,7 +2132,7 @@
             const ten = buttons[4];
             press = { x: ten.x + ten.w / 2, y: ten.y + ten.h - 12, overlay, at: time };
             release();
-            if (albumPage || !toastMsg?.text.startsWith("10 chapters")) return "label advanced the pager";
+            if (albumPage || toastMsg?.text !== "Finish 10 chapters") return "label advanced the pager";
           }
           if (i === 3 && (albumPages !== 4 || buttons.length !== TWISTS.length + 1 || !buttons.some(b => b.label === "Previous page"))) return "missing twist page";
         }
@@ -2245,8 +2245,8 @@
           const last = mixSong;
           tickMix();
           check(mixSong !== last && calmSongs.includes(synthTrack()) && S.track === CALM_MIX, "mix sequence");
-          check(mixLeft >= 480 && mixLeft <= 720, "mix duration");
-          actx.currentTime += 721;
+          check(mixLeft >= 180 && mixLeft <= 300, "mix duration");
+          actx.currentTime += 301;
         }
         actx.currentTime = 0;
         musicBus = { gain: { cancelScheduledValues() { calls.length = 0; }, setTargetAtTime(v, t) { calls.push([v, t]); } } };
@@ -3172,6 +3172,167 @@
           !buttons.includes(moonButton) || buttons.includes(homeUI.week)) return "Home actions";
     },
   });
+  /* ----- R2 PLAY: returning player, result controls and sound cues ----- */
+  Object.assign(playChecks, {
+    returnToChapter50(solutions) {
+      const tap = b => {
+        for (const type of ["pointerdown", "pointerup"]) cv.dispatchEvent(new PointerEvent(type,
+          { pointerId: 35, isPrimary: true, clientX: b.x + b.w / 2, clientY: b.y + b.h / 2 }));
+      };
+      for (let i = 0; i < 1229; i++) S.stars[i] = 3;
+      S.twists = TWISTS.map((_, i) => i);
+      const why = this.replay(1225, solutions[1225], false);
+      if (why || nextGoal() || winNews(overlay).includes(t("goal_gift1"))) return why || "replay promised a gift";
+      this.frames(1, overlay.delay + .65);
+      if (!rewardActive(overlay)) return "missed coin flight";
+      if (!t("move_goal", 73).includes("or fewer") || !winNews({ gift: "peek" }).includes("+1 Peek")) return "ambiguous win text";
+      tap(buttons.find(b => b.label === t("next")));
+      if (overlay || levelIndex !== 1226) return "Next took two taps";
+      // An already starred Continue board can be several places from her next gap.
+      startLevel(1227);
+      const step = ([id, dr, dc]) => doStep(beds.find(b => b.id === id), dr, dc);
+      solutions[1227].slice(0, 4).forEach(step);
+      goHome(); render();
+      if (!homeUI.play.box.label.includes("replay 1228") || !homeUI.line.includes("1230")) return "unmarked Continue replay";
+      tap(homeUI.play.box);
+      if (slides !== 4 || !solutions[1227].slice(4).every(step) || overlay.coins !== 1) return "changed replay";
+      this.frames(1, overlay.delay + .65);
+      tap(buttons.find(b => b.label === "Play level 1230"));
+      if (levelIndex !== 1229) return "missed first gap";
+      startLevel(1225); restartLevel();
+      if (!solutions[1225].every(step) || overlay.next != null || winNews(overlay).includes(t("goal_gift1"))) return "restart redirected an ordinary replay";
+    },
+    pawAndRules() {
+      const words = [], original = label;
+      try {
+        S.twists = TWISTS.map((_, i) => i);
+        S.hero = "cat-abcdef"; S.ownCats[S.hero] = cleanCoat(makerStart);
+        startLevel(1225); this.closeStartCard();
+        overlay = { kind: "rules", t: 1, delay: 0 }; render();
+        if (!overlay.detail.includes("Home and in the rooms") || !layers.some(b => skin(b.color) === matchCat())) return "made cat on board";
+        overlay = null;
+        const left = S.pu.treat;
+        this.chooseRoute("treat", beds[1]);
+        label = (word, ...args) => { words.push(word); original(word, ...args); };
+        this.frames(1, .4);
+        if (!words.includes("Move this bed first. No cat yet.") || overlay.path[0][3] || overlay.count !== 1 ||
+            S.pu.treat !== left || slides) return "no preview before spending Paw";
+        if (t("st_perfect") !== "Perfect levels" || STICKERS.some(s => s.how.includes("powerup"))) return "album wording";
+        overlay = null; doStep(beds[0], -1, 0); goHome(); startLevel(1226); render();
+        if (!words.includes("Your saved steps will be cleared.")) return "replacement wording";
+      } finally { label = original; }
+    },
+    returningHome() {
+      const original = [W, H, safeArea, catCaption];
+      try {
+        const size = (w, h) => { W = w; H = h; safeArea = () => ({ t: 0, b: 0 }); layout(); render(); };
+        for (let i = 0; i < 1225; i++) S.stars[i] = 3;
+        S.coins = 3000; S.textSize = 2; S.names.k = "WWWWWWWWWWWW"; S.shop.goal = "bow";
+        let space;
+        catCaption = (name, w, weight) => { if (name === S.names.k) space = w; return original[3](name, w, weight); };
+        size(390, 844);
+        if (!(space <= W - 232) || homeUI.cat.label !== "Pet " + S.names.k) return "name over Daily or lost spoken name";
+        for (const width of [667, 750]) {
+          size(width, 375);
+          const bow = buttons.find(b => b.label.includes("Bow")), chest = buttons.find(b => b.label.startsWith("Open chest"));
+          if (bow.x + bow.w > chest.x || homeUI.daily.x + homeUI.daily.w > bow.x) return "goal overlap";
+        }
+        S.textSize = 0; size(390, 844);
+        openKeepsakes(); render();
+        if (!overlay.detail.includes("earned these by playing") || !overlay.detail.includes("Tap one")) return "unexplained keepsakes";
+        overlay = null; openShop(); shopFilter("bedroom"); shopSelect(shopList("bedroom").find(q => q.id === "moonlight")); render();
+        buttons.find(b => b.label === "Pin to Home").onTap(); leaveShop(); render();
+        buttons.find(b => b.label.includes("Moonlight")).onTap(); render();
+        if (S.shop.filter !== "bedroom" || shopSelection.id !== "moonlight") return "pin lost Bedroom";
+        leaveShop(); size(844, 390); openComplete(); overlay.scroll = 999; this.frames(1, 1);
+        const room = buttons.find(b => b.label === "Visit the room");
+        if (!room || room.h < MIN_TAP || ![...document.querySelectorAll("#access button")].some(e => e.control === room)) return "unreachable room";
+        room.onTap(); if (screen !== "room") return "wrong room link";
+      } finally { [W, H, safeArea, catCaption] = original; layout(); }
+    },
+    promptAndTimer() {
+      const panel = document.getElementById("spoken").parentNode;
+      const info = () => Array.from(panel.children).find(el => el.id === "accessInfo").textContent;
+      const find = name => Array.from(document.querySelectorAll("#access button")).find(el => el.control.label === name);
+      try {
+        openMaker(); changeMaker({ ...maker.q, fur: "Black" }); render();
+        find("Back").click(); render();
+        if (panel.getAttribute("aria-modal") !== "true") return "maker confirmation outside dialog";
+        const keep = find("Keep editing");
+        keep.focus(); keep.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+        if (document.activeElement !== find("Leave")) return "Tab left confirmation";
+        keep.click(); render();
+        if (document.activeElement !== find("Back") || panel.hasAttribute("aria-modal")) return "lost Back";
+        maker = null; S.timer = true; S.coins = S.pu.snooze = 0;
+        startLevel(1225); this.closeStartCard(); finish("lose", 0); render();
+        if (info().includes("Snooze") || !info().includes(t("need_bed", catsLeft)) ||
+            !document.getElementById("spoken").textContent.includes(info())) return "false or missing loss announcement";
+        S.coins = routePrice("snooze"); gameAccess.invalidate(); render();
+        if (!info().includes("Snooze") || !info().includes(counted(S.coins, "coin"))) return "missing price";
+      } finally { document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })); }
+    },
+    busyArrival(solutions) {
+      const old = { ...sfx };
+      try {
+        S.twists = TWISTS.map((_, i) => i);
+        for (const dt of [.85, .2]) {
+          const voices = [], calls = [];
+          sfx.chorus = () => voices.push(slides);
+          for (const key of ["tuck", "done", "tuckIn"]) sfx[key] = () => calls.push(key);
+          startLevel(1264);
+          for (const [id, dr, dc] of solutions[1264].slice(0, 14)) {
+            calls.length = 0; time += dt;
+            if (!doStep(beds.find(b => b.id === id), dr, dc)) return "level 1265";
+            const f = leaving.at(-1)?.fills.at(-1);
+            if (slides === 12 || slides === 14) {
+              const solo = slides === 12;
+              if (calls.join() !== (solo ? "" : "tuck,tuck,") + "tuck,done,tuckIn") return "missing protected cue";
+              update(.15); if (f.t >= 1) return "early landing";
+              update(.01); if (Math.abs(f.t - (solo ? 1 : .64)) > 1e-6) return "arrival timing";
+            }
+          }
+          if (voices.join() !== (dt === .85 ? "" : "13")) return "chorus on wrong slide";
+        }
+      } finally { Object.assign(sfx, old); }
+    },
+    soundContacts() {
+      const prev = [actx, sfxBuffers.purr, strokeVoice, strokeAtTime, roomSoundAt, wakeSound];
+      const starts = [];
+      try {
+        let unlocked = 0;
+        wakeSound = () => { if (!opening) unlocked++; };
+        opening = { t: .1 };
+        cv.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 2, isPrimary: true }));
+        if (unlocked !== 1 || opening || press) return "opening swallowed audio gesture";
+        S.music = true; S.track = CALM_MIX;
+        overlay = { kind: "choose", what: "music", group: MUSIC_GROUPS[2], checkedDownloads: true, delay: 0, t: 1 };
+        render();
+        if (!overlay.detail.includes("Recorded. These recordings need downloading")) return "download warning on mix";
+        const size = [W, H];
+        try {
+          W = 667; H = 375; layout(); render();
+          if (cardScroll || buttons.filter(b => b.id?.startsWith("track")).length !== 6) return "clipped recordings";
+        } finally { [W, H] = size; layout(); }
+        overlay = null; S.music = false; S.sound = true;
+        strokeVoice = null; strokeAtTime = roomSoundAt = -10; sfxBuffers.purr = {};
+        actx = { state: "running", currentTime: 0, sampleRate: 44100,
+          createBuffer: (_, n) => ({ getChannelData: () => new Float32Array(n) }),
+          createGain: () => ({ gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }),
+          createBufferSource: () => ({ connect() {}, start() { starts.push(this.buffer); }, stop() {} }) };
+        homeCat.enter = null; homeUpdate(.01); beanReact(homeCat.life, "mat", 1);
+        for (let i = 0; i < 15; i++) homeUpdate(1 / 30);
+        if (starts.length) return "scratch before pull";
+        homeUpdate(1 / 30);
+        if (starts.length !== 1) return "silent cushion";
+        strokePurr(); strokePurr();
+        if (starts.length !== 2 || starts[1] !== sfxBuffers.purr || strokeVoice.g.gain.value !== .045) return "buried stroke";
+        actx.currentTime = 5; homeUpdate(.03);
+        S.calm = true; roomSound("scratch"); strokePurr();
+        S.calm = false; S.sound = false; roomSound("scratch"); strokePurr();
+        if (starts.length !== 2) return "repeated, muted or Calm cue";
+      } finally { [actx, sfxBuffers.purr, strokeVoice, strokeAtTime, roomSoundAt, wakeSound] = prev; }
+    },
+  });
   Object.assign(LIB, playChecks);
 
   /* ----- end PLAYFIX regression checks ----- */
@@ -4042,7 +4203,7 @@
       } finally { S.calm = calm; overlay = null; }
     },
     goalsAhead() {
-      const at = (n, more) => { this.reset(this.emptySave()); for (let i = 0; i < n; i++) S.stars[i] = 3; S.purr = 0; Object.assign(S, more); isDaily = false; return nextGoal(); };
+      const at = (n, more) => { this.reset(this.emptySave()); for (let i = 0; i < n; i++) S.stars[i] = 3; S.purr = 0; Object.assign(S, more); isDaily = false; levelIndex = n - 1; return nextGoal(); };
       if (at(19) !== "Next level brings a gift!") return "gift " + at(19);
       if (!at(74).includes("One more level finishes")) return "chapter " + at(74);
       if (at(3, { purr: 85 }) !== t("goal_jar")) return "jar " + at(3, { purr: 85 });
