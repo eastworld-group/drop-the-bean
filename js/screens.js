@@ -345,6 +345,24 @@ const BEAN_ACTIONS = {
   droop: [2.5, 12, 1], yawn: [2.1, 16, 1], invite: [1.95, 5, 0],
   scratch: [3.6, 13, 4],                         // rakes her cushion. Home only: My room has rugs and posts
 };
+// Keep the room's repertoire and cadence independent of the Home stage.
+const HOME_ACTIONS = { ...BEAN_ACTIONS, wash:[3.05,18,3], stretch:[2.9,16,3], knead:[2.95,10,3],
+  scratch:[3.6,13,1], walk:[6.4,19,6], loaf:[8,15,3], yarn:[3.4,18,4] };
+const HOME_KEYS = Object.keys(HOME_ACTIONS);
+let beanSeed;
+function homeLife(seed) {
+  beanSeed ??= Math.random() * 4294967296 >>> 0;
+  let n = seed ?? (beanSeed = (Math.imul(beanSeed,1664525) + 1013904223) >>> 0);
+  for (const c of "home"+S.hero) n = Math.imul(n ^ c.charCodeAt(0),16777619);
+  function stream(salt) {
+    let i = n ^ salt;
+    return () => ((i = (Math.imul(i,1664525)+1013904223) >>> 0) / 4294967296);
+  }
+  const b = beanLife("home",stream(1));
+  b.eyes = stream(17); b.side = stream(39);
+  b.hour = new Date().getHours();
+  return b;
+}
 const BEAN_QUIET = ["look", "tilt", "invite"];
 const BEAN_KEYS = Object.keys(BEAN_ACTIONS);
 const BEAN_FEELINGS = ["happy", "curious", "sleepy", "excited", "relaxed", "playful", "affectionate"];
@@ -368,18 +386,37 @@ function beanMood(b, mood, now, dwell) {
   b.blend = mood === "surprised" || b.from.pupil > 1.22 ? .3 : .58;
 }
 function beanAction(b, name, now) {
-  const [duration, rest] = BEAN_ACTIONS[name];
-  const rate = name === "wash" || name === "knead" || name === "scratch" ? 1 : BEAN_MOODS[b.mood].tempo;
-  const end = now + duration / rate, side = b.random() < .5 ? -1 : 1;
+  const home = b.scene === "home";
+  const [duration, rest] = (home ? HOME_ACTIONS : BEAN_ACTIONS)[name];
+  const rate = home || name === "wash" || name === "knead" || name === "scratch" ? 1 : BEAN_MOODS[b.mood].tempo;
+  const end = now + duration / rate;
+  const side = (b.side || b.random)() < .5 - .15 * (b.lastSide || 0) ? -1 : 1;
   b.action = { name, at: now, end, rate, side };
   b.cool[name] = end + rest;
   b.next = end + (1.05 + b.random() * 2.1) * (S.calm ? 3 : 1);
+  if (home) {
+    b.lastSide = side;
+    if (name !== "invite") { b.older = b.previous; b.previous = name; }
+    if (b.random() < .16) b.next = end + 5 + b.random()*4;
+    if (name === "look" || name === "curiosity" || name === "invite") {
+      const gift = giftReady(), chest = homeCat.chest;
+      if ((gift || chest) && (name === "invite" || b.random() < .62)) {
+        b.action.side = 1; b.action.height = gift ? 2.4 : -2.4;
+      } else b.action.height = b.random()*3 - 1.5;
+    }
+  }
   // Land a few units wider and keep that print through the quiet hold.
   b.print = name === "paw" ? { side, at: now, rate, until: b.next } : null;
 }
 function beanDecide(b, now, free) {
   const idle = now - b.last, recent = now - b.touched < 10, random = b.random;
   const home = b.scene === "home", tired = home && idle >= b.nap - 14;
+  if (home && S.calm) {
+    b.action = b.waking = b.matPending = null;
+    if (b.mood === "surprised" && now >= b.dwell) beanMood(b,"playful",now,5);
+    if (now >= b.reaction?.end) b.reaction = null;
+    return;
+  }
   if (now + 1e-9 >= b.dwell || (tired && b.mood !== "sleepy")) {
     const mood = b.mood === "surprised" ? "playful" : tired ? "sleepy" :
       recent && b.affection > 1 ? "affectionate" : BEAN_FEELINGS[Math.floor(random() * BEAN_FEELINGS.length)];
@@ -387,36 +424,52 @@ function beanDecide(b, now, free) {
   }
   if (b.action && (now >= b.action.end || (S.calm && !BEAN_QUIET.includes(b.action.name)))) b.action = null;
   if (b.reaction && now + 1e-9 >= b.reaction.end) b.reaction = null;
-  if (!free || b.held || b.reaction || (home && idle >= b.nap)) return;
+  if (b.waking && now >= b.waking.end) b.waking = null;
+  if (b.waking || !free || b.held || b.reaction || (home && idle >= b.nap)) return;
+  if (home && b.matPending && !b.action) {
+    b.matPending = false;
+    beanAction(b,"scratch",now);
+    return;
+  }
   const slow = S.calm ? 1.9 : 1;
+  const eyes = b.eyes || random;
   if (now >= b.blinkAt && b.action?.name !== "wash") {
-    b.blink = b.mood === "affectionate" || tired ? "slow" : random() < .22 ? "double" : "single";
+    b.blink = b.mood === "affectionate" || tired || (home && eyes() < .27) ? "slow" : eyes() < .22 ? "double" : "single";
     b.closedAt = now;
-    b.blinkEnd = now + (b.blink === "slow" ? 1.14 : b.blink === "double" ? .84 : .42);
-    b.blinkAt = b.blinkEnd + slow * (2.6 + 3.6 * random());
+    b.blinkEnd = now + (b.blink === "slow" ? (home ? 1.21 : 1.14) : b.blink === "double" ? .84 : .42);
+    b.blinkAt = b.blinkEnd + slow * (2.6 + 3.6 * eyes());
   }
   if (!S.calm) {
-    if (now >= b.left) { b.leftAt = now; b.left = now + 5 + random() * 8; }
-    if (now >= b.right) { b.rightAt = now; b.right = now + 5 + random() * 9; }
+    if (now >= b.left) { b.leftAt = now; b.left = now + 5 + eyes() * 8; }
+    if (now >= b.right) { b.rightAt = now; b.right = now + 5 + eyes() * 9; }
   }
   if (b.action || now + 1e-9 < b.next || (home && idle > b.nap - 3.6)) return;
   if (b.requests < 2 && now >= b.attention && now >= (b.cool.invite || 0)) {
     beanAction(b, "invite", now); b.requests++; b.attention = now + 9 + random() * 4;
     return;
   }
+  if (home) b.hour = new Date().getHours();
+  const lively = b.hour >= 6 && b.hour < 9 || b.hour >= 17 && b.hour < 21;
+  const night = b.hour >= 21 || b.hour < 6;
   let total = 0, chosen;
-  for (const name of BEAN_KEYS) {
+  for (const name of home ? HOME_KEYS : BEAN_KEYS) {
+    if (home && (name === b.previous || name === b.older || idle + HOME_ACTIONS[name][0] > b.nap - .6 ||
+        (tired || giftReady()) && (name === "walk" || name === "yarn"))) continue;
     if (name === "scratch" && (!home || tired)) continue;
     if (now < b.cool[name] || (S.calm && !BEAN_QUIET.includes(name))) continue;
-    let weight = BEAN_ACTIONS[name][2];
+    let weight = (home ? HOME_ACTIONS : BEAN_ACTIONS)[name][2];
+    if (home) {
+      if (lively && ["look","curiosity","walk","yarn","paw"].includes(name)) weight *= 1.3;
+      if (night && ["droop","loaf","yawn"].includes(name)) weight *= 1.5;
+      if (!night && ["wash","shift","knead","stretch"].includes(name)) weight *= 1.2;
+      if (recent && !["knead","shift","look","tilt"].includes(name)) weight *= .33;
+    }
     if (BEAN_MOODS[b.mood].favourites.includes(name)) weight *= 3;
     if (recent && name === "knead") weight *= 3;
     if (tired && (name === "droop" || name === "yawn")) weight *= 4;
     total += weight;
     if (weight && random() * total < weight) chosen = name;
   }
-  // Show it early in each visit, once she has settled.
-  if (home && !S.calm && !tired && now > 4 && b.cool.scratch === undefined) chosen = "scratch";
   if (chosen) beanAction(b, chosen, now);
   else b.next = now + .6;
 }
@@ -425,12 +478,17 @@ function beanAdvance(b, dt, free = true) {
   // Quantize decisions only. Catch up in order even after a sparse redraw.
   while (b.tick + 1 <= b.now * 30 + 1e-7) beanDecide(b, ++b.tick / 30, free);
   if (b.held) { b.attention += dt; b.last = b.now; }
-  const sleep = b.scene === "home" && b.now - b.last >= b.nap;
+  const sleep = b.scene === "home" && b.now - b.last + 1e-9 >= b.nap;
   // Calm swaps the entire rig, including its hit map, in one paint.
   b.sleep = S.calm ? Number(sleep) : sleep ? catEase(b.now - b.last - b.nap, 1.65) :
     (b.asleep || 0) * (1 - catEase(b.now - (b.wakeAt || 0), .62));
 }
 function beanInput(b) {
+  if (!S.calm && b.sleep && !b.waking) {
+    const elapsed = b.now - b.last - b.nap, curl = Math.min(2.4,elapsed);
+    b.waking = { at:b.now, curl, elapsed, end:b.now + .26 + curl * .74 + CatRig.clips.stretch };
+    b.next = b.waking.end + 2;
+  }
   b.asleep = S.calm ? 0 : b.sleep; b.wakeAt = b.now; b.last = b.now; b.requests = 0;
   b.attention = b.now + 22 + b.random() * 12;
 }
@@ -462,11 +520,19 @@ function beanReact(b, zone, side, stroke = false) {
     plume[i] = beanTail(b, lag, false);
     plume[8 + i] = beanTail(b, lag, true);
   }
-  b.action = b.print = null;
-  const duration = S.calm ? .48 : zone === "head" ? 1.85 : zone === "nose" ? .62 :
+  const keep = b.scene === "home" && ["walk","loaf","yarn","stretch"].includes(b.action?.name);
+  // Wait for the paws to come home before catching the cushion.
+  if (zone==="mat" && (keep || b.waking)) { b.matPending = true; return; }
+  b.matPending = false;
+  const interrupted = b.scene !== "room" && !S.calm && !keep && !b.waking && (b.action || b.reaction) ? portraitPose(b) : null;
+  if (!keep) b.action = null;
+  b.print = null;
+  const duration = S.calm ? .48 : zone === "head" || zone === "cheek" ? 1.85 : zone === "chin" ? 1.07 : zone === "nose" ? .62 :
     zone === "surprised" ? .72 : zone === "tail" ? 1.15 : zone === "mat" ? BEAN_ACTIONS.scratch[0] : 1.05;
-  b.reaction = { zone, side, at: now, from, plume, end: now + duration };
-  b.next = now + duration + 1.35;
+  const shy = zone === "belly" && now - b.tummyAt < 2;
+  if (zone === "belly") b.tummyAt = now;
+  b.reaction = { zone, side, at: now, from, plume, interrupted, shy, end: now + duration };
+  b.next = Math.max(b.waking?.end || 0, b.action?.end || 0, now + duration) + (shy ? 3 : 1.35);
   const mood = zone === "surprised" ? zone : zone === "belly" || zone === "mat" ? "playful" :
     zone === "paw" ? "excited" : zone === "nose" || zone === "tail" ? "curious" :
     b.affection > 1.35 ? "affectionate" : "happy";
@@ -535,8 +601,15 @@ function beanOffsets(b, now = b.now) {
     if (S.calm) {
       if (r.zone !== "surprised") q.smile = hold;
       q.tilt = side * .055 * hold;
-    } else if (r.zone === "head") {
+    } else if (r.zone === "chin") {
+      const lift = petBeat(t, 0, .20, .75, 1.07);
+      q.nod = -3 * lift; q.blink = petBeat(t,.06,.31,.64,1.04); q.ear = .65*lift;
+    } else if (r.zone === "back") {
+      q.smile = petBeat(t, .06, .33, .58, 1.02);
+      q.tilt = side * .07 * catPulse(t, .95);
+    } else if (r.zone === "head" || r.zone === "cheek") {
       const p = petBeat(t, 0, .18, 1.35, 1.85);
+      q.look = side * petBeat(t,0,.1,.27,.6);
       q.smile = p; q.ear = 1.15 * p; q.tilt = side * .15 * p;
       q.lean = side * .06 * p; q.nod = -2.2 * p;
     } else if (r.zone === "nose") {
@@ -548,7 +621,8 @@ function beanOffsets(b, now = b.now) {
       q.smile = petBeat(t, 0, .17, .56, .95);
       q.lean = side * (.105 * catPulse(t, .48) - .085 * catPulse(t - .38, .58));
       q.tilt = -q.lean * .8; q[paw] = 1.32 * catPulse(t - .12, .57);
-      q.shift = -side * 2 * catPulse(t - .06, .8);
+      q.shift = -side * (r.shy ? 4 : 2) * petBeat(t,0,.30,.51,1.02);
+      if (r.shy) { q[paw] *= .4; q.smile = 0; q.look = -side * catPulse(t,.95); }
     } else if (r.zone === "paw") {
       q.shift = -side * 2.4 * petBeat(t, 0, .18, .57, .96);
       q[paw] = 1.55 * petBeat(t, .08, .37, .58, .97);
@@ -608,7 +682,8 @@ function beanOffsets(b, now = b.now) {
         q.nod = 3 * q.wash + 1.6 * q.lick; q.tilt = .10 * q.wash; break;
       case "invite":
         q.focus = petBeat(t, 0, .24, 1.44, 1.95);
-        q.gaze = -1.8 * q.focus;
+        q.gaze = (a.height ?? -1.8) * q.focus;
+        if (a.height) { q.look = side*q.focus; q.skull = side*petBeat(t,.08,.46,1.37,1.93); }
         q.nod = -2.4 * petBeat(t, .09, .46, 1.27, 1.85);
         q[paw] = (b.requests === 2 ? 1.32 : .8) * petBeat(t, .48, .84, 1.15, 1.72);
         q.tilt = side * .11 * catPulse(t - .21, 1.64); break;
@@ -647,7 +722,7 @@ function beanPose(b, o, weight = 1) {
   const track = f.outside == null ? 0 : catEase(now - f.outside, .2) *
     (1 - catEase(now - (f.returned ?? Infinity), .2));
   const blinkAge = now - (b.closedAt ?? -9);
-  const blink = b.blink === "slow" ? petBeat(blinkAge, 0, .39, .62, 1.14) :
+  const blink = b.blink === "slow" ? b.scene === "home" ? petBeat(blinkAge,0,.36,.69,1.21) : petBeat(blinkAge, 0, .39, .62, 1.14) :
     petBeat(blinkAge, 0, .14, .21, .42) + (b.blink === "double" ? petBeat(blinkAge, .46, .59, .65, .84) : 0);
   o.look = (o.look || 0) + k * lerp(q.look + eyes, eyes, track);
   o.headLook = (o.headLook || 0) + k * lerp(q.skull + head, head, track);
@@ -663,7 +738,7 @@ function beanPose(b, o, weight = 1) {
   o.content = Math.max(o.content || 0, k * m.content * (1 - q.yawn));
   o.earL = (o.earL || 0) + motion * (m.ears + q.ear + q.left - .28 * q.look + beanTwitch(now - (b.leftAt ?? -9)));
   o.earR = (o.earR || 0) + motion * (m.ears + q.ear + q.right + .32 * q.look + beanTwitch(now - (b.rightAt ?? -9)));
-  if (!motion) return;
+  if (!motion || o.portrait) return;
   o.tuck = (o.tuck || 0) + motion * q.tuck;
   o.stretch = (o.stretch || 0) + motion * q.stretch;
   o.yawn = (o.yawn || 0) + motion * q.yawn;
@@ -746,6 +821,7 @@ function beanDraw(b, x, y, size, key, o) {
   h.wake = o.wake; h.knead = o.kneadL || 0;
 }
 function beanHit(b, x, y) {
+  if (b.bounds.view) return portraitHit(b.bounds, x, y);
   const h = b.bounds;
   if (!h.unit) return;
   const dx = x - h.x, dy = y - h.y, det = h.a * h.d - h.b * h.c;
@@ -781,7 +857,7 @@ function beanDown(e) {
   if (beanPointer) beanUp({ pointerId: beanPointer.id, type: "pointercancel" });
   const b = screen === "home" ? homeCat.life : screen === "mycat" ? portraitLife : screen === "room" && pet?.life;
   if (!b || (screen === "room" && decorating)) return;
-  const x = e.clientX, y = e.clientY;
+  const x = e.clientX - canvasLeft, y = e.clientY;
   beanInput(b);
   const hit = beanHit(b, x, y);
   for (let i = buttons.length - 1; i >= 0; i--) {
@@ -807,7 +883,7 @@ function beanDown(e) {
     }
     return;
   }
-  beanPointer = { id: e.pointerId, b, zone: hit.zone };
+  beanPointer = { id: e.pointerId, b, zone: hit.zone, x, y };
   b.held = true;
   b.finger.outside = b.finger.returned = null;
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* optional on older browsers */ }
@@ -820,7 +896,7 @@ function beanDown(e) {
 }
 function beanMove(e) {
   if (!beanPointer || beanPointer.id !== e.pointerId || overlay) return;
-  const { b } = beanPointer, x = e.clientX, y = e.clientY;
+  const { b } = beanPointer, x = e.clientX - canvasLeft, y = e.clientY;
   if (beanPointer.visit) {
     if (!press || press.moved || Math.hypot(x - press.x, y - press.y) > 10) beanPointer = null;
     return;
@@ -828,9 +904,12 @@ function beanMove(e) {
   beanPoint(b, x, y);
   const hit = beanHit(b, x, y);
   if (!hit && b.finger.outside == null) b.finger.outside = b.now;
-  if (b.scene !== "room" && b.now - b.touched > .15 && beanPointer.zone === "head") beanPurr(b);
+  if (b.scene !== "room" && b.now - b.touched > .15 && ["head","cheek","chin","back"].includes(beanPointer.zone)) beanPurr(b);
   if (!hit || b.now - b.touched < .15) return;
   if (hit.zone !== beanPointer.zone || b.now - b.touched > .9) {
+    if (b.scene !== "room" && hit.zone !== beanPointer.zone &&
+        Math.hypot(x-beanPointer.x,y-beanPointer.y) < 3*b.bounds.unit) return;
+    beanPointer.x = x; beanPointer.y = y;
     beanPointer.zone = hit.zone; beanReact(b, hit.zone, hit.side, true);
   }
 }
@@ -852,7 +931,7 @@ function beanUp(e) {
     // Release into the tracked pose instead of closing her eyes a second time.
     const from = { ...beanOffsets(b) };
     from.smile *= 1 - catEase(b.now - b.finger.outside, .2);
-    b.reaction = { ...b.reaction, zone: "release", from, at: b.now, end: b.now + .16 };
+    b.reaction = { ...b.reaction, interrupted: b.scene === "room" ? null : portraitPose(b), zone: "release", from, at: b.now, end: b.now + .16 };
   }
   if (e.type === "pointercancel" || overlay || b.scene !== screen || !press || press.moved) return;
   // A moving cat may have uncovered a different button by release.
@@ -872,7 +951,7 @@ cv.addEventListener?.("pointermove", beanMove);
 cv.addEventListener?.("pointerup", beanUp);
 cv.addEventListener?.("pointercancel", beanUp);
 
-const homeCat = { tiltAt: -9, side: 1, squishT: -9, purr: 0, neck: {}, fx: [], box: null };
+const homeCat = { squishT: -9, fx: [] };
 function openKeepsakes() {
   if (!S.keepsakesSeen) { S.keepsakesSeen = true; save(); }
   overlay = { kind: "keepsakes", t: 0, delay: 0, at: time };
@@ -894,7 +973,7 @@ function homeUpdate(dt, time = stageTime()) {
   welcomeHome();
   const h = homeCat;
   if (!h.life || h.enter !== screenAt) {
-    h.life = beanLife("home"); h.enter = screenAt; h.fx.length = 0;
+    h.life = homeLife(); h.enter = screenAt; h.fx.length = 0;
   }
   beanAdvance(h.life, dt, time - h.squishT > .68);
   beanFollow(h.life, dt);
@@ -930,7 +1009,7 @@ function beanPurr(b) {
 }
 function purrHome() {
   const h = homeCat;
-  if (!h.life) h.life = beanLife("home");
+  if (!h.life) h.life = homeLife();
   beanPurr(h.life);
   if (time < h.soundAt) return;
   h.soundAt = time + 1.3;
@@ -953,7 +1032,7 @@ function purrHome() {
   for (let i = -1; i <= 1; i++) h.fx.push({ x: b.hx + i * 26, y, startY: y,
     vx: i * 12, vy: -speed * (1 + i / 6), life: .9, max: .9 });
 }
-const homeSeed = () => 3 + HEROES.indexOf(S.hero) * 1.7;
+
 // A damped impulse in seconds, sampled analytically so a missed paint
 // cannot delay the cushion. Resting load is 3.2% of the cushion height.
 function cushionSink(hop, land) {
@@ -999,8 +1078,9 @@ function matFluff(b, cx, y, s) {
     particle("puff", cx + side * s * out, y - s * high, s * (.15 + .035 * (k % 3)), .1 + .9 * u, k % 3 ? 2 : 1);
   }
 }
-function homeSupport(cx, y, s, hop, land, b) {
-  const q = b && beanOffsets(b);
+function homeSupport(cx, y, s, hop, land, b, pose, scale = homeScale(cx,y-.4*s,s)) {
+  // beanPose has already sampled the cloth and paw cues for this frame.
+  const q = b && !S.calm && b.pose;
   const sink = cushionSink(hop, land), drop = s * .256 * sink;
   // Her weight moves from paw to paw, and the stuffing follows it.
   const tug = S.calm || !q ? 0 : 1.25 * q.scratch * (q.rakeL - q.rakeR) + .8 * q.knead;
@@ -1009,51 +1089,372 @@ function homeSupport(cx, y, s, hop, land, b) {
   cushion(0, 0, s * .8, PINK_BED);
   if (q?.scratch && !S.calm) matCloth(s, q, b.now - (b.reaction?.zone === "mat" || !b.action ? b.reaction?.at ?? b.now : b.action.at));
   ctx.restore();
-  contactShadow(cx, y + drop - .018 * s, .35 * s, .058 * s, hop / 7);
+  contactShadow(cx + (pose?.root || 0)*scale, y + drop - .018*s, scale*(32+8*(pose?.gait || 0)), scale*5.8, hop / 7);
+  if (pose && q?.knead) for (const p of pose.legs) if (p.front && p.y > -5)
+    contactShadow(cx+p.x*scale,y+drop,10*scale,4*scale,0,Math.min(1,p.y+5));
   return drop;
 }
 function purrShift(age) {
   return S.calm || !(age > 0 && age < PURR_SHOW) ? 0 :
     .32 * Math.sin(14 * Math.PI * age) * catPulse(age, PURR_SHOW);
 }
-const homeCurl = lag => .65 * catArc(homeCat.tap - .1 - lag, .42);
-const homeWag = lag => .065 * catArc(homeCat.tap - .1 - lag, .42) - .04 * catPulse(homeCat.tap - .52 - lag, .14);
-function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
-  const h = homeCat, seed = homeSeed(), t = time + seed, tap = time - h.squishT;
-  const pose = beanOptions(h);
-  pose.wake = 1 - (h.life?.sleep || 0); pose.hat = S.hat; pose.neck = S.neck;
-  pose.seed = seed; pose.wag = 0; pose.neckJoint = h.neck; pose.clock = t;
-  pose.breathe = 1 + (S.calm ? .009 : .014) * Math.sin(t * 1.5);
-  if (!S.calm) {
-    // Retain the holiday gift's scripted hop and its baked spring response.
-    const jump = catArc(tap - .1, .42);
-    const press = catPulse(tap, .1) * .076 + catPulse(tap - .52, .14) * .056 - jump * .044;
-    const flatten = 1.65 * catPulse(tap, .24) - .42 * catPulse(tap - .24, .30);
-    pose.nod = -1.7 * jump + 1.6 * catPulse(tap - .4, .28) - .72 * Math.sin(t * 1.5 - .26);
-    pose.shift = 1.24 * Math.sin(t * .92) * pose.wake;
-    pose.haunch = jump * 1.8 - press * 14;
-    pose.earL = flatten; pose.earR = flatten * .87;
-    pose.sway = 1; pose.swish = tap;
-    h.tap = tap; pose.tailCurl = homeCurl; pose.tailWag = homeWag;
-    pose.tuck = .56 * jump;
-    pose.sx = 1 + press * .65; pose.sy = 1 - press; pose.hop = jump * 7;
-    cy += press * s * .4;
+// A short crossing on the cushion. Fold the tall tail back over the rump
+// and foreshorten the stride to fit the width of the Home stage. At each
+// stop carry the last four prints into the turn, including a half step.
+const HOME_STEP = { cycles:.5, travel:.64, rate:1.25, ramp:.24 };
+const HOME_CROSS = { ...HOME_STEP, cycles:1, travel:1.04 };
+function homeStride(trip, age, dir) {
+  const n = petCycles(trip, age), s = 36, distance = n*s;
+  const q = CatRig.sample("walk", .8 + .8*n);
+  q.facing = dir; q.look = dir; q.yaw = .9*dir;
+  q.head.x = dir*25; q.roll *= dir;
+  for (let i=0; i<4; i++) {
+    const p = q.legs[i], f = n - PET_CONTACTS[i] + 1e-9;
+    const phase = f - Math.floor(f), mid = n-phase + PET_DUTY/2;
+    const u = clamp01((phase-PET_DUTY)/(1-PET_DUTY));
+    const print = v => s*Math.max(0,Math.min(trip.cycles,v));
+    const x = lerp(print(mid),print(mid+1),petEase(u));
+    p.x = dir*((p.front ? 23 : -23) + x - distance + (p.far ? -1 : 1));
+    p.pin = phase < PET_DUTY;
+    p.fold = Math.sin(Math.PI*u)**2;
+    p.y = (p.far ? -10 : -5) - p.fold*(p.front ? 7 : 5.8);
+    p.angle = dir*(p.front ? .68 : -.29)*Math.sin(Math.PI*u)*Math.sin(Math.PI*(u+.28));
   }
-  if (h.life) {
-    if (tap > .95) {
-      pose.neckJoint = h.life.neck;
-      pose.follow = h.life.follow;
+  q.root = dir*distance;
+  return q;
+}
+// Each diagonal takes weight in turn. Only the lifted pair can change
+// prints. The eyes lead the chin, then the chest rises over the forefeet.
+function homeStand(t, stand) {
+  const seat = CatRig.reset(), u = catEase(t-.14,.55), head = catEase(t-.075,.53);
+  const q = CatRig.blend(seat,stand,u);
+  q.facing = stand.facing; // Shoulder sockets already travel with gait.
+  q.head.x = stand.head.x*head - 2*catPulse(t,.35);
+  q.head.y = lerp(-51,stand.head.y,head) + 2*catPulse(t,.42);
+  q.look = -catEase(t-.04,.14); q.yaw = -.9*head;
+  q.earL -= .85*catPulse(t,.29);
+  for (let i=0; i<4; i++) {
+    const p = q.legs[i], a = seat.legs[i], b = stand.legs[i];
+    const v = catEase(t-(i===0 || i===3 ? .12 : .41),.29);
+    p.x = lerp(a.x,b.x,v); p.y = lerp(a.y,b.y,v) - 5*Math.sin(Math.PI*v);
+    p.pin = v===0 || v===1;
+    p.fold = b.fold*v; p.angle = b.angle*v;
+  }
+  return q;
+}
+function homePivot(t, dir, from, to) {
+  const q = CatRig.sample("turn", t + (dir<0 ? 0 : 1.13));
+  q.head.x *= 25/35;
+  // Preserve the pivot's stagger and toe lift, substituting the prints
+  // from the two neighbouring trips for its demonstration stance.
+  for (let i=0; i<4; i++) {
+    const p = q.legs[i], sign = -dir, d = p.far ? -1 : 1;
+    const lead = (d*sign>0) === p.front;
+    const start = catEase(t-(lead ? .045 : .24),.195);
+    const finish = catEase(t-(lead ? .445 : .645),.2);
+    p.x = lerp(lerp(from.legs[i].x,d*(p.front ? 10 : 15),start),to.legs[i].x,finish);
+    p.y = lerp(lerp(from.legs[i].y,p.front ? -5 : -11,start),to.legs[i].y,finish) - 4*Math.sin(Math.PI*(start+finish))**2;
+    p.pin = (start===0 || start===1) && (finish===0 || finish===1);
+    p.fold = from.legs[i].fold*(1-start)+to.legs[i].fold*finish+.54*Math.sin(Math.PI*(start+finish))**2;
+    p.angle = lerp(from.legs[i].angle,0,start) + to.legs[i].angle*finish;
+  }
+  const end = t<.4 ? from : to;
+  const v = 1-petBeat(t,0,.26,.64,.93);
+  end.root = 0;
+  const pose = CatRig.blend(q,end,v);
+  pose.legs = q.legs;
+  return pose;
+}
+function homeWalk(t) {
+  const step = HOME_STEP, cross = HOME_CROSS, stride = (trip,age,d) => homeStride(trip,age,d);
+  let q;
+  if (t<.74) q = homeStand(t,stride(step,0,-1));
+  else if (t<1.38) q = stride(step,t-.74,-1);
+  else if (t<2.66) {
+    q = homePivot(Math.max(0,t-1.59),-1,stride(step,.64,-1),stride(cross,0,1));
+    q.root = -18;
+  } else if (t<3.70) {
+    q = stride(cross,t-2.66,1); q.root -= 18;
+  } else if (t<4.98) {
+    q = homePivot(Math.max(0,t-3.91),1,stride(cross,1.04,1),stride(step,0,-1));
+    q.root = 18;
+  } else if (t<5.62) {
+    q = stride(step,t-4.98,-1); q.root += 18;
+  } else {
+    const end = stride(step,.64,-1); end.root = 0;
+    q = homeStand(6.36-t,end);
+    q.head.y += 1.5*catPulse(t-6.05,.33);
+  }
+  const rest = CatRig.reset().tail, high = [26,-40,45,-40,48,-61,43,-73,40,-80,34,-81,30,-77];
+  const sweep = [19,-26,43,-17,50,-26,52,-38,53,-44,53,-47,49,-52];
+  for (let i=0; i<14; i++) {
+    const age = t - (i>>1)*.019;
+    const side = 1 - 2*petBeat(age,1.79,2.42,4.11,4.74);
+    const rise = petBeat(age,.12,.69,5.65,6.21);
+    const value = lerp(sweep[i],high[i],side*side) + (i>>1)*.68*Math.sin(age*3);
+    q.tail[i] = lerp(rest[i],value*(i%2 ? 1 : side),rise);
+  }
+  return q;
+}
+// Translate a complete knot with both handles to keep the outline smooth.
+function portraitKnot(q, j, dx, dy) {
+  for (let k=-2; k<=2; k+=2) {
+    const i = (6*j+k+36)%36;
+    q.body[i] += dx; q.body[i+1] += dy;
+  }
+  q.body[36] = q.body[0]; q.body[37] = q.body[1];
+}
+function homeBow(t) {
+  const q = CatRig.sample("stretch",t), seat = CatRig.reset();
+  const u = q.bow;
+  q.look = petBeat(t,.03,.20,1.87,2.38);
+  q.earR -= .72*catPulse(t,.3);
+  // Place one paw, then the other. Leave each planted through the bow.
+  for (let i=0; i<4; i++) {
+    const p = q.legs[i], s = seat.legs[i], v = i===1 || i===2 ? .16 : 0;
+    const open = petBeat(t,.18+v,.77+v,1.69+v,2.38+v);
+    p.x = lerp(s.x,[42,53,-30,-18][i],open);
+    p.y = lerp(s.y,p.far ? -10 : -5,open)-4*Math.sin(Math.PI*open);
+    p.pin = open===0 || open===1;
+  }
+  for (let i=0; i<14; i++) {
+    const v = petBeat(t-(i>>1)*.018,.15,1.01,1.71,2.55);
+    q.tail[i] = lerp(seat.tail[i],i%2 ? q.tail[i] : q.tail[i]*.62,v);
+  }
+  portraitKnot(q,1,0,-3*u);
+  return q;
+}
+function homeNap(b, now) {
+  const wake = b.waking, age = now-b.last-b.nap;
+  const elapsed = wake ? now-wake.at : 0;
+  const rise = wake ? elapsed-.26-wake.curl*.74 : -1;
+  if (rise>=0) return homeBow(rise);
+  const t = wake ? Math.min(wake.curl,-rise/.74) : age;
+  let q = CatRig.sample("curl",Math.max(0,t));
+  if (wake && elapsed < .26 && wake.elapsed>t)
+    q = CatRig.blend(CatRig.sample("curl",wake.elapsed),q,catEase(elapsed,.26));
+  q.blink = Math.max(q.blink,.85*catEase(t,.72));
+  if (wake) {
+    q.earL -= .85*catPulse(elapsed,.42);
+    q.blink *= 1-.65*catEase(elapsed-.12,.52);
+  }
+  return q;
+}
+// The yarn rolls out from behind the haunch, is batted at .94 s,
+// then rolls back down the slope of the cushion. No prop timer in draw.
+function yarnPose(q,t,d) {
+  const ready = petBeat(t,.32,.73,.78,1.02), hit = petBeat(t,.76,.95,1.06,1.48);
+  const watch = petBeat(t,.03,.22,2.55,3.22);
+  q.look = d*watch; q.gazeY = 3*watch;
+  q.yaw = d*.33*petBeat(t,.15,.58,2.61,3.28);
+  q.roll = d*(.13*watch-.24*hit);
+  q.head.x += d*(4*watch + 3*hit); q.head.y += 4*watch-3*ready;
+  q.earL -= .82*catPulse(t,.32);
+  const p = q.legs[d<0 ? 0 : 1];
+  p.x += d*(3*ready+13*hit); p.y -= 11*ready+2*hit; p.pin = !ready && !hit;
+  p.angle = d*.42*ready;
+  portraitKnot(q,2,3*d*hit,2*hit);
+  const out = catEase(t,.94), roll = clamp01((t-.94)/.65), back = catEase(t-1.75,1.4);
+  q.ball = d*(31*out + 11*(1-(1-roll)**2))*(1-back);
+  if (d>0) for (let i=2; i<14; i+=2) q.tail[i+1] -= 16*petBeat(t-.01*i,.1,.58,2.57,3.19);
+}
+function portraitPose(b) {
+  const now = Math.round(b.now*1e9)/1e9;
+  if (S.calm) {
+    const q = CatRig.reset(b.sleep ? "curl" : "sit",{calm:true});
+    if (!b.sleep) q.smile = b.reaction ? 1 : 0;
+    return q;
+  }
+  const a = b.action, r = b.reaction, name = a?.name, t = a ? now-a.at : 0;
+  const age = r ? now-r.at : 0, side = r?.side || 1;
+  const nap = b.scene==="home" && (b.waking || now-b.last>=b.nap);
+  let q;
+  if (nap) q = homeNap(b,now);
+  else if (name==="walk") q = homeWalk(t);
+  else if (name==="loaf") {
+    const u = Math.min(t,8-t);
+    q = CatRig.sample("loaf",Math.min(1.6,u));
+    portraitKnot(q,1,0,-1.2*Math.sin(t*2.82)*petBeat(t,1.3,2,6,6.7));
+    q.earL -= .64*catPulse(t-3.22,.38);
+    q.look = a.side*petBeat(t,3.27,3.41,4.66,4.92); q.head.x += 2*a.side*petBeat(t,3.34,3.8,4.78,5.34);
+  } else if (name==="stretch") q = homeBow(t);
+  else if (name==="wash" || name==="knead") {
+    q = CatRig.sample(name==="wash" ? "groom" : name,t);
+    q = CatRig.blend(CatRig.reset(),q,petBeat(t,0,.16,a.end-a.at-.31,a.end-a.at));
+    q.content *= petBeat(t,0,.21,2.63,3);
+    if (name==="knead") for (const p of q.legs) if (p.front) p.x = p.far ? -10 : 10;
+  } else {
+    q = CatRig.reset();
+    if (name==="yarn") yarnPose(q,t,a.side);
+  }
+  if (name==="stretch" || nap) {
+    const remaining = (b.waking || a)?.end-now;
+    if (remaining<.36) q = CatRig.blend(CatRig.reset(),q,catEase(remaining,.36));
+  }
+  const seat = 1-Math.max(q.gait,q.loaf,q.curl);
+  const o = {portrait:true}, c = b.pose;
+  beanPose(b,o);
+  const clip = !r && (name==="wash" || name==="knead" || name==="stretch");
+  const touch = !r ? 0 : catEase(age,.18)*catEase(r.end-now,.21);
+  const k = 1-Math.max(q.loaf,q.curl);
+  const shift = (clip ? 0 : c.shift) + purrShift(now-b.purrAt);
+  const breath = Math.sin(now*Math.PI*.9);
+  const idle = seat * (clip ? 1-petBeat(t,0,.32,a.end-a.at-.4,a.end-a.at) : 1);
+  const interest = (1-q.curl)*(1-q.loaf*.65);
+  const head = o.headLook;
+  // Keep the loaded paws through touch. A dorsal stroke or a rub can
+  // ride on a step without redirecting the feet to the resting marks.
+  const acting = Math.max(idle,touch*(1-q.curl));
+  q.head.x += interest*(3.8*head + .72*shift);
+  q.head.y += idle*(o.nod-(clip ? c.nod : 0)-.68*breath) + (1-idle)*touch*c.nod;
+  q.roll += interest*(clip ? 0 : o.tilt);
+  q.yaw += .34*interest*head*(1-.72*q.gait);
+  if (name!=="yarn" || r) q.look = lerp(q.look,Math.tanh(o.look*1.6),r ? touch : idle);
+  q.gazeY += interest*o.gazeY;
+  q.earL += k*o.earL*.72; q.earR += k*o.earR*.72;
+  q.blink = Math.max(q.blink, acting*o.blink);
+  q.smile = Math.max(q.smile, acting*o.smile);
+  q.pupil *= 1+(o.pupil-1)*idle; q.content = Math.max(q.content,idle*o.content);
+  q.nose = o.nose; q.yawn = c.yawn;
+  q.follow = b.follow;
+  const lean = idle*(shift + o.lean*18);
+  portraitKnot(q,1,lean*.52,-.6*breath*idle);
+  portraitKnot(q,2,lean,-breath*idle);
+  portraitKnot(q,3,lean*.6,0);
+  for (let i=0; i<2; i++) {
+    const p = q.legs[i], d = i ? 1 : -1;
+    const lift = idle*(i ? c.pawR : c.pawL);
+    if (lift) {
+      p.x += d*6*lift; p.y -= 9*lift; p.angle += d*.38*lift; p.pin = false;
     }
-    beanPose(h.life, pose);
-    pose.shift += purrShift(h.life.now - h.life.purrAt);
+    if (c.scratch && seat>.99 && !nap && name!=="walk") {
+      const pull = i ? c.rakeR : c.rakeL, up = i ? c.liftR : c.liftL;
+      p.x = lerp(p.x,d*lerp(20,8,pull),c.scratch);
+      p.y = lerp(p.y,lerp(6,-5,pull)-10*up,c.scratch); p.pin = false;
+    }
   }
+  if (r?.zone==="head" || r?.zone==="cheek") {
+    const rub = petBeat(age,.075,.49,1.02,1.74)*(1-catEase(now-(b.finger.outside ?? Infinity),.2));
+    q.head.x += side*(r.zone==="cheek" ? 6 : 4)*rub;
+    q.head.y += (r.zone==="cheek" ? -2 : 2.2*Math.sin((age-.18)*5))*rub;
+    portraitKnot(q,2,side*1.4*rub,0);
+    q[side>0 ? "earR" : "earL"] += .48*rub;
+  }
+  if (r?.zone==="back") {
+    for (let j=0; j<4; j++) portraitKnot(q,j,0,-2*catPulse(age-(3-j)*.15,.57));
+    q.tail[1] -= 2*catPulse(age-.54,.51);
+  }
+  const tail = seat*(1-(q.bow || 0));
+  for (let i=2; i<14; i+=2) {
+    const lag = i*.01;
+    const wag = beanTail(b,lag,false), curl = beanTail(b,lag,true);
+    q.tail[i] += tail*i*(.16*Math.sin(now*1.8-lag) - .35*curl);
+    q.tail[i+1] -= tail*i*4*wag;
+  }
+  if (r?.zone==="surprised" && !nap) q.height -= c.hop;
+  if (q.gait) q.head.x -= q.gait*q.yaw*(S.hat==="santa" ? 6 : 3.5);
+  if (r?.interrupted && age<.20) {
+    const u = catEase(age,Math.min(.20,r.end-r.at));
+    const mix = CatRig.blend(r.interrupted,q,u);
+    // These two facial channels belong to catFace, outside the clip set.
+    if (u>0 && u<1) for (const key of ["nose","yawn"]) mix[key] = lerp(r.interrupted[key] || 0,q[key] || 0,u);
+    return mix;
+  }
+  return q;
+}
+function portraitHit(h,x,y) {
+  const {view,pose} = h, side = x<h.hx ? -1 : 1;
+  let zone = CatRig.hitTest(ctx,pose,x,y,view);
+  if (!zone) return;
+  if (/^[LR][FH]$/.test(zone)) return {zone:"paw",side:zone[0]==="L" ? -1 : 1};
+  const a = pose.roll, dx = (x-h.hx)/h.unit, dy = (y-h.hy)/h.unit;
+  const u = dx*Math.cos(a)+dy*Math.sin(a)-7.5*pose.yaw, v = dy*Math.cos(a)-dx*Math.sin(a);
+  if (zone==="head" && Math.hypot(x-h.nx,y-h.ny)<8*h.unit) zone = "nose";
+  if (zone==="tummy") zone = "belly";
+  if (zone==="ear") zone = "head";
+  if (zone==="head" && v>3 && Math.abs(u)>11) zone = "cheek";
+  return {zone,side};
+}
+function paintPortrait(b,q,x,y,scale,outfit) {
+  const h = b.bounds, m = ctx.getTransform(), ratio = cv.width/W || 1;
+  x += q.root*scale; y += q.height*scale;
+  const view = {x,y,scale,coat:S.hero,outfit};
+  if (q.ball!=null) drawYarn(x+q.ball*scale,y-5*scale,23*scale,q.ball/7);
+  const points = CatRig.draw(ctx,q,view);
+  // The menu may scroll, the tab may be entering, or a purchase may
+  // briefly enlarge the preview. Pick in the displayed coordinate system.
+  const unit = scale*m.a/ratio;
+  h.view = {...view,x:(x*m.a+m.e)/ratio,y:(y*m.d+m.f)/ratio,scale:unit};
+  h.pose = q; h.unit = h.a = unit; h.ratio = ratio; h.wake = 1-q.curl;
+  h.hx = (points.hat.x*m.a+m.e)/ratio; h.hy = (points.hat.y*m.d+m.f)/ratio;
+  h.nx = (points.nose.x*m.a+m.e)/ratio; h.ny = (points.nose.y*m.d+m.f)/ratio;
+  h.top = h.hy-unit*(Math.max(40,CAT_HAT_HEIGHT[outfit.hat] || 0)+6+24*Math.abs(q.roll));
+}
+function homeScale(cx,cy,s) {
+  const stage = homeStage();
+  const height = cy+.4*s-stage.stageTop;
+  const chest = !shortWide() && homeCat.chest;
+  const headroom = chest ? Math.min(59,height*.42) : 5;
+  // Only the walking profile can enter the chest corner.
+  const reach = chest ? (S.hat ? 101 : 87) : (S.hat ? 116 : 99);
+  const width = S.hat==="santa" ? 89 : 77.5;
+  return Math.max(.1,Math.min(s/100,(cx-20)/width,(height-headroom)/reach));
+}
+// A paused menu can paint the very same pose hundreds of times. Keep
+// one impression only, made on the second paint. Moving poses always
+// use the live rig. The original hit map belongs to this exact frame.
+function repeatPortrait(b,cx,y,scale,tap) {
+  const h = b.bounds, at = S.calm ? -1 : b.now;
+  if (tap<1.07 || b.held || b.reaction || b.action || b.waking || !S.calm && b.sleep) {
+    h.at = null; return false;
+  }
+  const repeat = h.at===at && h.rest===b.sleep && h.purr===b.purrAt;
+  h.at = at; h.rest = b.sleep; h.purr = b.purrAt;
+  if (!repeat) return false;
+  const m = ctx.getTransform(), k = cv.width/W, v = h.view;
+  const x = m.a*cx + m.e, base = m.d*y + m.f;
+  const same = v && h.ratio===k &&
+    h.a===scale*m.a/k && v.x===x/k && v.y===base/k && v.coat===S.hero &&
+    v.outfit.hat===S.hat && v.outfit.neck===S.neck && !m.b && !m.c && m.d===m.a;
+  if (!same) return false;
+  const s = scale*m.a, left = Math.floor(x-70*s), top = Math.floor(base-122*s);
+  const art = h.art || (h.art = document.createElement("canvas"));
+  if (h.print !== h.pose) {
+    art.width = Math.ceil(140*s)+2; art.height = Math.ceil(140*s)+2;
+    const g = art.getContext("2d");
+    CatRig.draw(g,h.pose,{...v,x:x-left,y:base-top,scale:s});
+    h.print = h.pose;
+  }
+  return {art,left,top};
+}
+function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
+  const h = homeCat, b = typeof opening !== "undefined" && opening ? null : h.life, tap = time-h.squishT;
+  const scale = supportY == null && (typeof opening === "undefined" || !opening) ? s/100 : homeScale(cx,cy,s);
+  const repeat = b && supportY!=null && !h.fx.length && repeatPortrait(b,cx,supportY+s*.256*cushionSink(0,-1),scale,tap);
+  if (repeat) {
+    homeSupport(cx,supportY,s,0,-1,b,b.bounds.pose,scale);
+    ctx.save(); ctx.resetTransform(); ctx.drawImage(repeat.art,repeat.left,repeat.top); ctx.restore();
+    return;
+  }
+  const q = b ? portraitPose(b) : CatRig.reset();
+  const jump = S.calm ? 0 : catArc(tap-.1,.42);
+  if (!S.calm && tap>=0 && tap<.8) {
+    const press = catPulse(tap,.1)*.076 + catPulse(tap-.52,.14)*.056 - jump*.044;
+    q.height -= 7*jump; q.head.y += 52*press;
+    q.earL += 1.65*catPulse(tap,.24); q.earR += 1.4*catPulse(tap,.24);
+    portraitKnot(q,2,0,38*press);
+    q.smile = Math.max(q.smile,jump);
+    for (const p of q.legs) p.y -= jump*(p.front ? 3 : 1);
+  }
+  const hop = -q.height;
+  let y = cy+.4*s;
   if (supportY != null) {
-    const r = h.life?.reaction;
-    const land = r?.zone === "surprised" ? h.life.now - r.at - .40 : tap - .52;
-    cy += homeSupport(cx, supportY, s, pose.hop, land, h.life);
+    const r = b?.reaction;
+    const land = r?.zone === "surprised" ? b.now - r.at - .40 : tap - .52;
+    y = supportY + homeSupport(cx,supportY,s,hop,land,b,q,scale);
   }
-  if (h.life) {
-    beanDraw(h.life, cx, cy, s, S.hero, pose);
+  if (b) {
+    paintPortrait(b,q,cx,y,scale,{hat:S.hat,neck:S.neck});
     if (supportY != null) matFluff(h.life, cx, supportY, s);
     if (h.fx.length) {
       const root = ctx.getTransform(), top = (h.life.bounds.top * h.life.bounds.ratio - root.f) / root.d;
@@ -1067,7 +1468,7 @@ function drawHomeCat(cx, cy, s, time = stageTime(), supportY) {
       }
       h.fx.length = keep;
     }
-  } else drawCat(cx, cy, s, S.hero, pose);
+  } else CatRig.draw(ctx,q,{x:cx,y:y-hop*scale,scale,coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
 }
 // A soft corner of her bedroom behind the stage: its wallpaper and floor, washed pale.
 function weatherSnow(x, y, w, h, count, scale) {
@@ -1102,18 +1503,18 @@ function homeStage() {
   const playY = tabTop() - (small ? 14 : 30) - playH;
   const lineY = playY - (small ? 44 : 56), stageTop = topY + (small ? 74 : 86);
   if (wide) {
-    const stageH = tabTop() - stageTop - 10, cs = Math.min(195, stageH * .74), cx = W * .24;
+    const stageH = Math.max(88,Math.min(tabTop()-10,menuScroll?.end ?? Infinity)-stageTop), cs = Math.min(195, stageH * .74), cx = W * .24;
     const cushY = stageTop + stageH - cs * .22 - 24;
     return { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * .4 };
   }
-  const keepsakes = roomOpen(2);
+  const keepsakes = roomOpen(2), goal = !!pinnedItem();
   const prev = homeCat.stage;
-  if (prev && prev.cx === W / 2 && prev.stageTop === stageTop && prev.playY === playY && prev.small === small && prev.keepsakes === keepsakes) return prev;
+  if (prev && prev.cx === W / 2 && prev.stageTop === stageTop && prev.playY === playY && prev.small === small && prev.keepsakes === keepsakes && prev.goal === goal) return prev;
   const stageH = Math.min(Math.max(98, lineY - 10 - stageTop - (keepsakes ? 48 : 0)),
     menuScroll && !wide ? Math.max(98, menuScroll.end - stageTop - 6) : Infinity);
   const cs = Math.max(menuScroll ? 56 : 80, Math.min(W * 0.66, stageH * 0.66, W >= 700 ? 390 : 260)), cx = W / 2;
-  const cushY = stageTop + stageH - cs * 0.22 - (small ? 24 : 34);
-  return homeCat.stage = { keepsakes, small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
+  const cushY = stageTop + stageH - Math.max(cs*.22+(small ? 24 : 34), Math.min(stageH*.36,98)) - .15*Math.max(0,stageH-310);
+  return homeCat.stage = { goal, keepsakes, small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY: cushY - cs * 0.4 };
 }
 const PINK_BED = ["#C9667F", "#F6A9C0", "#FFE1EA"];
 function drawOpening(age) {
@@ -1153,13 +1554,11 @@ function drawOpening(age) {
     const stir = easeInOutSine((age - 1.60) / 0.30);
     ctx.save();
     ctx.globalAlpha *= easeInOutSine((age - 0.72) / 0.08);
-    drawCat(cx, y, cs, S.hero, {
-      wake: 1 - easeInOutSine((land - 0.08) / 0.28) + stir, still: true, noShadow: true,
-      seed: homeSeed(), hat: S.hat, neck: S.neck, scale: lerp(0.56, 1, fall),
-      sx: 1 + squash * 0.11, sy: 1 - squash * 0.16, landing: reach, rearLanding: reach,
-      stretch: 0.19 * catPulse(age - 1.65, 0.25), sway: stir, clock: stageTime() + homeSeed(),
-      tailWag: lag => -0.05 * catPulse(land - lag, 0.25),
-    });
+    const q = CatRig.reset(), scale = homeScale(cx,catY,cs)*lerp(.56,1,fall);
+    q.blink = easeInOutSine((land-.08)/.28) - stir;
+    q.head.y += 8*squash; portraitKnot(q,2,0,6*squash);
+    for (const p of q.legs) if (p.front) p.y += reach*4;
+    CatRig.draw(ctx,q,{x:cx,y:y+.4*cs,scale,coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
     ctx.restore();
   }
   if (land >= 0 && land < 0.42) for (const d of [-1, 1]) {
@@ -1258,9 +1657,9 @@ function drawHome() {
     ctx.restore();
   }
   const h = homeCat;
+  homeCat.chest = false;
+  if (!menuScroll || wide) for (let n=0; n<chapCount(); n++) if (chestReady(n)) { homeCat.chest = true; break; }
   if (!opening) drawHomeCat(cx, catY, cs, stageTime(), cushY);
-  if (!h.box) h.box = {};
-  h.box.cx = cx; h.box.top = catY - cs * .5;
   // Her cat keeps the present at her paws until it is opened (day 7: a golden one).
   const goal = pinnedItem(), gift = giftReady(), gs = Math.max(26, cs * 0.3);
   const gpx = Math.min(cx + cs * .24, goal && !wide ? W - 117 - gs * .6 : W), gpy = cushY + cs * .02;
@@ -1303,7 +1702,7 @@ function drawHome() {
   if (!small && (shortNap || !ui.ready)) fitLabel(shortNap ? "Short puzzle" : WORDS.en.daily_done, px, py + ps * 0.3 + 28, 13, 96, SOFT, 700);
   ui.daily.label = ui.ready ? WORDS.en.daily + (shortNap ? ", Short puzzle" : "") : "Daily nap done, Gift week";
   placeButton(ui.daily, px - 44, py - ps * .5, 88, ps + 30);
-  if (!menuScroll || wide) readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
+  if (homeCat.chest) readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
   if (goal) {
     const x = wide ? mid + 18 : W - 111, y = py - 23, price = shopPrice(goal);
     rr(x, y, 96, 60, 16); fs("#FFF8E9", "#E6BA7A", 1.4);
@@ -1478,7 +1877,6 @@ function rememberLook() {
   previousLook = S.calm || !pose ? null : {
     at: stageTime(), hero: S.hero, size: portraitLife.size,
     hat: pose.hat, neck: pose.neck, hatAlpha: pose.hatAlpha, neckAlpha: pose.neckAlpha,
-    fit: pose.fit ?? catFit(catShape(S.hero), pose.hat, 1),
   };
 }
 const OUTFITS = HATS.map(h => ({ slot: "hat", ...h })).concat(NECKS.map(q => ({ slot: "neck", ...q })));
@@ -1670,9 +2068,8 @@ function drawMyCat() {
 
   // Keep a single opaque cat. Fade just the changing slot through empty,
   // interpolating its fitted root about the paws before the happy wiggle.
-  const pose = beanOptions(life), old = previousLook;
+  const pose = life.options = {}, old = previousLook;
   const age = now - wiggleT - .24, wiggle = S.calm ? 0 : catPulse(age, .56);
-  pose.wake = 1;
   pose.hat = blend < .5 ? old.hat : tryHat;
   pose.neck = blend < .5 ? old.neck : tryNeck;
   // Interrupt from the opacity actually on screen. A returning slot
@@ -1685,21 +2082,14 @@ function drawMyCat() {
   }
   pose.hatAlpha = slotAlpha("hat", tryHat);
   pose.neckAlpha = slotAlpha("neck", tryNeck);
-  pose.fit = old ? lerp(old.fit, catFit(catShape(S.hero), tryHat, 1), blend) : undefined;
-  pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
-  pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
-  pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;
-  pose.shift = purrShift(now - life.purrAt);
-  if (life.touched > -99) {
-    pose.neckJoint = life.neck;
-    pose.follow = follow;
-    beanPose(life, pose, 1 - wiggle);
-  }
+  const q = portraitPose(life);
+  q.roll += wiggle*Math.sin(age*22)*.095;
+  q.smile = Math.max(q.smile,wiggle);
   ctx.save();
   if (purchase) scaleAt(...purchase.target, purchaseScale());
   const hop = !S.calm && life.reaction?.zone === "surprised" ? beanOffsets(life).hop : 0;
   contactShadow(panel / 2, base - ps * .14, ps * .34, ps * .055, hop / 7);
-  beanDraw(life, panel / 2, base - ps * .52, ps, S.hero, pose);
+  paintPortrait(life,q,panel/2,base-ps*.14,ps/100,pose);
   ctx.restore();
   y = base + 8;
 
@@ -2477,13 +2867,13 @@ function shopPreview(q, x, y, w, h) {
     stageBackdrop(x + 3, y + 3, artW - 3, h - 6);
     const wear = set ? Object.fromEntries(q.parts.filter(shopWear).map(p => [p.kind, p.id])) :
       { hat: S.hat, neck: S.neck, ...shopTry, [q.kind]: q.id };
-    const ps = Math.min(artW * 0.78, h * (set ? 0.61 : 0.72)), base = y + h - (set ? h * 0.18 : ps * 0.14);
+    const ps = Math.min(artW * 0.71, h * (set ? 0.61 : 0.72)), base = y + h - (set ? h * 0.18 : ps * 0.14);
     if (purchase?.q.id === q.id && shopWear(q)) {
       wearTarget(cx, base - ps * 0.49, ps);
       if (inFlight(q.id)) wear[q.kind] = purchase.before;
     }
     cushion(cx, base - ps * 0.23, ps * 0.91, ["#C9667F", "#F6A9C0", "#FFE1EA"]);
-    drawCat(cx, base - ps * 0.49, ps, S.hero, { ...wear, wake: 1, still: true, noShadow: true, wag: 0 });
+    CatRig.draw(ctx,CatRig.reset(),{x:cx,y:base-.12*ps,scale:ps/100,coat:S.hero,outfit:wear});
     if (set) q.parts.filter(shopDecor).forEach((p, i) => shopArt(p, cx + (i ? 1 : -1) * artW * 0.26, y + h * 0.81, h * 0.3));
   }
   ctx.restore();
@@ -3116,15 +3506,16 @@ function drawResultCat(x, y, key, i, win, elapsed, stars = 0) {
   const wake = S.calm ? 1 : catEase(t, win ? 0.30 : 0.46);
   const stir = S.calm ? 0 : catPulse(t, win ? 0.36 : 0.52);
   const joy = clamp01(hop / 6);
-  drawCat(x, y + squash * 23.68, 64, key, {
-    sx: 1 + squash * 0.65, sy: 1 - squash, tailWag: lag => catArc(age - lag, 0.28) * 0.065,
-    seed: i * 0.7, wake, noShadow: true, hat: hatFor(key), neck: neckFor(key),
-    still: true, breath: S.calm ? 0 : 1, hop, lean, wag: 0,
-    sway: win && !S.calm ? 0.7 : undefined, clock: time + i,
-    earL: 0.9 * stir + 0.5 * joy, earR: 0.45 * stir + 0.5 * joy,
-    tilt: win ? 0.07 * stir : (i % 2 ? -1 : 1) * (0.15 * stir + 0.08 * wake),
-    content: win ? 0 : 1, smile: joy, tuck: 0.55 * joy,
-  });
+  const outfit = {hat:hatFor(key),neck:neckFor(key)};
+  const q = CatRig.reset();
+  q.blink = 1-wake; q.smile = joy;
+  q.head.y += squash*51 + 3*(1-wake);
+  q.earL = .9*stir+.5*joy; q.earR = .45*stir+.5*joy;
+  q.roll = lean + (win ? .07*stir : (i%2 ? -1 : 1)*(.15*stir+.08*wake));
+  q.content = win ? 0 : 1;
+  for (let j=0; j<14; j+=2) q.tail[j] *= .74+.06*catArc(age-j*.01,.28);
+  const floor = y+23.68, scale = Math.max(.15,Math.min(.64,(floor-topY-1)/(outfit.hat ? 117 : 104)));
+  CatRig.draw(ctx,q,{x,y:floor-hop*scale,scale,coat:key,outfit});
 }
 
 // Move toward the current spot in the bed, even if she keeps dragging it.
@@ -3478,7 +3869,7 @@ function drawComplete() {
   scrollCard(x, y, w, h, 66);
   const cx = W / 2, left = x + 20, bw = w - 40;
   cushion(cx, y + 105, 112, ["#7668AC", "#A795D3", "#E7D8FC"]);
-  drawCat(cx, y + 67, 100, S.hero, { hat: S.hat, neck: S.neck, still: true, wake: 0, noShadow: true });
+  CatRig.draw(ctx,CatRig.reset("curl",{calm:true}),{x:cx,y:y+104,scale:1.02,coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
   fitLabel(t("win"), cx, y + 158, 24, bw, INK, 900);
   fitLabel(S.stars[nextUnsolved()] ? "You found a bed for every cat." : "You reached the last bed!", cx, y + 187, 16, bw, SOFT, 700);
   const missing = LEVELS.findIndex((_, i) => (S.stars[i] || 0) < 3);
@@ -3939,8 +4330,8 @@ function drawBuy() {
   }
   else if (kind === "room") drawThingPreview(roomItem(id).spot, id, W / 2, py, 72);
   else if (kind === "style") drawStyleSwatch(styleById(id), W / 2, py, 72);
-  else drawCat(W / 2, py + 12, 58, S.hero, { wake: cardWake(o), still: true, noShadow: true, seed: 5,
-    hat: kind === "hat" ? id : S.hat, neck: kind === "neck" ? id : S.neck });
+  else CatRig.draw(ctx,{...CatRig.reset(),blink:1-cardWake(o)},{x:W/2,y:py+34,scale:.6,coat:S.hero,
+    outfit:{hat:kind==="hat" ? id : S.hat,neck:kind==="neck" ? id : S.neck}});
   // the price, and the coins she has
   const text = String(it.price);
   ctx.font = `800 22px ${FONT}`;

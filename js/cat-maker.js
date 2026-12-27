@@ -424,9 +424,14 @@ function drawMaker() {
   fitLabel(makerTitle(), W/2-(m.ask ? 0 : 12),topY+25,23,W-184,INK,900);
   cushion(cx,cy+.29*s,s,PINK_BED);
   const age = time-m.pet, smile = S.calm ? +(age < .75) : catPulse(age,.94);
-  drawCat(cx,cy,s,m.q,{ wake:1, still:true, noShadow:true, breath:S.calm ? 0 : 1,
-    blink:S.calm ? 0 : catPulse((time+1)%4.7,.23), smile, tilt:S.calm ? 0 : -.105*smile,
-    wag:S.calm ? 0 : .025*Math.sin(2*time)+.04*smile });
+  const q = CatRig.reset();
+  q.smile = smile; q.roll = S.calm ? 0 : -.105*smile;
+  if (!S.calm) {
+    q.blink = catPulse((time+1)%4.7,.23);
+    q.head.y -= .8*Math.sin(time*2.8);
+    q.tail[12] += 2*Math.sin(time*2)+3*smile;
+  }
+  CatRig.draw(ctx,q,{x:cx,y:cy+.36*s,scale:s/100,coat:m.q});
   if (m.ask) return makerPrompt(x,wide ? top+28 : controls,w);
   buttons.push({x:cx-s*.53,y:top,w:1.06*s,h:catH,label:"Pet " + (m.q.name || "Kitty"),onTap:()=>{ m.pet=time; }});
   const nw = Math.min(314,(panel || W)-26);
@@ -572,7 +577,7 @@ function nightScene(words) {
     ctx.fillStyle=soft; drawHeart(side*31,0,23); ctx.restore();
   }
   oval(180,303,111,17); fs("#4840664D");
-  drawCat(184,234,213,S.hero,{wake:0, still:true, breathe:1, noShadow:true, hat:S.hat,neck:S.neck});
+  CatRig.draw(ctx,CatRig.reset("curl",{calm:true}),{x:184,y:300,scale:S.hat ? 1.88 : 2.31,coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
   // Individually pieced quilt with a rolled hem and stitched name tag.
   ctx.save(); rr(17,295,326,95,22); ctx.clip();
   const quilt=[soft,mix(soft,paper,.58),mix(soft,deep,.63),paper];

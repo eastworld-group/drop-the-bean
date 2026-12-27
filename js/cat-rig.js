@@ -638,9 +638,10 @@ const CatRig = (() => {
         const cut=P();cut.rect(-160,-180,320,240);
         cut.moveTo(p.x+8.2,p.y);cut.ellipse(p.x,p.y,8.2,5.8,0,0,2*PI);ctx.clip(cut,"evenodd");
       }
+      ctx.globalAlpha*=q.neckAlpha;
       ctx.translate(m.x,m.y);ctx.rotate(m.angle);
       const dir=q.facing;
-      drawNeck(id,0,-m.size,m.size,front,q.gait,dir,-q.roll*.3,0,0,1,0,brush);
+      drawNeck(id,0,-m.size,m.size,front,q.gait,dir,-q.roll*.3+(q.follow?.neck||0),0,0,1,0,brush);
       ctx.restore();
     }
     function fill(p,c){ctx.fillStyle=c;ctx.fill(p);}
@@ -764,17 +765,18 @@ const CatRig = (() => {
     function limbInk(q,p,C,paint,dress,footOnly=false){
       const {x,y,front,far}=p;
       ctx.save();
-      const shade=far?q.gait:0;
-      if(!footOnly)legBase(q,p,C,paint,dress&&!q.wipe);
+      const shade=far?q.gait:0, wipe=far?0:q.wipe;
+      if(!footOnly)legBase(q,p,C,paint,dress&&!wipe&&q.neckAlpha===1);
       if(front&&far&&q.stand)fill(p.shape,"rgba(22,17,41,"+(.11*q.stand)+")");
       if(shade){ctx.globalAlpha*=shade;fill(p.shape,!dress&&C.mark==="tux"?"#4e4d65":"rgba(44,33,77,.25)");ctx.restore();ctx.save();}
       if(dress&&front&&!footOnly){
-        ctx.save();ctx.clip(p.shape);
+        ctx.save();ctx.clip(p.shape);ctx.globalAlpha*=q.neckAlpha;
+        if(!wipe&&q.neckAlpha<1){ctx.fillStyle="#db2e48";ctx.fillRect(-115,-115,230,230);}
         const dx=x-p.a.x,dy=y-p.a.y,len=hypot(dx,dy)||1;
-        const cuff=7+10*q.wipe;
+        const cuff=7+10*wipe;
         // Roll the sleeve up for a wipe so fur passes over the closed lid.
         ctx.translate(x-cuff*dx/len,y-cuff*dy/len);ctx.rotate(Math.atan2(dy,dx));
-        if(q.wipe){ctx.fillStyle="#db2e48";ctx.fillRect(-60,-25,60,50);}
+        if(wipe){ctx.fillStyle="#db2e48";ctx.fillRect(-60,-25,60,50);}
         ctx.fillStyle="#ffe2bf";ctx.fillRect(-1.2,-9,2.4,18);ctx.restore();
       }
       line(p.foot,"rgba(34,28,60,.4)",1.6);fill(p.foot,front?C.front:C.rear);
@@ -814,6 +816,7 @@ const CatRig = (() => {
       const paint=palette(C,key);
       const body=bodyPath(q.body);q.plume=tailPath(q.tail);
       const {hat,neck}=outfit,garment=neck==="sweater";
+      q.neckAlpha=outfit.neckAlpha??1;
       ctx.lineJoin=ctx.lineCap="round";
       // For round joins dilation distributes over union. All dark edges go
       // down first. Opaque interiors erase every internal overlap.
@@ -828,7 +831,9 @@ const CatRig = (() => {
       // crosses the breastbone only as the body faces the viewer.
       for(const p of q.legs)if(p.visible&&(!p.front||p.far&&(q.gait||q.stand)||q.loaf))
         limbInk(q,p,C,paint,garment);
-      coat(q,body,C,paint,garment);
+      if(garment&&q.neckAlpha<1)coat(q,body,C,paint,false);
+      ctx.save();if(garment)ctx.globalAlpha*=q.neckAlpha;
+      coat(q,body,C,paint,garment);ctx.restore();
       for(const i of [2,3,0,1]){
         const p=q.legs[i];if(!p.visible)continue;
         const show=p.front?(1-ease(q.loaf,.39,.95))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
@@ -890,7 +895,8 @@ const CatRig = (() => {
       if(hat&&CAT_ATTACH[hat]?.layer==="hat"){
         ctx.save();ctx.translate(q.head.x,q.head.y);ctx.rotate(q.roll);
         if(q.mirrored)ctx.scale(-1,1);
-        drawHat(hat,0,0,27,0,-.09*q.roll,1,brush);ctx.restore();
+        ctx.globalAlpha*=outfit.hatAlpha??1;
+        drawHat(hat,0,0,27,0,-.09*q.roll+(q.follow?.hat||0),1,brush);ctx.restore();
       }
       return q;
     }

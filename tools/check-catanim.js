@@ -537,7 +537,16 @@ function harness() {
         mittens.length = 0;
         update(time);
         if (pet.move) petStep(pet, i ? 1 / 60 : 0);
-        if (name.startsWith("home")) drawHomeCat(0, 0, 145, time);
+        if (name.startsWith("home")) {
+          const q=portraitPose(homeCat.life);
+          const points=CatRig.anchors(q,{coat:S.hero,outfit:{hat:S.hat,neck:S.neck}});
+          for(const p of [points.paws.LF,points.paws.RF]){
+            const length=distance(p,p.socket);
+            assert(length>0 && length<=25 && length/11.3<2.25,"Home foreleg "+length);
+            assert(Math.abs(distance(p,p.joint)-16)<1e-6 && Math.abs(distance(p.socket,p.joint)-16)<1e-6);
+            count++;
+          }
+        }
         else {
           const m = petMotion(pet);
           drawPetBody(pet, m);
@@ -1168,7 +1177,19 @@ function harness() {
     };
     for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
       rigStart("home",id,"",key); rigFrame("home",.5);
+      // The rig paints its own knit. Check the actual red cloth, and
+      // compare moving Room poses to their own full-size seated garment.
+      if (!before && id==="sweater") {
+        const pixels=ctx.getImageData(0,0,400,400).data;
+        let red=0;
+        for (let j=0;j<pixels.length;j+=4)
+          if (pixels[j]>155 && pixels[j+1]<65 && pixels[j+2]<95 && pixels[j+3]===255) red++;
+        assert(red>1000,"missing Home knit "+key+" "+red);
+      }
+      if (!before && id==="collar") assert(counts()[4]>0,"missing Home collar");
+      frame(()=>drawCat(0,0,100,key,{still:true,wake:1,noShadow:true,neck:id}),0,-5,2.6);
       const home = counts();
+      if(id==="sweater" || id==="collar") assert(home[id==="collar"?4:2]>0);
       for (const [kind,times] of [["walk",[1.4,1.56,1.73,1.93,2.08]],["nap",[.5,1.1]],["stretch",[.48,.75,1.12]],
         ["knead",[.5,.68,.9,1.12,1.24]],["hop",[.29]],["jump",[.18,13/60,.33,.49,.69,.73,.80,.82,.835,.95,1.06,1.155]],
         ["post",[.69,.98]],["groom",[2.7,3.49]],["meal",[.8]],["roll",[.96]],["bat",[.67]],["turn",[.3]]]) {
@@ -1256,11 +1277,7 @@ function harness() {
     S.calm = false;
     reset("k","santa","sweater");
     const life = homeCat.life = beanLife("home",()=>.5);
-    const original = catPaw, paws = [], trace = [];
-    catPaw = (_,paint,x,y) => {
-      const {a,b,c,d,e,f} = ctx.getTransform();
-      paws.push([a*x+c*y+e,b*x+d*y+f]);
-    };
+    const trace = [];
     life.next = life.left = life.right = life.blinkAt = Infinity;
     let prev, peak = 0;
     for (let i=0; i<=hz*6; i++) {
@@ -1273,12 +1290,11 @@ function harness() {
       if (time===2.9) beanReact(life,"nose",1,true);
       if (time===3.6) beanAction(life,"stretch",life.now);
       if (time===4.4) beanReact(life,"head",-1,true);
-      paws.length=0;
       drawHomeCat(0,0,100,time);
-      assert.equal(paws.length,2);
-      paws.sort((a,b)=>a[0]-b[0]);
-      const h=life.bounds, tx=h.plume[14], ty=h.plume[15];
-      const points=[...paws,[h.nx,h.ny],[h.x+h.a*tx+h.c*ty,h.y+h.b*tx+h.d*ty]];
+      const {pose,view,nx,ny}=life.bounds;
+      const a=CatRig.anchors(pose,view);
+      const points=[a.paws.LF,a.paws.RF,a.paws.LH,a.paws.RH].map(p=>[p.x,p.y]);
+      points.push([nx,ny],[view.x+view.scale*pose.tail[12],view.y+view.scale*pose.tail[13]]);
       if (prev) points.forEach(([x,y],j)=>{
         const speed=Math.hypot(x-prev[j][0], y-prev[j][1])*hz/60;
         peak=Math.max(peak,speed);
@@ -1287,7 +1303,7 @@ function harness() {
       if (!(i%(hz/30))) trace.push(...points.flat());
       prev=points;
     }
-    homeCat.life=null; catPaw=original;
+    homeCat.life=null;
     return {trace,peak};
   }
   function jointGuard() {
@@ -1458,6 +1474,12 @@ function companionChecks() {
   function point(b,zone) {
     const h = b.bounds;
     if (zone === "nose") return [h.nx,h.ny];
+    if (h.view) {
+      const v=h.view,q=h.pose;
+      const [u,w] = zone==="head" ? [q.head.x+9,q.head.y-10] :
+        zone==="tail" ? q.tail.slice(12) : zone==="paw" ? [q.legs[0].x,q.legs[0].y] : [0,-16];
+      return [v.x+u*v.scale,v.y+w*v.scale];
+    }
     if (zone === "head") return [h.hx + 12*h.unit, h.hy - 12*h.unit];
     const [x,y] = zone==="belly" ? [0,21] : zone==="paw" ? [-11,35] : h.plume.slice(12,14);
     return [h.x+h.a*x+h.c*y,h.y+h.b*x+h.d*y];
@@ -1858,6 +1880,7 @@ function companionChecks() {
       ctx.restore();
     }
     if (kind === "calm") {
+      b.nap=73.8; // Cross the boundary on the same tick, independent of the session seed.
       for (let i=1; i<=76*hz; i++) {
         tick(i,i>=73*hz);
         if (i<73*hz) continue;
@@ -1865,7 +1888,7 @@ function companionChecks() {
         assert.equal(beanHit(b,...point(b,"head"))?.zone,"head");
         assert.equal(beanHit(b,...point(b,"nose"))?.zone,"nose");
         assert.equal(beanHit(b,...point(b,"tail"))?.zone,"tail");
-        assert(!homeCat.options.hop && !homeCat.options.lean && !homeCat.fx.length);
+        assert(!h.pose.height && !h.pose.root && !homeCat.fx.length);
         if (i/hz===75.25) assert.equal(b.reaction?.zone,"head");
         samples.push(h.wake);
       }
@@ -1967,17 +1990,28 @@ function companionChecks() {
       assert(full>100 && peak<.45*full,"paw reveal step "+peak+"/"+full);
       return peak/full;
     } else if (kind==="hop" || kind==="homeHop") {
-      const mount=catMount, draw=beanDraw;
+      const mount=catMount, draw=paintPortrait;
       let count=0, follow;
       catMount=(q,...rest)=>{ if(q===b.follow) count++; mount(q,...rest); };
-      beanDraw=(life,x,y,s,key,o)=>{ follow=o.follow; draw(life,x,y,s,key,o); };
+      paintPortrait=(life,q,...args)=>{ follow=q.follow; draw(life,q,...args); };
       for (let i=1;i<=1.3*hz;i++) {
         tick(i);
         assert.equal(count,i*120/hz,"spring steps");
         assert.equal(follow,b.follow);
         if (kind==="homeHop" && i/hz<.85) {
           assert(homeCat.fx.length);
-          for (const f of homeCat.fx) assert(f.y+9<h.top,"heart over Home hop");
+          // The tall rig sends hearts up side lanes in shallow stages.
+          // Check each full sprite plus a 2 px margin against the actual
+          // moving silhouette, including whiskers, tail and tilted hat.
+          ctx.clearRect(0,0,W,H);
+          CatRig.draw(ctx,h.pose,h.view);
+          const stage=homeStage();
+          for (const f of homeCat.fx) {
+            if (!f.lateral) assert(f.y+9<h.top,"heart over Home hop");
+            assert(f.y-9>=stage.stageTop && f.y+9<=stage.stageTop+stage.stageH && f.x>=25 && f.x<=W-25);
+            const ink=ctx.getImageData(Math.floor(f.x)-11,Math.floor(f.y)-11,23,23).data;
+            for (let j=3;j<ink.length;j+=4) assert(!ink[j],"heart touches cat");
+          }
         }
         samples.push([follow.hat,follow.neck]);
         if (i/hz===.5) {
@@ -1986,7 +2020,7 @@ function companionChecks() {
         }
       }
       S.calm=true; tick(Math.floor(1.3*hz)+1);
-      assert(!follow.ready && !follow.hat && !follow.neck && follow.speed.every(v=>!v));
+      assert(!follow && !b.follow.ready && !b.follow.hat && !b.follow.neck && b.follow.speed.every(v=>!v));
     } else if (kind==="purr") {
       let prev=0, cycles=0;
       for (let i=1;i<=hz;i++) {
@@ -1998,11 +2032,10 @@ function companionChecks() {
       }
       assert.equal(cycles,7,"aliased purr at "+hz);
     } else {
-      const head=paintHead, body=catTorso, draw=beanDraw;
-      let faces, bodies, active;
-      beanDraw=(...args)=>{ active=true; draw(...args); active=false; };
-      paintHead=(...args)=>{ if(active) { faces++; assert.equal(ctx.globalAlpha,1); } head(...args); };
-      catTorso=(...args)=>{ if(active) bodies++; body(...args); };
+      const head=catFace, draw=paintPortrait;
+      let faces,bodies,active;
+      paintPortrait=(...args)=>{ active=true; bodies++; draw(...args); active=false; };
+      catFace=(c,...args)=>{ if(active) { faces++; assert.equal(c.globalAlpha,1); } head(c,...args); };
       for(let i=1;i<=.25*hz;i++) {
         faces=bodies=0; tick(i);
         assert.equal(faces,1,"double face"); assert.equal(bodies,1,"double body");
@@ -2091,7 +2124,7 @@ function companionChecks() {
       if (!touch && !frames.includes(i)) continue;
       paws = []; heads = square = curved = cleared = 0; invite = false;
       render();
-      const h = b.bounds, o = pet?.options || portraitLife?.options || homeCat.options;
+      const h = b.bounds, o = h.view ? {...h.pose,...h.view.outfit} : pet.options;
       const q = {nx:h.nx, ny:h.ny, hy:h.hy, unit:h.unit, hat:o.hat, alpha:o.hatAlpha,
         blink:o.blink, nose:o.nose, smile:o.smile, gait:o.stride, stretch:o.stretch,
         heads, square, curved, cleared, paws:walk ? paws.filter((_,j)=>j%2) : paws.slice(-2), invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
@@ -2100,8 +2133,12 @@ function companionChecks() {
       if (id === "N7b" && i === .4*hz) tap(b,"nose");
       if (id === "B14") {
         const top = buttons.findLast(r => r.x<=190 && r.x+r.w>=190 && r.y<=446 && r.y+r.h>=446);
-        q.sun = top === visitBoxes.sun; q.cat = !!top?.bean;
+        // separateSpots projects a copy of the box. Check the actual
+        // handler and the owning finger across the moving boundary.
+        q.sun = top?.visit==="sun" && top.onTap===visitBoxes.sun.onTap;
+        q.cat = top?.bean===pet.life && !!beanHit(pet.life,190,446);
         if (i === 102) dispatch("pointerdown",190,446);
+        if (i === 102 || i === 112) assert.equal(beanPointer?.visit,"sun");
         if (i === 112) dispatch("pointerup",190,446);
       }
       q.zone = b.reaction?.zone; q.pets = pet?.pets || 0; q.last = pet?.last;
@@ -2147,7 +2184,7 @@ function companionChecks() {
   function visitCancel() {
     for (const mode of ["drag","cancel","resize","overlay","room","removed","changed"]) {
       init("room"); S.room.put.toy = "y_yarn"; render();
-      const r = visitBoxes.toy, x = r.x+r.w/2, y = r.y+r.h/2;
+      const r = buttons.find(b=>b.visit==="toy"), x = r.x+r.w/2, y = r.y+r.h/2;
       dispatch("pointerdown",x,y); assert.equal(beanPointer?.visit,"toy");
       if (mode === "drag") dispatch("pointermove",x+25,y);
       if (mode === "cancel") dispatch("pointercancel",x,y);
@@ -2174,6 +2211,8 @@ function companionChecks() {
       pet=newPet(); pet.until=Infinity;
     }
     function draw() {
+      // Match render(): never accumulate the same mutable tap boxes.
+      buttons.length = particlesDrawn = 0;
       ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
     }
     // Rasterize the actual transformed face and ears in isolation. Count
@@ -2193,8 +2232,18 @@ function companionChecks() {
       height=1+Math.floor(b/(4*W))-Math.floor(a/(4*W));
     };
     const home=homeStage();
-    drawHomeCat(home.cx,home.catY,home.cs,0);
-    const portrait=height;
+    const q=CatRig.reset(), shape=CAT_SHAPES.k;
+    const scale=homeScale(home.cx,home.catY,home.cs);
+    ink.resetTransform(); ink.clearRect(0,0,W,H);
+    ink.translate(home.cx,home.cushY+scale*q.head.y); ink.scale(scale,scale);
+    const ear=27+(shape.ear-27)*.55;
+    catHead(ink,shape.spread+1,ear,shape.cheek,false,false,shape.spread+1,ear);
+    ink.lineWidth=2.7; ink.fill(); ink.stroke();
+    const maskData=ink.getImageData(0,0,W,H).data;
+    let first=3,last=maskData.length-1;
+    while(first<last && maskData[first]<128) first+=4;
+    while(last>first && maskData[last]<128) last-=4;
+    const portrait=1+Math.floor(last/(4*W))-Math.floor(first/(4*W));
     assert(portrait>130);
     for (let i=0;i<3;i++) {
       stage(i);
@@ -2482,7 +2531,7 @@ function animSheet(ref) {
         const dx=left+col*width;
         c.drawImage(scene.cv,x-size/2,y-size/2,size,size,dx,dy,178,178);
         if (kind==="hop") {
-          const q=scene.b.options.follow;
+          const q=scene.b.follow;
           c.fillStyle="#272541"; c.fillRect(dx,dy+160,178,18);
           label("Hat "+(q?.hat||0).toFixed(3)+"    Scarf "+(q?.neck||0).toFixed(3),dx+8,dy+174,13,"#fff7ef");
         }
@@ -2558,6 +2607,12 @@ function polishChecks(init, step, tap) {
       const sp=i===4?"post":"bed";
       S.room.put[sp]=i===4?"o_rope":"b_basket";
       petArrive(pet,petSeat(sp)); step(i===4?1.31:1.6);
+    }
+    if (i>0 && i<3 && typeof paintPortrait==="function") {
+      const stage=homeStage();
+      drawHomeCat(stage.cx,stage.catY,stage.cs,time,stage.cushY);
+      const {pose,view}=homeCat.life.bounds;
+      return {draw:()=>CatRig.draw(ctx,pose,view),ctx};
     }
     const original=drawCat;
     let args;
@@ -2638,7 +2693,7 @@ function polishChecks(init, step, tap) {
       shadows=ledge=0; render();
       assert(shadows>.25,kind+" shadow at "+age);
       if(kind==="home") {
-        const sink=cushionSink(homeCat.options.hop,age-.52);
+        const sink=cushionSink(-b.bounds.pose.height,age-.52);
         min=Math.min(min,sink); peak=Math.max(peak,sink);
         assert(sink>=0 && sink<.11);
       }
@@ -2656,7 +2711,7 @@ function polishChecks(init, step, tap) {
   function resume(kind) {
     const b=prepare(kind);
     step(time+.63); render();
-    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...b.bounds.plume,pet?.clock||0,pet?.move?.t||0];
+    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...(b.bounds.pose?.tail || b.bounds.plume),pet?.clock||0,pet?.move?.t||0];
     const old=pose();
     document.hidden=true; dispatch("visibilitychange");
     frame(10000); frame(20000);
@@ -3118,8 +3173,19 @@ function roomBFixture() {
     const h=pet.life.bounds, u=h.plume[14]+du, v=h.plume[15]+dv;
     return [h.x+h.a*u+h.c*v,h.y+h.b*u+h.d*v];
   }
-  function tail(view,stroke=false) {
+  // The floor planner avoids furniture, so its default seat need not
+  // overlap a visit any more. Stage that overlap explicitly and use the
+  // same placement for the adjacent miss. Keep the real boxes and input.
+  function tailOverlap(view) {
     setup(view,12345); advance(1); paint();
+    const box=buttons.find(b=>b.visit===["bed","krug","gpond"][view]);
+    const [x,y]=plumePoint(0,0);
+    pet.x+=(box.x+box.w/2-x)/roomAt.k;
+    pet.fy+=(box.y+box.h/2-y)/roomAt.k;
+    paint();
+  }
+  function tail(view,stroke=false) {
+    tailOverlap(view);
     const [x,y]=plumePoint(0,view===2 ? 0 : -7);
     assert(buttons.some(b=>b.visit && x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h));
     assert.equal(beanHit(pet.life,x,y)?.zone,"tail","tail "+view+" "+JSON.stringify(roomAt));
@@ -3135,7 +3201,7 @@ function roomBFixture() {
     console.log("Home awake blinks/min",home);
     for (const view of [0,1,2]) {
       calmVisits(view);
-      setup(view,12345); advance(1); paint();
+      tailOverlap(view);
       const [x,y]=view===2 ? plumePoint(14,-3) : plumePoint(0,-12);
       assert(!beanHit(pet.life,x,y));
       dispatch("pointerdown",x,y);
@@ -3517,7 +3583,7 @@ const checks = game(null, poseCanvas());
 if (runs(1)) {
 game().friedaGuard();
 companionGame().guard();
-game(null,poseCanvas()).jointGuard();
+game().jointGuard();
 }
 if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
 if (rig) {
