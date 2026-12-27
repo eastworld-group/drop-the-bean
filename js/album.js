@@ -331,6 +331,7 @@ const PAGER_SPACE = 52 + 8;
 function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
   const rowsN = Math.max(1, Math.floor((bottom - top - PAGER_SPACE + gap) / (chh + gap))), per = colsN * rowsN;
   const gridPages = Math.max(1, Math.ceil(count / per)), pages = gridPages + (extra || 0);
+  albumPages = pages;
   albumPage = Math.max(0, Math.min(pages - 1, albumPage));
   const gw = colsN * cw + (colsN - 1) * gap, x0 = (W - gw) / 2;
   if (albumPage < gridPages) for (let i = 0; i < per; i++) {
@@ -373,10 +374,10 @@ function drawAlbumChapters(top, bottom) {
     label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
     if (done) {
       label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 11 + pitch, 14, INK, 700);
-      if (S.mem[n]) label(albumPreview(t("finished_with", S.mem[n][1]), cw - 4), x + cw / 2, y + ph + 11 + pitch * 2, 14, INK, 700);
+      if (S.mem[n]) fitLabel(S.mem[n][1], x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
     }
     const ready = done && chestReady(n);
-    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? ", read note" : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
+    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? ", read note" + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
     if (ready) {
       const cx = x + cw - 24, cy = y + ph - 24;
       oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);
@@ -385,26 +386,34 @@ function drawAlbumChapters(top, bottom) {
     }
   });
 }
-// Her stats in a small block: two columns of four.
-const STATS_ROW = 22;
-function drawStatsBlock(y) {
+let albumPages = 1, albumStats = null;
+function statsRows() {
   const secs = Math.floor(S.stats.time), hrs = Math.floor(secs / 3600), mins = Math.floor((secs % 3600) / 60);
-  const rows = [["st_levels", levelsDone()], ["st_stars", totalStars()], ["st_cats", S.stats.cats], ["st_perfect", perfectCount()],
+  return [["st_levels", levelsDone()], ["st_stars", totalStars()], ["st_cats", S.stats.cats], ["st_perfect", perfectCount()],
     ["st_chapters", chaptersDone()], ["st_streak", S.stats.best], ["st_gifts", S.stats.gifts], ["st_time", hrs ? t("time_hm", hrs, mins) : t("time_m", mins)]];
-  const rw = Math.max(200, Math.min(380, W - 24)), rx = (W - rw) / 2, half = rw / 2, h = 4 * STATS_ROW + 14;
-  rr(rx, y + 3, rw, h, 16); ctx.fillStyle = "#8FB4E3"; ctx.fill();
-  rr(rx, y, rw, h, 16); ctx.fillStyle = "#FFFFFF"; ctx.fill();
-  ctx.fillStyle = "#EEF3FF"; ctx.fillRect(rx + half - 0.75, y + 10, 1.5, h - 20);
-  rows.forEach(([key, val], i) => {
-    const col = i % 2, cx = rx + col * half, cy = y + 7 + Math.floor(i / 2) * STATS_ROW + STATS_ROW / 2;
-    ctx.font = `900 13px ${FONT}`;
-    const vw = Math.min(half * 0.45, ctx.measureText(String(val)).width);
-    leftLabel(t(key), cx + 12, cy, 12, Math.max(20, half - vw - 30), INK);
-    fitLabel(String(val), cx + half - 12 - vw / 2, cy, 13, half * 0.45, "#9C3A00", 900);
-  });
-  return h;
 }
-const statsBlockH = () => 4 * STATS_ROW + 14;
+function statsLayout() {
+  const rows = statsRows(), w = Math.min(shortWide() ? 560 : 424, W - 24);
+  const values = rows.map(([, v]) => {
+    ctx.font = `900 ${readingSize(14)}px ${FONT}`;
+    return Math.ceil(ctx.measureText(String(v)).width);
+  });
+  ctx.font = `800 ${readingSize(14)}px ${FONT}`;
+  const cols = rows.some(([key], i) => ctx.measureText(t(key)).width + values[i] + 30 > w / 2) ? 1 : 2;
+  return { rows, cols, w, values, h: 22 * rows.length / cols + 14 };
+}
+function drawStatsBlock(y, stats) {
+  albumStats = stats.rows;
+  const { w, h, cols, rows, values } = stats, rx = (W - w) / 2, width = w / cols;
+  rr(rx, y + 3, w, h, 16); fs("#8FB4E3");
+  rr(rx, y, w, h, 16); fs("#FFFFFF");
+  if (cols === 2) { ctx.fillStyle = "#EEF3FF"; ctx.fillRect(W / 2 - .75, y + 10, 1.5, h - 20); }
+  rows.forEach(([key, val], i) => {
+    const cx = rx + i % cols * width, cy = y + 18 + Math.floor(i / cols) * 22;
+    leftLabel(t(key), cx + 12, cy, 14, width - values[i] - 30, INK);
+    label(String(val), cx + width - 12, cy, 14, "#9C3A00", 900, "right");
+  });
+}
 // The Stickers tab: the twists she has met, the stickers, and her stats. When it all fits it is
 // one page; on a smaller screen the stickers are paged and the stats get the last page.
 function drawAlbumStickers(top, bottom) {
@@ -415,7 +424,8 @@ function drawAlbumStickers(top, bottom) {
   const available = bottom - top - PAGER_SPACE;
   const cw = Math.max(52, Math.min(84, (W - 24 - gap * (colsN - 1)) / colsN, (available - 37) / .68));
   const chh = cw * .68 + 37;
-  const separate = available < stripH + Math.max(chh, 22 + statsBlockH());
+  const stats = statsLayout(), statsH = stats.h;
+  const separate = available < stripH + Math.max(chh, 22 + statsH);
   const gTop = separate ? top : top + stripH, rowsAll = Math.ceil(STICKERS.length / colsN);
   function drawTwists(top) {
     fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
@@ -427,7 +437,7 @@ function drawAlbumStickers(top, bottom) {
     });
   }
   if (!separate) drawTwists(top);
-  const gridH = rowsAll * chh + (rowsAll - 1) * gap, statsH = statsBlockH();
+  const gridH = rowsAll * chh + (rowsAll - 1) * gap;
   let arrival = 0;
   const sticker = (n, x, y) => {
     if (separate && available < 2 * chh + gap) y += Math.max(0, (available - chh) / 2);
@@ -459,17 +469,18 @@ function drawAlbumStickers(top, bottom) {
     albumPage = 0;
     const gw = colsN * cw + (colsN - 1) * gap, x0 = (W - gw) / 2;
     STICKERS.forEach((_, n) => sticker(n, x0 + (n % colsN) * (cw + gap), gTop + Math.floor(n / colsN) * (chh + gap)));
-    drawStatsBlock(Math.max(gTop + gridH + 12, bottom - statsH - 4));
+    drawStatsBlock(Math.max(gTop + gridH + 12, bottom - statsH - 4), stats);
     return;
   }
   const grid = albumGrid(STICKERS.length, colsN, cw, chh, gap, gTop, bottom, sticker, separate ? 2 : 1);
   if (separate && grid.extraIndex === 0) drawTwists(top + Math.max(0, (available - stripH) / 2));
   else if (grid.onExtra) {
     label(t("stats_title"), W / 2, gTop + 8, 15, INK, 900);
-    drawStatsBlock(gTop + 22);
+    drawStatsBlock(gTop + 22, stats);
   }
 }
 function drawAlbum() {
+  albumStats = null; albumPages = 1;
   const wide = shortWide(), ty = topY + (wide ? 5 : 52);
   starPill(W - 16 - 86, topY + 11);
   if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);

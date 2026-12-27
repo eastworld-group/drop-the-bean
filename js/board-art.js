@@ -3,17 +3,25 @@
    prints, arrow feedback and opening holes on the live side of the cache. */
 const boardArt = { sheet: null, key: "", details: [] };
 
+// Once the last bed is full, let the picture stand alone.
+const visibleRug = i => L.picture && overlay?.kind === "win" ? null : rugs[i];
 function boardKey(th) {
   let key = [levelIndex, W, H, cv.width, cv.height, cell, rows, cols, S.hero, S.shapes,
     th.tray, th.trayDark, th.wall, th.wallDark, th.soft, th.tiles, th.bg, L.picture, L.map].join("|");
   // Include live terrain even when a helper or Undo edits just one cell in place.
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     key += walls[r][c] ? "#" : oneway[r][c] >= 0 ? ARROWS[oneway[r][c]]
-      : creaky[r][c] ? String(creaky[r][c]) : rugs[r * cols + c] || ".";
+      : creaky[r][c] ? String(creaky[r][c]) : visibleRug(r * cols + c) || ".";
   }
   return key;
 }
 
+// Chapter 50 keeps the same silhouette. Pair seven dyes with four stitched patterns.
+const heartDyes = [
+  ["#FFD6E5", "#DF779F"], ["#DCD8FF", "#9785DB"], ["#FFE0C9", "#E88E68"],
+  ["#C4EEE8", "#59B7AE"], ["#FFD6D2", "#E97780"], ["#CFDEFF", "#7699DC"],
+  ["#FFE7AF", "#D49247"],
+];
 function drawBoardSurface(th, w, h) {
   const art = boardArt, key = boardKey(th), pad = 36;
   // Bound even a minimum-cell board on a tiny viewport to one backing store.
@@ -50,8 +58,20 @@ function drawBoardSurface(th, w, h) {
       if (floorCats[r][c]) continue;
       ctx.save();
       ctx.translate(x + cell / 2, y + cell / 2);
-      ctx.fillStyle = print === "heart" ? "#EB9EB5" : print === "star" ? "#DDB455" : "#A8A4DC";
+      ctx.fillStyle = item.dye ? item.dye[1] : print === "heart" ? "#EB9EB5" : print === "star" ? "#DDB455" : "#A8A4DC";
       drawMotif(print, cell * .26);
+      if (item.dye) {
+        ctx.fillStyle = "#FFF9F4";
+        if (item.pattern === 1) drawMotif("heart", cell * .14);
+        if (item.pattern === 2) drawMotif("star", cell * .11);
+        if (item.pattern === 3) paw(0, 0, cell * .17);
+      }
+      if (!S.calm && overlay?.kind === "win" && overlay.delay > 0 && overlay.delay <= 1) {
+        const age = 1 - overlay.delay - .62 * (r + c) / (rows + cols - 2);
+        ctx.globalAlpha = .42 * catPulse(age, .34);
+        ctx.fillStyle = "#FFFFFF";
+        drawMotif(print, cell * .26);
+      }
       ctx.restore();
     } else drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[k] ?? -9)) / .25));
   }
@@ -103,9 +123,11 @@ function paintBoard(g, th, w, h, details) {
     if (creaky[r][c] === 1) { drawPlank(x, y, s, g); continue; }
     const print = L.picture && CAST.includes(L.map[r][c]) && (L.picture !== "heart" && c === cols - 1 ? "star" : L.picture);
     if (print) {
-      const ink = print === "heart" ? "#FFDFE9" : print === "star" ? "#FFEDBE" : "#E2DFFF";
+      const n = levelIndex - 49 * CHAPTER_SIZE;
+      const dye = print === "heart" && n >= 0 && n < CHAPTER_SIZE && heartDyes[n % heartDyes.length];
+      const ink = dye ? dye[0] : print === "heart" ? "#FFDFE9" : print === "star" ? "#FFEDBE" : "#E2DFFF";
       boardRect(g, x + 1.4, y + 1.5, s - 2.8, s - 2.8, s * .16, ink);
-      details.push({r, c, print});
+      details.push({r, c, print, dye, pattern: n % 4});
       continue;
     }
     const base = th.tiles[(r + c) % 2];
@@ -140,7 +162,7 @@ function paintBoard(g, th, w, h, details) {
   // Keep the chapter tint and rim shadow off the directional and color cues.
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     if (walls[r][c]) continue;
-    const way = oneway[r][c], rug = rugs[r * cols + c];
+    const way = oneway[r][c], rug = visibleRug(r * cols + c);
     if (way >= 0) drawArrowTile(c * s, r * s, s, way, th, 0, r, c, g);
     else if (rug) drawRug((c + .5) * s, (r + .5) * s, s, skin(rug), g);
   }

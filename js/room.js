@@ -1695,9 +1695,10 @@ function petPlan(to, b, rest) {
   }
   return { duration };
 }
-function petVisit(sp) {
+function petVisit(sp, invited = true) {
   if (decorating || overlay || !petSpots().includes(sp)) return;
   const p = pet, b = p.life, to = petDestination(sp);
+  to.invited = invited;
   to.plan = petPlan(to, b, p.looseToy);
   p.nextVisit = null;
   p.previous = p.last; p.last = sp;
@@ -1742,7 +1743,7 @@ function petIdle(p, nearby = false) {
       p.nextVisit = petDestination(chosen);
       p.homeAt = time + .45;
       p.chain = false;
-    } else if (chosen) petVisit(chosen);
+    } else if (chosen) petVisit(chosen, false);
     else if (nearby) petGo(p, petHome());
     else p.until = time + 3;
     return;
@@ -1887,8 +1888,16 @@ function petVisitClock(p, dt) {
     p.sleep = clamp01((t - settle - .12) / .65) * clamp01((p.homeAt - time) / .55);
   } else p.sleep = clamp01(p.sleep + (p.pose === "nap" ? dt / .8 : -dt / PET_BLEND));
   p.wake = 1 - petEase(p.sleep);
-  if (!S.calm && p.pose === "eat" && !petWater(at.id))
-    for (const hit of PET_BITES) if (t >= hit && t - dt < hit) sfx.slide();
+  if (at?.invited && !p.move && p.pose === at.pose && !S.calm && !overlay && !decorating) {
+    const hit = beat => t >= beat && t - dt < beat;
+    if (at.id === "s_music" && !at.ground && hit(PET_NUDGE)) playMusicBox();
+    else if (p.pose === "eat" && hit(PET_LAPS[0])) roomSound(petWater(at.id) ? "drink" : "bite");
+    else if (p.pose === "bat" && hit(PET_BAT)) roomSound("toy");
+    else if (p.pose === "scratch" && hit(PET_RAKE_START)) roomSound("scratch");
+    else if (p.pose === "mat" && hit(PET_MAT_START)) roomSound("scratch");
+    else if (p.pose === "nap" && hit(at.plan.settle + .6)) roomSound("sigh");
+    else if (at.sp === "gpond" && hit(.78)) roomSound("pond");
+  }
 }
 
 // Freeze the room clock off screen. Re-enter on the very same stride,
@@ -1942,7 +1951,7 @@ function roomUpdate(dt) {
     if (time >= p.homeAt) {
       if (p.pose === "nap") p.stretch = time;
       if (p.nextVisit && p.at && p.pose === p.at.pose && petSpots().includes(p.nextVisit.sp))
-        petVisit(p.nextVisit.sp);
+        petVisit(p.nextVisit.sp, false);
       else if (p.chain && p.at && p.pose === p.at.pose) petIdle(p, true);
       else petGo(p, petHome());
     } else if (!p.at && !p.life.action && !p.life.reaction && time >= p.until) petIdle(p);
@@ -2975,10 +2984,11 @@ function roomStroke(x, y) {
   if (!beanHit(pet.life, x, y)) { strokeAt = null; return; }
   if (strokeAt) pet.rub += Math.hypot(x - strokeAt[0], y - strokeAt[1]);
   strokeAt = [x, y];
+  if (pet.rub > 0 && (pet.rub >= 50 || time - pet.purred < 2.6)) strokePurr();
   if (pet.rub < 50) return;
   petSit(pet);
   pet.rub = 0; pet.perk = Math.max(pet.perk, time + 2);
-  if (time > pet.purrAt) { pet.purrAt = time + 2.6; pet.purred = time; sfx.purr(); hearts(1); }
+  if (time > pet.purrAt) { pet.purrAt = time + 2.6; pet.purred = time; hearts(1); }
 }
 
 // Solve the reaching foot in cat coordinates. Undo the same rotation,
@@ -3564,9 +3574,8 @@ function sheetSize() {
   const small = H < 640, tw = small ? 88 : 92, th = small ? 100 : 116;
   return { tw, th, h: 64 + th + 12 + safeArea().b };
 }
-// Where the room sits: under the room names, above the Decorate button. While decorating it eases up
-// to sit above the picker sheet, so a thing she tries shows in full (but it never gets smaller than
-// three quarters of the space it has otherwise).
+// Fit the room between navigation and the sheet. On very short screens
+// Preview gives the whole height to the room until she returns to the items.
 let roomHint = S.feather ? 0 : 1;
 let roomFit = 0;                                  // 0: the room as it opens, 1: room made for the picker sheet
 // Use the full height beside the picker on a sideways phone.
@@ -3586,7 +3595,14 @@ function roomLayout(side = 0) {
     const panel = Math.max(W * .45, RW * k + 32);
     return { k, ox: (panel - RW * k) / 2, oy: top + 3, panel };
   }
-  const bottom = lerp(full, Math.min(full, Math.max(H - sheetSize().h - 8, top + (full - top) * 0.75)), petEase(roomFit));
+  // A short portrait needs the entire space above the sheet for the preview.
+  const sheetTop = H - sheetSize().h - 12;
+  if (overlay?.kind === "roompick" && (overlay.preview || sheetTop < top + 190)) {
+    const end = overlay.preview ? H - safeArea().b - 76 : sheetTop;
+    const k = Math.min((W - 24) / RW, (end - topY - 8) / RH);
+    return { k, ox: (W - RW * k) / 2, oy: (topY + end - RH * k) / 2, solo: true };
+  }
+  const bottom = lerp(full, Math.min(full, Math.max(top + 88, sheetTop)), petEase(roomFit));
   const availH = Math.max(60, bottom - top);
   const k = Math.max(0.2, Math.min((W - 20) / RW, availH / RH));
   return { k, ox: (W - RW * k) / 2, oy: top + Math.max(0, (availH - RH * k) * 0.5) };
@@ -3649,7 +3665,7 @@ function roomOrder(R) {
 }
 function drawRoomScreen() {
   const R = curRoom();
-  if (overlay?.kind === "roompick" && roomPreviewWidth() && cardAge(overlay) >= CARD_IN) return;
+  if (overlay?.kind === "roompick" && (roomLayout().solo || roomPreviewWidth() && cardAge(overlay) >= CARD_IN)) return;
   coinPill(16, topY + 11);
   buttons.push({ x: 16, y: topY + 2, w: 86, h: 48, label: t("shop"), onTap: () => openShop("room") });
   if (!shortWide()) fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
@@ -3743,27 +3759,60 @@ function drawRoomView(R, side = 0) {
   if (!fade) petBounds = drawRoomPet(p, order, m);
   ctx.restore();
 
-  // Put smaller tap targets on top so overlapping spots stay reachable.
-  if (show) {
+  // Small scenes use the named spot row when there is no separate hit area.
+  if (show && !roomAt.solo) {
     const photo = R.id === "bedroom" && roomShow("pic") === "p_photo";
     const taps = order.taps;
-    for (const [sp, r] of taps) buttons.push({ ...tapBox(ox + r[0] * k, oy + r[1] * k, r[2] * k, r[3] * k),
+    for (const [sp, r] of taps) buttons.push({ ...tapBox(ox + r[0] * k, oy + r[1] * k, r[2] * k, (sp === "view" ? 60 : r[3]) * k),
       label: sp === "pic" && photo ? "Change photo" : "Decorate " + t("rs_" + sp), onTap: sp === "pic" && photo ? changeRoomPhoto : () => openPicker(sp), spotTap: true });
     if (photo && !roomPhoto) {
       const cx = ox + SPOT_AT.pic.x * k, cy = oy + 103 * k, width = Math.min(130, 150 * k);
       rr(cx - width / 2, cy - 10, width, 20, 10); fs("#FFFDF5", "#C98E58", 1.5);
       fitLabel(t("photo_add"), cx, cy + 1, 14, width - 8, INK, 800);
-      buttons.push({ x: cx - width / 2, y: cy - 24, w: width, h: 48, label: t("photo_add"), onTap: changeRoomPhoto, spotTap: true });
+      // The entire photo already opens the same file picker.
     }
   }
   petButtons(p, petBounds);
   // The scenery has depth, but its tap areas stop at the navigation.
   const top = side ? topY : topY + (shortWide() ? 54 : 102);
-  const bottom = side ? H - safeArea().b : tabTop() - (roomAt.panel ? 0 : 58);
+  const bottom = side ? H - safeArea().b : overlay?.kind === "roompick" ? H - sheetSize().h - 8 : tabTop() - (roomAt.panel ? 0 : 58);
   for (const b of buttons) if (b.spotTap || b.visit || b.bean) {
     b.w = Math.max(MIN_TAP, b.w); b.h = Math.max(MIN_TAP, Math.min(b.h, bottom - top));
     b.x = Math.max(0, Math.min(b.x, (side || W) - b.w));
     b.y = Math.max(top, Math.min(b.y, bottom - b.h));
+  }
+  separateSpots(top, bottom, side || roomAt.panel || W);
+}
+
+// Keep the cat's gesture area. Trim the surrounding spots to the nearest
+// free rectangle, using the chip instead of a misplaced miniature target.
+function separateSpots(top, bottom, right) {
+  const occupied = buttons.filter(b => b.bean);
+  for (let i = buttons.length - 1; i >= 0; i--) {
+    const b = buttons[i];
+    if (!b.spotTap && !b.visit) continue;
+    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    let rect = { x: b.x, y: b.y, w: b.w, h: b.h };
+    const conflicts = a => rect.x < a.x + a.w && a.x < rect.x + rect.w && rect.y < a.y + a.h && a.y < rect.y + rect.h;
+    if (occupied.some(conflicts)) {
+      let best, distance = Infinity;
+      const x = cx - 24, y = cy - 24;
+      const horizontal = [x], vertical = [y];
+      for (const a of occupied) {
+        horizontal.push(a.x - 48, a.x + a.w);
+        vertical.push(a.y - 48, a.y + a.h);
+      }
+      for (const left of horizontal)
+        for (const up of vertical) {
+          const d = (left - x) ** 2 + (up - y) ** 2;
+          if (d >= distance || left < 0 || left + 48 > right || up < top || up + 48 > bottom) continue;
+          rect = { x: left, y: up, w: 48, h: 48 };
+          if (!occupied.some(conflicts)) { best = rect; distance = d; }
+        }
+      if (!best || b.spotTap && distance > 32 ** 2) { buttons.splice(i, 1); continue; }
+      buttons[i] = { ...b, ...best };
+    }
+    occupied.push(buttons[i]);
   }
 }
 // The row of names under the room while decorating: the Style first, then every spot. Too many to
@@ -3874,26 +3923,31 @@ function drawRoomPick() {
   const o = overlay, d = decorOf(o.spot), R = ROOMS[roomOfSpot(o.spot)], spot = d.style ? "" : d.spots[0];
   const side = roomPreviewWidth(), width = W - side;
   const { tw, th, h } = sheetSize(), y = side ? (H - h) / 2 : H - h;
-  if (side) {
+  const solo = !side && roomLayout().solo;
+  const trial = roomTry?.style ? t("st_" + roomTry.style) : roomTry?.id ? t("ri_" + roomTry.id) : "";
+  if (side || solo) {
     buttons = [];
     drawBackground();
     drawRoomView(curRoom(), side);
   }
-  // Leave only the visible room spots active behind the picker.
-  buttons = buttons.filter(b => b.spotTap && (side || b.y < y - 8));
-  if (!side) for (const b of buttons) {
-    b.y = Math.min(b.y, y - 56);
-    b.h = Math.min(b.h, y - 8 - b.y);
+  buttons = buttons.filter(b => b.spotTap);
+  if (o.preview && !side) {
+    pillButton(W / 2 - 100, H - safeArea().b - 60, 200, 46, "Back to items", () => { o.preview = false; }, true);
+    o.detail = "Preview. " + (trial || chipName(d));
+    return;
   }
+  const preview = !side && H - safeArea().b - topY < 600;
   rr(side, y - 5, width, h + (side ? 10 : 40), 26); ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; ctx.fill();
   rr(side, y, width, h + (side ? 0 : 40), 26); ctx.fillStyle = "#FFFFFF"; ctx.fill();
   const now = d.style ? styleNow(R) : null, doneW = 88;
   const trying = !!roomTry && (d.style ? !!roomTry.style : roomTry.spot === spot && time >= roomTry.ready);
   const textW = width - 20 - doneW - 26;
-  leftLabel(d.style ? t("style") : t("rs_" + spot), side + 20, y + 25, 20, textW, INK);
+  if (preview) pillButton(W - doneW - 104, y + 5, 80, 36, "Preview", () => { o.preview = true; }, false, { text: .4 });
+  leftLabel(d.style ? t("style") : t("rs_" + spot), side + 20, y + 25, 20, textW - (preview ? 86 : 0), INK);
   if (trying || roomTry?.spot !== spot) {
     const level = trying && roomItem(roomTry.id)?.level;
     const tip = level ? t("keep_wait", level) : trying ? t("try_buy") : spot === "pic" && roomPut(spot) !== "p_lullaby" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
+    o.detail = (trying && trial ? trial + ". " : "") + tip;
     label(tip, side + 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
   }
   pillButton(W - 16 - doneW, y + 14, doneW, 42, t("done"), closePicker, true);
@@ -3936,7 +3990,7 @@ function drawRoomPick() {
       label(num, lx + 16, ly, 14, INK, 800, "left");
     }
     const l = Math.max(x0, tx), r = Math.min(x0 + w, tx + tw);
-    if (r - l >= MIN_TAP) buttons.push({ x: l, y: ty, w: r - l, h: th, state: on,
+    if (r - l >= MIN_TAP) buttons.push({ id: "pick" + id, x: l, y: ty, w: r - l, h: th, state: on,
       label: lines.join(" ") + (level ? ", preview, " + t("keep_wait", level) : owned ? "" : (tried ? ", buy for " : ", preview, ") + (st ? styleCost(st) : roomItem(id).price) + " coins"),
       onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
   });

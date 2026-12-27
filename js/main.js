@@ -45,7 +45,7 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 document.addEventListener("gesturestart", e => e.preventDefault());
-document.addEventListener("contextmenu", e => e.preventDefault());
+cv.addEventListener("contextmenu", e => e.preventDefault());
 
 /* ---------- touch ---------- */
 // Only one finger plays at a time. The finger that went down first owns the press (and any
@@ -188,7 +188,9 @@ cv.addEventListener("wheel", e => {
     return;
   }
   if (!overlay || cardScroll?.owner !== overlay) return;
-  overlay.scroll = Math.max(0, Math.min(cardScroll.overflow, cardScroll.offset + e.deltaY));
+  const step = overlay.stops?.filter(stop => (stop - cardScroll.offset) * e.deltaY > 0);
+  overlay.scroll = step?.length ? step[e.deltaY > 0 ? 0 : step.length - 1] :
+    Math.max(0, Math.min(cardScroll.overflow, cardScroll.offset + e.deltaY));
   lastInput = time;
 });
 cv.addEventListener("pointerup", e => { if (ours(e)) release(); });
@@ -269,7 +271,7 @@ function skipReward(o) {
 }
 function feedbackBusy() {
   if (opening || exitFrame || purchase || discovery || time < uiUntil ||
-      (toastMsg && (toastMsg.t < 0.22 || (!toastMsg.sticky && toastMsg.t > 1.82)))) return true;
+      (toastMsg && !noticesPaused() && (toastMsg.t < 0.22 || (!toastMsg.sticky && toastMsg.t > 1.82)))) return true;
   return !!overlay && !overlay.skipped && (overlay.delay > 0 || cardAge(overlay) < cardDuration(overlay));
 }
 let uiUntil = 0;
@@ -278,6 +280,7 @@ function animateUntil(end) { uiUntil = Math.max(uiUntil, end); }
 // Boot only. The save has already been read. Keep stage, pending cards,
 // messages and audio paused, including during the final dissolve.
 let opening = { t: 0 };
+prefetchEffects();
 function finishOpening() {
   opening = null;
   screenAt = time;
@@ -370,16 +373,21 @@ function update(dt) {
       if (!overlay.rang && (overlay.kind === "win" || overlay.kind === "lose")) {
         overlay.rang = true;
         if (overlay.kind === "win") {
-          if (overlay.party || overlay.golden) sfx.win();
-          else if (!overlay.chain) sfx.finish(0.06);          // a chain already ends on its own run of bells
+          if (!overlay.chain) {
+            if (overlay.party || overlay.golden) sfx.win();
+            else sfx.finish(Math.max(0, .96 - (time - lastNapT)));
+          }
           effectDt = dt - wait;
           if (overlay.party || overlay.perfect || overlay.purr?.gifts.length) throwConfetti(); else softSparkle();
         } else sfx.lose();
       }
       overlay.t += dt - wait;
-      if (overlay.kind === "win") {                   // each star makes a small sound as it lands
+      if (overlay.kind === "win") {                   // Calm only rings the last star
         overlay.starsRung = overlay.starsRung || 0;
-        while (overlay.starsRung < overlay.stars && overlay.t >= STAR_AT[overlay.starsRung] + 0.18) sfx.star(overlay.starsRung++);
+        while (overlay.starsRung < overlay.stars && overlay.t >= STAR_AT[overlay.starsRung] + 0.18) {
+          const i = overlay.starsRung++;
+          if (!S.calm || i === overlay.stars - 1) sfx.star(i);
+        }
       }
     }
   }
@@ -397,6 +405,7 @@ function render() {
   if (!levelsReady) return drawLoadError();
   nextCatMotion = Infinity;
   buttons.length = 0;
+  const tools = typeof gameAccess !== "undefined" && gameAccess.space?.() || 0;
   cardScroll = null;
   if (opening && typeof gameAccess !== "undefined") gameAccess.sync();
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
@@ -404,9 +413,12 @@ function render() {
   particlesDrawn = 0;
   if (opening && (S.calm || opening.t < 1.9)) { drawOpening(opening.t); window.beanDrawn?.(); return; }
   drawBackground();
+  const notice = noticeLayout(), noticeHeight = notice && !notice.lane ? notice.h + 12 : 0;
+  topY += noticeHeight;
   ctx.save();
   if (!S.calm && hasTabs()) ctx.translate(0, 7 * easeInOutSine(fade));
-  beginMenu();
+  if (!overlay) H -= tools;
+  beginMenu(noticeHeight);
   try {
     if (screen === "home") drawHome();
     else if (screen === "game") drawGame();
@@ -424,21 +436,27 @@ function render() {
     const step = Math.max(64, Math.min(110, (W - 48) / 3)) + 8;
     chipIndicator("room", ROOMS.indexOf(curRoom()), W / 2 - step, topY + (shortWide() ? 51 : 98), step);
   }
+  if (!overlay) H += tools;
   if (opening) {
+    topY -= noticeHeight;
     drawOpening(opening.t);
     buttons = [];
     return;
   }
   if (discovery) drawDiscovery();
   if (purchase) drawPurchase();
-  if (overlay && overlay.delay <= 0) drawOverlay();
+  if (overlay && overlay.delay <= 0) {
+    H -= tools;
+    try { drawOverlay(); } finally { H += tools; }
+  }
   if (exitFrame) {
     ctx.save();
     ctx.globalAlpha = 1 - easeInCubic((time - exitFrame.at) / CARD_OUT);
     ctx.drawImage(exitFrame.sheet, 0, 0, W, H);
     ctx.restore();
   }
-  drawToast();
+  topY -= noticeHeight;
+  drawToast(notice);
   if (fade > 0) { ctx.globalAlpha = easeInOutSine(fade); ctx.fillStyle = look().bg[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
   placeBox(nameInput, screen === "mycat" && !overlay && nameBox);
@@ -446,7 +464,7 @@ function render() {
   placeBox(codeBox, overlay?.exportIndex != null ? overlay.codeBox : screen === "backup" && !overlay && codeBoxAt);
   placeBox(restoreBox, screen === "backup" && !overlay && restoreBoxAt);
   window.beanDrawn?.();
-  if (typeof gameAccess !== "undefined") gameAccess.sync();
+  if (typeof gameAccess !== "undefined") { gameAccess.sync(); gameAccess.drawTools?.(); }
 }
 
 // Idle at about 20 Hz on both 60 and 120 Hz displays. Allow 1 ms of
@@ -634,7 +652,7 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 // A gentle nudge, at most once a day on the home screen, when she has played a fair
 // amount since her last save (25 levels or more, or a week with any new levels).
 function maybeRemindSave() {
-  if (screen !== "home" || overlay || toastMsg || saveNotice) return;
+  if (screen !== "home" || welcomePending === S || overlay || toastMsg || saveNotice) return;
   const done = Object.keys(S.stars).length, since = done - (S.saved.levels || 0);
   if (!S.setup || S.saved.reminded === todayKey() || since < 1) return;
   const week = !S.saved.at || Date.now() - S.saved.at > 7 * 86400000;

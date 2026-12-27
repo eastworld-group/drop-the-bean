@@ -60,24 +60,30 @@ function go(where) {
 }
 
 // A rotation is a temporary pause layered over the current card or attempt.
-let beforeTurn = null, controls = null;
+let beforeTurn = null, controls = null, keyTools = false;
 const shortWide = () => W >= 500 && W > H && H - topY - safeArea().b < 510;
 const turnPrompt = () => beforeTurn && !["pause", "restart", "note", "choose"].includes(overlay?.kind);
 const confirmingAction = () => overlay?.kind === "buy" || overlay?.kind === "route" || overlay?.kind === "loadsave";
-const noticesPaused = () => turnPrompt() || confirmingAction() || ["pause", "rules", "stars", "restart", "replace"].includes(overlay?.kind);
+const noticesPaused = () => turnPrompt() || (!!overlay && overlay.kind !== "roompick");
 // Home preparation and the actual board must agree down to the pixel.
 function boardLayout(index, s) {
   const { cols, rows, hint } = LEVELS[index];
   const height = H - s.t - s.b, side = W > H;
-  const column = Math.min(380, Math.max(316, W * .42), W - 40 - cols * 40);
-  const sideCell = Math.floor(Math.min((W - column - 40) / cols, (height - 36) / rows, 118));
-  const compact = !side && height < 610 && (rows >= 7 || height < 435);
+  const min = rows === 8 ? 44 : 48;
+  const column = Math.min(380, Math.max(316, W * .42), W - 32 - cols * min);
+  const sideCell = Math.floor(Math.min((W - column - 32) / cols, (height - (height < 36 + rows * min ? 8 : 36)) / rows, 118));
+  const tools = keyTools && !side ? 54 : 0;
   const lesson = BASIC_HINTS.includes(hint) ? lessonHeight(hint) : hint === "h_rug" && !S.stars[index] ? 34 : 0;
-  const top = s.t + (compact ? 70 : 132), bottom = (compact ? 94 : 120) + lesson + s.b;
+  // Allow for the keyboard strip and the message above the tray before sizing cells.
+  const spare = height - tools - lesson - rows * min;
+  const compact = !side && spare < 304;
+  const lane = !side && spare >= 210 ? 48 : 0;
+  const top = s.t + (compact ? (lane ? 70 : 68) : 136) + lane, bottom = (compact ? 92 : 120) + lesson + s.b + tools;
   const availH = H - top - bottom;
+  const margin = W < cols * min + 44 ? 32 : 44;
   const size = side ? Math.max(24, sideCell) :
-    Math.max(24, Math.floor(Math.min((W - 44) / cols, availH / rows, W >= 700 ? 118 : 86)));
-  const turn = side ? sideCell < 40 || column < 254 || height < 252 : height < 164 + rows * 24;
+    Math.max(24, Math.floor(Math.min((W - margin) / cols, availH / rows, W >= 700 ? 118 : 86)));
+  const turn = side ? sideCell < min || column < 254 || height < 252 : size < min;
   return { height, side, column, compact, lesson, top, availH, size, turn };
 }
 function layout() {
@@ -108,7 +114,7 @@ function layout() {
     Math.round(top + Math.max(0, (availH - rows * cell) * .45));
   const w = side ? column : W, mid = W - w / 2;
   const y = topY + (side ? Math.max(0, (height - 288 - lesson) / 2) : 0);
-  controls = { side, compact, w, mid, y, by: H - s.b - (compact ? 72 : 92) - (y - topY) };
+  controls = { keys: keyTools, side, compact, w, mid, y, by: H - s.b - (keyTools && !side ? 54 : 0) - (compact ? 72 : 92) - (y - topY) };
 }
 
 // One message on screen, one waiting. Storage failures stay until acknowledged.
@@ -125,6 +131,7 @@ function toast(text) {
 function dismissToast() { toastMsg = toastMsg?.next || null; }
 function updateToast(dt) {
   if (saveNotice) { toast(saveNotice); saveNotice = ""; }
+  if (finished && screen === "game" && toastMsg && !toastMsg.sticky) dismissToast();
   if (toastMsg?.homeOnly && (screen !== "home" || overlay)) dismissToast();
   if (toastMsg && !noticesPaused()) {
     toastMsg.t += dt;
@@ -159,15 +166,25 @@ const BOARD_RULES = {
 };
 // One unsolicited introduction per launch or win. Chapter notes and
 // board lessons share the slot with the Home welcome.
-let introduced = null, boardRules = [], newRules = [];
+let introduced = null, boardRules = [], newRules = [], inlineRule = "";
+const shortRules = {
+  rail: "Beds on rails follow their arrows.",
+  lock: "Fill the key bed to unlock the other bed.",
+  blanket: "Slide next to a blanket to peek.",
+  gate: "Fill the bed that matches the gate.",
+  creaky: "Creaky boards break as beds leave.",
+  oneway: "Follow the arrows on the floor.",
+  yarn: "Push yarn one square at a time.",
+};
 // A chapter note can take the slot just before the first teaching board.
-// Keep its lesson for the next relevant unsolved board in this session.
+// Show the teaching line here. Keep any other lessons for the next relevant board.
 const deferredRules = new WeakMap();
 function introduceRules(resume) {
   boardRules = Object.keys(BOARD_RULES).filter(id => BOARD_RULES[id](L));
   const deferred = deferredRules.get(S);
   newRules = boardRules.filter(id => !seenCard(id) && (
     (!S.stars[levelIndex] && deferred?.has(id)) || !LEVELS.some((l, i) => S.stars[i] && BOARD_RULES[id](l))));
+  inlineRule = newRules.find(id => shortRules[id] && TWISTS[cardOf(id)][0] === L.hint) || "";
   if (resume) return;
   if (introduced === S) {
     if (newRules.length) deferredRules.set(S, new Set([...(deferred || []), ...newRules]));
@@ -263,6 +280,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
 }
 
 /* ---------- the finger demo (teaching levels and hints) ---------- */
+const paidGuideActive = () => hinting && guideIdx < guideRuns.length;
 const freeGuideActive = () => requestedGuide && guideIdx < guideRuns.length;
 function setGuide(runs, requested = false) {
   requestedGuide = requested;
@@ -323,12 +341,15 @@ function snapshot() {
     cats: floorCats.map(row => row.map(c => c ? { color: c.color, seed: c.seed, hidden: c.hidden, gate: c.gate, peek: 1 } : null)),
     boards: creaky.map(row => row.slice()),              // broken boards come back on undo
     balls: balls.map(b => [b.r, b.c]),                   // and yarn balls go back where they were
-    catsLeft, slides,
+    catsLeft, slides, purrs: bonusPurrs,
   };
 }
 // A full bed is gone. The remaining bed ids and the cats' gate colors tell
 // isLocked and gateShut which locks and gates are still closed.
-function restoreBoard(s) {
+function restoreBoard(s, fallback = 0) {
+  // Older spots only kept the current bonus, never the earlier drag totals.
+  bonusPurrs = Number.isSafeInteger(s.purrs) && s.purrs >= 0 && s.purrs < 1000 ? s.purrs : fallback;
+  jarHearts = []; jarBump = -9;
   avoid = null;
   beds = s.beds.map(b => makeBed(b.id, b.r, b.c, b.need));
   // Settings can save the last checkpoint while this board is changing.
@@ -398,7 +419,7 @@ function resumeBoard(p) {
   lastSafe = p.safe || lastSafe; pendingSteps = (p.pending || []).slice();
   if (Array.isArray(p.rescued)) rescued = new Set(p.rescued.slice(-SPOT_UNDO).filter(k => typeof k === "string"));
   applyFun(p);
-  restoreBoard(p.board);
+  restoreBoard(p.board, bonusPurrs);
   if (p.avoid) avoid = { ...p.avoid };
   undoStack = p.undo.slice(-SPOT_UNDO);
   peekLeft = p.peekLeft || 0;
@@ -586,7 +607,7 @@ function doStep(bed, dr, dc) {
     if (pendingSteps.length > SPOT_UNDO) pendingSteps.shift();
     checkStuck();
   }
-  if (catsLeft === 0 && !overlay) finish("win", S.calm ? 0 : 0.30);
+  if (catsLeft === 0 && !overlay) finish("win", L.picture ? 1 + (S.calm ? 0 : LEAVE) : S.calm ? 0 : 0.30);
   return true;
 }
 
@@ -666,7 +687,7 @@ function comboStep(bed, count) {
     S.stats.bestChain = combo;
   }
   if (combo >= 3) popups = [{ bed, count: combo, from: Math.max(3, from + 1), word, t: 0, life: .9 }];
-  if (combo >= 6 && !chorusDone) { chorusDone = true; sfx.chorus(VOICE[skin(bed.color)]); }
+  if (combo >= 6 && !chorusDone) { chorusDone = true; if (count < catsLeft) sfx.chorus(VOICE[skin(bed.color)]); }
   partyStep(bed, from, combo);
 }
 // Each frame (main.js update): yarn balls roll to their cells, popups float and fade.
@@ -784,11 +805,18 @@ function finish(kind, delay) {
   if (kind === "lose" && attemptTimer && !S.relaxSeen) { overlay.relax = true; S.relaxSeen = true; }   // offered once: play without the clock
   if (kind !== "win") { cancelCombo(); save(); return; }
   introduced = null;
+  if (inlineRule && !seenCard(inlineRule)) S.twists.push(cardOf(inlineRule));
   S.firstPlay = false;
   overlay.newChain = newChain;
   overlay.purr = collectPurrs();
+  if (bonusPurrs && !seenCard("jar")) {
+    overlay.jarLesson = true;
+    S.twists.push(cardOf("jar"));
+  }
   endCombo(true);
-  const previous = S.stars[levelIndex] || 0, first = !previous, before = totalStars();
+  // A borrowed Daily pays the usual replay reward. Leave her campaign intact.
+  const practice = isDaily && S.daily.borrowed === true && S.daily.pick === levelIndex && !S.stars[levelIndex];
+  const previous = S.stars[levelIndex] || 0, first = !previous && !practice, before = totalStars();
   const chapterEnd = (levelIndex + 1) % CHAPTER_SIZE === 0;
   // The last bed unlocks a keepsake, even if she skipped earlier beds.
   if (first && chapterEnd && pageOf(levelIndex) < MAX_CHAPTERS) {
@@ -799,15 +827,15 @@ function finish(kind, delay) {
   const chestBefore = chestReady(pageOf(levelIndex));
   S.stats.cats += layers.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed
   const roomsBefore = [1, 2].filter(roomOpen);
-  if ((S.stars[levelIndex] || 0) < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
+  if (!practice && previous < stars) S.stars[levelIndex] = stars;     // stars already earned are never lowered
   overlay.party = first && chapterDone(pageOf(levelIndex));
-  if (stars === 3 && !usedPowerup) { S.perfect[levelIndex] = 1; overlay.perfect = true; }   // 3 stars with no powerups: a paw stamp on the home page
+  if (stars === 3 && !usedPowerup) { if (!practice) S.perfect[levelIndex] = 1; overlay.perfect = true; }   // 3 stars with no powerups: a paw stamp on the home page
   // perfect levels in a row: any win that is not perfect starts the count again (a lost level does not count)
   S.roll = overlay.perfect ? S.roll + 1 : 0;
   S.rollBest = Math.max(S.rollBest, S.roll);
-  overlay.roll = S.roll >= 3;
+  overlay.roll = S.roll === 3 || S.roll === 5 || (S.roll > 0 && S.roll % 10 === 0);
   overlay.chest = !chestBefore && chestReady(pageOf(levelIndex));          // 3 stars on all 25: its chest is ready
-  let coins = first ? 10 + stars * 5 : Math.max(1, (stars - previous) * 10);
+  let coins = practice ? 1 : first ? 10 + stars * 5 : Math.max(1, (stars - previous) * 10);
   if (first && chapterEnd) coins += 50;                                     // finishing a chapter
   if (first && isGolden(levelIndex)) { coins *= 2; overlay.golden = true; }  // a golden finale: double coins
   if (isDaily && markDaily()) { coins += 40; overlay.daily = true; }        // and her cat brings today's gift (home screen)
@@ -1205,15 +1233,15 @@ function hintTick() {
   const expected = attemptTimer ? starsNow(timeLeft - (count - 1) * (PAW_STEP + 0.05)) : starsFor(slides + path.length, L.best);
   const warn = expected < starsNow();
   const plan = { kind: "route", t: 0, delay: 0, id: th.id, stamp: th.stamp, path, count, wait, warn, cost };
-  if (th.id === "treat" || warn || cost) { buttons = []; overlay = plan; }
+  if (th.id === "treat" || wait || warn || cost) { buttons = []; overlay = plan; }
   else confirmRoute(plan);
 }
 
 // Recheck the entire route from the live position, without branching.
 // Nothing is spent on a stale preview, a broken path or a cancelled search.
 function confirmRoute(plan) {
-  if (finished || assist || stuck || (plan.id === "hint" && freeGuideActive())) return;
-  if (overlay !== plan && (overlay || plan.id === "treat" || plan.warn || plan.cost)) return;
+  if (finished || assist || stuck || (plan.id === "hint" && (freeGuideActive() || paidGuideActive()))) return;
+  if (overlay !== plan && (overlay || plan.id === "treat" || plan.wait || plan.warn || plan.cost)) return;
   overlay = null; buttons = [];
   const { path, count, id, stamp, cost } = plan;
   if (stamp !== boardStamp() || routePrice(id) !== cost || S.coins < cost) return toast(t("route_changed"));
@@ -1225,7 +1253,6 @@ function confirmRoute(plan) {
     spendRoute(plan);
     setGuide(runsOf(path.slice(0, count))); hinting = true;
     saveProgress();
-    if (plan.wait) toast(t("bed_wait"));
     sfx.magic();
     return;
   }
@@ -1264,7 +1291,10 @@ function assistStep() {
 function foundStuck() {
   thinking = null; aim = null; drag = null; stuckJob = null;
   stuck = true; timerOn = false; buttons = [];
-  recovery = { choices: pendingSteps.length ? pendingSteps.slice() : undoStack.slice(), job: null };
+  // A long drag can evict its own start. Prefer the per-step copy with the move.
+  const byStep = new Map();
+  for (const s of undoStack.concat(pendingSteps)) byStep.set(s.slides, s);
+  recovery = { choices: [...byStep.values()].sort((a, b) => a.slides - b.slides), job: null };
   overlay = { kind: "stuck", t: 0, delay: 0 };
   sfx.no();
 }
@@ -1295,7 +1325,7 @@ function goBackSafe(suggest = false) {
   if (!lastSafe) {
     const flags = { attemptTimer, snoozed, usedPowerup, timeLeft }, fun = funState();
     startLevel(levelIndex, isDaily);
-    ({ attemptTimer, snoozed, usedPowerup, timeLeft } = flags); applyFun(fun);
+    ({ attemptTimer, snoozed, usedPowerup, timeLeft } = flags); applyFun({ ...fun, purrs: 0 });
     saveProgress();
     return;
   }
@@ -1370,6 +1400,7 @@ function aimRoute(id) {
   if (overlay || finished || assist || stuck || !beds.length) return;
   if (thinking) { thinking = null; return; }
   if (aim) return cancelAim();
+  if (id === "hint" && paidGuideActive()) { guideAt = time; return; }
   const cost = routePrice(id);
   if (S.coins < cost) { toast(t("need_coins", cost - S.coins)); return; }
   setAim(id);
@@ -1383,7 +1414,7 @@ function useTreat() { aimRoute("treat"); }
 function hintBed(bed, id) {
   if (aim !== id || (id !== "hint" && id !== "treat")) return;
   cancelAim();
-  if (helperBlocked() || !beds.includes(bed) || (id === "hint" && freeGuideActive())) return;
+  if (helperBlocked() || !beds.includes(bed) || (id === "hint" && (freeGuideActive() || paidGuideActive()))) return;
   startHint(bed, id);
 }
 const hasBlanket = () => floorCats.some(row => row.some(cat => cat && cat.hidden));
@@ -1440,7 +1471,7 @@ function bedAtPoint(x, y) {
       if (distance < first) { second = first; first = distance; bed = b; }
       else second = Math.min(second, distance);
     }
-    if (!bed || first > (inside ? cell * .55 : 10) ||
+    if (!bed || first > (inside ? Math.min(12, cell * .4) : 10) ||
         second - first < 6 || isLocked(bed)) return null;
   }
   if (bed && isLocked(bed)) {
@@ -1484,7 +1515,7 @@ function dragTo(px, py) {
       if (!S.calm) {
         if (across) bed.nx = Math.sign(dc) * 0.09; else bed.ny = Math.sign(dr) * 0.09;
       }
-      if (time - lastBump > 0.25) {                         // and a short, gentle shake of this bed alone
+      if (bumpReady()) {                         // and a short, gentle shake of this bed alone
         bed.shakeT = time; bed.shakeX = across ? 1 : 0; bed.shakeY = across ? 0 : 1;
         jostle(bed, across ? Math.sign(dc) : 0, across ? 0 : Math.sign(dr), 1);
       }
