@@ -28,7 +28,11 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
+<<<<<<< HEAD
 const MANIFEST_HASH = "78e5305d2071d733cb98ad52b093e7dcb62977cd998f343f9affea8e91d127ec";
+=======
+const MANIFEST_HASH = "5cf3269bbb992385163cf08d13666483fea4e34ef64778ee7d58db6270d63493";
+>>>>>>> codex-levels3
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
