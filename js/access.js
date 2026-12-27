@@ -8,10 +8,11 @@ function goBack() {
     field.blur();
     return true;
   }
-  if (!levelsReady) return true;
+  if (!levelsReady || overlay?.saving) return true;
   if (opening) { finishOpening(); return true; }
   if (!overlay && screen === "home" && !purchase && !discovery) return false;
   if (press && cv.hasPointerCapture?.(press.id)) cv.releasePointerCapture(press.id);
+  checkpointDrag();
   press = drag = rowDrag = chapDrag = shopDrag = tapPulse = exitFrame = null;
   buttons = [];
   gameAccess.invalidate();
@@ -24,8 +25,13 @@ function goBack() {
         rememberRules((overlay.visible || []).filter(id => newRules.includes(id)));
         overlay = overlay.prev || null;
         break;
+      case "loadsave":
+        if (overlay.exportIndex != null) { overlay.exportIndex = null; codeBox.value = makeCode(); }
+        else if (overlay.choices) decideLater();
+        else overlay = null;
+        break;
       case "buy": buyNo(); break;
-      case "roompick": closePicker(); break;
+      case "roompick": if (overlay.preview) overlay.preview = false; else closePicker(); break;
       case "twist": closeTwist(); break;
       case "win": case "lose": goHome(); break;
       case "stuck":
@@ -41,7 +47,7 @@ function goBack() {
     thinking = null;
     pauseGame();
   } else if (screen === "backup") {
-    if (showCode && H - safeArea().b - topY < 610) showCode = false;
+    if (backupCodesOnly()) showCode = false;
     else go(backupFrom);
   } else if (screen === "shop") leaveShop();
   else if (screen === "mycat" && catFromShop) openShop("mycat");
@@ -66,9 +72,7 @@ const gameAccess = (() => {
   const say = words => { live.textContent = words; };
   const stars = n => counted(n, "star");
   const dirs = ["Up", "Down", "Left", "Right"];
-  const colors = { k: "Black", g: "Gray", o: "Orange", b: "Blue", w: "White", p: "Purple",
-    m: "Green", a: "Pink", c: "Brown", z: "Teal", f: "Calico" };
-  const color = key => skin(key) === "f" ? "Teal, " + catName("f") : colors[skin(key)];
+  const color = key => skin(key) === "f" ? "Teal, " + catName("f") : coatName(skin(key));
   const place = (r, c) => "row " + (r + 1) + " column " + (c + 1);
   const ordered = b => bedCells(b).sort(([r, c], [y, x]) => r - y || c - x);
   const position = b => place(...ordered(b)[0]);
@@ -90,27 +94,45 @@ const gameAccess = (() => {
     return b && !aim && !thinking && !assist && b.r === g.start[0] && b.c === g.start[1] && canStep(b, ...g.path[0]) ?
       "Guide. Move the " + bedName(b) + " " + dirs[wayOf(...g.path[0])].toLowerCase() + "." : "";
   }
+  let reading = -1;
   function describeBoard() {
-    const lines = [rows + " rows, " + cols + " columns. " + catsLeft + (catsLeft === 1 ? " cat left. " : " cats left. ") +
-      slides + (slides === 1 ? " step. " : " steps. ") + stars(starsNow()) + ". " +
-      (attemptTimer ? clock(timeLeft) + " left." : t("move_goal", starMarks(L.best)[0]) + "."), guide()];
-    for (let r = 0; r < rows; r++) {
-      const row = [];
-      for (let c = 0; c < cols; c++) {
-        const b = bedAtCell(r, c), cat = floorCats[r][c], rug = rugs[r * cols + c];
-        const names = [];
-        if (b) names.push(bedName(b));
-        if (cat) names.push(catLabel(cat));
-        if (rug) names.push(color(rug) + " rug");
-        if (walls[r][c]) names.push("block");
-        if (creaky[r][c]) names.push(creaky[r][c] === 2 ? "hole" : "creaky board");
-        if (ballAt(r, c) >= 0) names.push("yarn");
-        if (oneway[r][c] >= 0) names.push("arrow " + dirs[oneway[r][c]]);
-        row.push((c + 1) + " " + (names.join(" on ") || "empty"));
-      }
-      lines.push("Row " + (r + 1) + ". " + row.join(", ") + ".");
+    reading = 0;
+    invalidate();
+    say(rows + " rows, " + cols + " columns. " + counted(catsLeft, "cat") + " left. " +
+      counted(slides, "step") + ". " + stars(starsNow()) + ". " +
+      (attemptTimer ? clock(timeLeft) + " left." : t("move_goal", starMarks(L.best)[0]) + ".") +
+      " " + guide() + " " + describeRow(0));
+  }
+  function describeRow(r) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      const b = bedAtCell(r, c), cat = floorCats[r][c], rug = rugs[r * cols + c];
+      const names = [];
+      if (b) names.push(bedName(b) + (isLocked(b) ? ", locked" : ""));
+      if (cat) names.push(catLabel(cat));
+      if (rug) names.push(color(rug) + " rug");
+      if (walls[r][c]) names.push("block");
+      if (creaky[r][c]) names.push(creaky[r][c] === 2 ? "hole" : "creaky board");
+      if (ballAt(r, c) >= 0) names.push("yarn");
+      if (oneway[r][c] >= 0) names.push("arrow " + dirs[oneway[r][c]]);
+      row.push((c + 1) + " " + (names.join(" on ") || "empty"));
     }
-    say(lines.join(" "));
+    return "Row " + (r + 1) + ". " + row.join(", ") + ".";
+  }
+  function barriers() {
+    const shut = new Set();
+    for (const b of beds) if (isLocked(b)) shut.add(bedName(b) + " at " + position(b));
+    floorCats.forEach((row, r) => row.forEach((cat, c) => {
+      if (cat && gateShut(cat)) shut.add(color(cat.gate) + " gate at " + place(r, c));
+    }));
+    return shut;
+  }
+  function revealed() {
+    const cats = [];
+    floorCats.forEach((row, r) => row.forEach((cat, c) => {
+      if (cat?.hidden) cats.push(catLabel(cat) + ", " + place(r, c));
+    }));
+    return "Peek. " + cats.join(". ") + ".";
   }
 
   // Only explain a refusal after the real drag has refused it. Never
@@ -134,14 +156,14 @@ const gameAccess = (() => {
     return "too many cats";
   }
 
-  let selected = null, dirty = true, last = {};
+  let selected = null, dirty = true, last = {}, movement = "";
   const invalidate = () => { dirty = true; };
   const playable = () => screen === "game" && !opening && !overlay && !paused && !beforeTurn && !finished && !assist && !stuck && !press && !drag;
   function move(b, direction) {
     if (!playable() || aim || !beds.includes(b)) return;
     const [dr, dc] = DIRS4[direction], before = slides, left = catsLeft;
     lastInput = time;
-    selected = b;
+    selected = b; reading = -1;
     if (!isLocked(b)) {
       beginDrag(b, gx + b.c * cell, gy + b.r * cell);
       dragTo(gx + (b.c + dc) * cell, gy + (b.r + dr) * cell);
@@ -155,33 +177,41 @@ const gameAccess = (() => {
     if (b.under && !b.need) result += color(b.under.color) + " bed revealed. ";
     if (finished) result += t("win") + " " + stars(overlay.stars) + ".";
     else result += guide();
-    say(result);
+    movement = result;
   }
 
+  function listRange(prefix) {
+    const entries = buttons.filter(b => b.label?.startsWith(prefix));
+    return [entries[0], entries.at(-1)].filter(Boolean).map(b => b.label.split(",")[0]).join(" to ");
+  }
   function pageText(o) {
     if (!levelsReady) return ["Couldn't load the levels.", "Your progress hasn’t been changed."];
     if (opening) return ["Drop the Bean"];
     if (turnPrompt()) return [t("upright")];
     if (o) switch (o.kind) {
-      case "win": return [t("win") + " " + stars(o.stars), [t("move_done", slides), counted(o.coins, "coin"), ...winNews(o)].join(". ")];
-      case "lose": return [t("lose")];
+      case "win": return [t("win") + " " + stars(o.stars), [winSummary(o), counted(o.coins, "coin"), ...winNews(o)].join(". ")];
+      case "lose": return [t("lose"), t("use_snooze") + ". " + t("snooze_cap")];
       case "pause": return [t("paused"), attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0])];
       case "restart": return [t("restart_q"), t("level", levelIndex + 1)];
       case "replace": return [t("replace_spot", S.spot.level + 1), t("replace_warn")];
       case "stuck": return [t("stuck"), t(attemptTimer ? "stuck2" : "stuck_free")];
       case "twist": return t(TWISTS[o.tw][0]);
-      case "route": return [t("pu_" + o.id), (o.id === "treat" ?
-        bedName(layers[o.path[0][0]]) + ", " + t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " : "") + (o.warn ? t("route_warn") : "")];
+      case "route": return [t("pu_" + o.id), (o.id === "treat" || o.wait ?
+        bedName(layers[o.path[0][0]]) + (o.wait ? " first, " : ", ") +
+        (o.id === "treat" ? o.path.slice(0, o.count).map(([, r, c]) => dirs[wayOf(r, c)]).join(", ") + ". " : "") +
+        t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " : "") + (o.warn ? t("route_warn") : "")];
       case "settings": return [t("settings"), "Version " + GAME_VERSION];
       case "rules": return [t("how_play"), o.detail];
       case "stars": return ["Stars and treasure", o.detail];
       case "keepsakes": return [t("keepsakes"), o.detail];
-      case "choose": return o.what === "shapes" ? ["Color shapes", "Match each cat to its bed. Try turning shapes on or off."] : [t("pick_" + o.what)];
+      case "choose": return o.what === "shapes" ? ["Color shapes", "Match each cat to its bed. Try turning shapes on or off."] : [t("pick_" + o.what), o.detail || (!S.sound && o.what === "meow" ? "Turn on Sound to hear a preview." : "")];
       case "buy": return [t("buy_q", o.item.name), counted(o.item.price, "coin") + ". " + t("buy_have", S.coins)];
-      case "loadsave": return [o.choices ? "Which game should we keep?" : t("load_sure"), (o.choices ?
+      case "loadsave":
+        if (o.exportIndex != null) return ["Backup code for game " + (o.exportIndex + 1), t("backup_skip") + " " + t("backup_photo")];
+        return [o.choices ? "Which game should we keep?" : t("load_sure"), (o.choices ?
         "Only the game you choose will stay." : t("load_current", stars(totalStars())) + ". " + t("load_incoming", stars(starSum(o.got))) +
         ". " + t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
-      case "roompick": return [chipName(decorOf(o.spot)), t("try_tip")];
+      case "roompick": return [chipName(decorOf(o.spot)), o.detail || t("try_tip")];
       case "note": return [t("note_from", o.n + 1, chapterName(o.n)), noteText(o.n)];
       case "calendar": return [t("gift_week"), calendarDay() + " of 7 days"];
       case "chest": return [t("chest_title"), t("chest_coins", o.coins) + (o.item ? ", " + t(o.item.join("_")) : "")];
@@ -191,79 +221,121 @@ const gameAccess = (() => {
     switch (screen) {
       case "home": return [t("t_home"), counted(S.coins, "coin") + ", " + stars(totalStars()) + ". " + counted(levelsDone(), "level") + " complete."];
       case "levels": return [t("t_levels"), t("chapter_n", page + 1) + ", " + chapterName(page)];
-      case "mycat": return [t(S.setup ? "mycat" : "pick_cat"), catName(S.hero) + ". " + t("b_" + S.hero)];
-      case "shop": return [t("shop"), counted(S.coins, "coin")];
-      case "backup": return [t("backup"), t("backup_skip") + " " + t("backup_photo")];
-      case "room": return [t("room"), t("room_" + S.roomView)];
-      case "album": return [t("album"), t("tab_" + albumTab) + ", page " + (albumPage + 1) + ". " + stars(totalStars()) +
-        (albumTab === "stickers" ? ". " + levelsDone() + " levels, " + S.stats.cats + " cats tucked in, " +
-          perfectCount() + " perfect levels, " + chaptersDone() + " chapters, " + S.stats.gifts + " gifts." : "")];
+      case "chapters": return [t("chapters"), listRange("Chapter ")];
+      case "mycat": return [t(S.setup ? "mycat" : "pick_cat"), catName(S.hero) + ". " +
+        (tryOn ? t(tryOn.slot + "_" + tryOn.id) + ". " + t("buy_tip") : t("b_" + S.hero))];
+      case "shop": return [t("shop"), counted(S.coins, "coin") + ". " + (shopSelection ?
+        "Preview. " + shopSelection.name + ". " + (shopSelection.kind === "pu" ? t("pu_" + shopSelection.id + "_d") +
+        ". " + t("have", S.pu[shopSelection.id]) : shopButtonText(shopSelection)) : t("shop_empty"))];
+      case "backup": return [t("backup"), [(playerBox ? backupStatus() + ". " + t("save_file_note") : ""),
+        t("backup_skip") + " " + t("backup_photo"), showCode ? t("your_code") + ". " + t("have_code") : ""].join(" ")];
+      case "room": return [t("room"), t("room_" + S.roomView) + (decorating ? ". " + t("room_tip") : "")];
+      case "album": return [t("album"), t("tab_" + albumTab) + ", page " + t("page_of", albumPage + 1, albumPages) +
+        ". " + stars(totalStars()) + (albumTab === "stickers" ? ". Best chain " + S.stats.bestChain + ". " +
+        (albumStats || []).map(([key, value]) => t(key) + " " + value).join(". ") : "")];
       case "game": return [isDaily ? t("daily") : t("level", levelIndex + 1), assist ? t("paw_busy") : aim ? t("aim_" + aim) :
         "Choose a bed. Use arrow keys or direction buttons to reach matching cats. " +
-        (hintWordsShown() && L.hint !== "h_drag" ? t(L.hint).join(" ") + " " : "") + guide()];
+        (inlineRule && !seenCard(inlineRule) && !slides ? shortRules[inlineRule] + " " : "") +
+        lessonWords().join(" ") + " " + guide()];
       default: return [t(screen)];
     }
   }
 
-  // A claimed bed stays the same button as it slides. A multi-square
-  // helper target also gets one stop, even though touch has one per cell.
+  // A real keyboard or assistive activation makes room for a labelled strip.
+  // A software keyboard editing a name or code must not change the layout.
+  let reserved = 0, programmatic = false;
+  const fields = [nameInput, playerInput, codeBox, restoreBox];
+  function keys(on) {
+    if (!!root.className === on) return;
+    root.className = on ? "keys" : "";
+  }
+  function space() {
+    if (press || drag) return reserved;
+    keyTools = !!root.className;
+    if (screen === "game" && !overlay && controls && controls.keys !== keyTools) layout();
+    const scrolls = overlay ? cardScroll?.owner === overlay :
+      screen === "shop" || screen === "chapters" || menuScroll?.owner === screen;
+    reserved = keyTools && scrolls ? 54 : 0;
+    return reserved;
+  }
+  function toolbar(list) {
+    const side = screen === "game" && !overlay && controls?.side;
+    const w = Math.min(520, side ? controls.w : W), mid = side ? controls.mid : W / 2;
+    const y = side ? controls.by - 60 : H - safeArea().b - 51;
+    const step = w / list.length;
+    list.forEach((box, i) => Object.assign(box, { tool: true, x: mid - w / 2 + step * i, y, w: step, h: 48 }));
+    return list;
+  }
+  function drawTools() {
+    if (!keyTools || opening || last.screen !== screen || last.card !== overlay) return;
+    for (const el of nodes.values()) {
+      const b = el.control;
+      if (!b.tool) continue;
+      rr(b.x + 2, b.y + 1, b.w - 4, 45, 16); fs("#FFF8EC", "#976543", 1.5);
+      fitLabel(b.short || b.label, b.x + b.w / 2, b.y + 24, 15, b.w - 10, INK, 800);
+    }
+  }
   function boardControls() {
-    const list = [], width = cols * cell, height = rows * cell;
     const at = new Map(buttons.filter(b => b.targetBed).map(b => [b.targetBed, b]));
-    const { mid, w, y, compact } = controls;
-    list.push({ key: "describe", x: mid - (w - 144) / 2, y: y + 6, w: w - 144, h: 44, label: "Describe board", onTap: describeBoard });
-    if (aim) list.push({ key: "cancel", x: W - w + (compact ? 54 : 16), y: y + (compact ? 0 : 62), w: w - (compact ? 108 : 32), h: 44, label: "Cancel " + t("pu_" + aim), onTap: cancelAim });
-    if (aim === "swipe") return list;
-    const choices = beds.filter(b => !aim || at.has(b)).map(b => {
-      const cells = ordered(b), [r, c] = cells[0];
-      const left = Math.min(...cells.map(p => p[1])), right = Math.max(...cells.map(p => p[1]));
-      return { bed: b, target: aim, key: "bed" + b.id, order: r * cols + c, x: gx + left * cell, y: gy + r * cell,
-        w: (1 + right - left) * cell, h: (1 + cells[cells.length - 1][0] - r) * cell,
-        label: (aim ? t("pu_" + aim) + ", " : "") + bedLabel(b), state: b === selected,
-        onTap: aim ? at.get(b).onTap : () => {
-          selected = b;
-          say(bedLabel(b) + ". Choose a direction.");
-        } };
-    }).sort((a, b) => a.order - b.order);
-    for (const item of choices) {
-      list.push(item);
-      if (item.bed !== selected || aim) continue;
-      dirs.forEach((label, i) => {
-        const [dr, dc] = DIRS4[i], size = Math.min(48, cell);
-        list.push({ key: label, label, direction: i, onTap: () => move(item.bed, i),
-          x: gx + (width - size) * (1 + dc) / 2, y: gy + (height - size) * (1 + dr) / 2, w: size, h: size });
+    // A single occupied square avoids overlapping other beds in the bend of an L.
+    const choices = aim === "swipe" ? buttons.filter(b => b.target === aim) :
+      beds.filter(b => !aim || at.has(b)).map(b => {
+        const [r, c] = ordered(b)[0];
+        return { bed: b, target: aim, key: "bed" + b.id, order: r * cols + c, x: gx + c * cell, y: gy + r * cell, w: cell, h: cell,
+          label: (aim ? t("pu_" + aim) + ", " : "") + bedLabel(b), state: b === selected,
+          onTap: aim ? at.get(b).onTap : () => {
+            selected = b; reading = -1;
+            say(bedLabel(b) + ". Choose a direction.");
+          } };
+      }).sort((a, b) => a.order - b.order);
+    if (!keyTools) return choices;
+    const tools = [];
+    if (reading >= 0) {
+      for (const d of [-1, 1]) {
+        const label = d < 0 ? "Previous row" : "Next row";
+        tools.push({ key: label, label, short: d < 0 ? "Previous" : "Next", onTap: () => {
+          reading = (reading + rows + d) % rows;
+          say(describeRow(reading));
+        } });
+      }
+      tools.push({ key: "describe", label: "Done reading", short: "Done", onTap: () => { reading = -1; } });
+    } else {
+      tools.push({ key: "describe", label: "Describe board", short: selected ? "Board" : "", onTap: describeBoard });
+      if (selected && !aim) dirs.forEach((label, i) => {
+        tools.push({ key: label, label, direction: i, onTap: () => move(selected, i) });
       });
     }
-    return list;
+    if (aim) tools.push({ key: "cancel", label: "Cancel " + t("pu_" + aim), short: "Cancel", onTap: cancelAim });
+    return choices.concat(toolbar(tools));
   }
 
   function paging(list) {
-    const shop = screen === "shop", area = shop ? shopBox : chapListBox();
-    const scroll = shop ? S.shop.scroll[S.shop.filter] : chapScroll, max = shop ? area.max : chapMax();
-    const y = shop ? area.y : area.top, step = Math.max(44, area.h - 80);
+    const shop = screen === "shop", area = shop ? shopBox : chapBox;
+    const scroll = shop ? S.shop.scroll[S.shop.filter] : chapScroll, max = shop ? area.max : Math.max(0, chapCount() * CHAP_ROW - area.h + 8);
+    const step = shop ? area.step * area.visible : Math.max(1, Math.floor(area.h / CHAP_ROW) - 1) * CHAP_ROW;
     for (const d of [-1, 1]) {
       if (d < 0 ? scroll <= 0 : scroll >= max) continue;
       const label = (d < 0 ? "Previous " : "More ") + (shop ? "items" : "chapters");
-      list.push({ key: label, label, x: shop ? area.x : 12, y: d < 0 ? y : y + area.h - 44,
-        w: shop ? area.w : W - 24, h: 44, onTap: () => {
-          if (shop) shopScroll(scroll + d * step);
-          else chapScroll = Math.max(0, Math.min(max, scroll + d * step));
-        } });
+      list.push({ key: label, label, short: d < 0 ? "Previous" : "More", onTap: () => {
+        if (shop) {
+          shopScroll(scroll + d * step);
+          if (menuScroll) menuScroll.offset = menuScroll.overflow;
+        } else chapScroll = Math.max(0, Math.min(max, scroll + d * step));
+      } });
     }
   }
   function controlList(skipping) {
     if (opening || skipping) return [{ key: "skip", label: opening ? "Skip opening" : "Skip animation",
       x: 0, y: 0, w: W, h: H, onTap: opening ? finishOpening : () => skipReward(overlay) }, ...buttons.filter(b => b.notice)];
-    const list = buttons.filter(b => !b.targetBed);
-    if (overlay?.choices && !overlay.saving) list.unshift({ key: "cancel", label: "Decide later",
-      x: W / 2 - 110, y: H / 2 - 48 - 41 * overlay.choices.length, w: 220, h: 44, onTap: goBack });
+    if (aim && playable()) return boardControls();
+    const list = buttons.filter(b => !b.targetBed), tools = [];
     const area = overlay ? cardScroll : menuScroll;
-    if (area?.overflow) {
+    if (reserved && area?.overflow) {
       const offset = area.offset, step = Math.max(48, area.end - (area.top || 0) - 64);
       for (const d of [-1, 1]) {
         if (d < 0 ? offset <= 0 : offset >= area.overflow) continue;
         const label = d < 0 ? "Scroll up" : "Scroll down";
-        list.push({ key: label, label, x: W / 2 - 64, y: d < 0 ? area.top || 0 : area.end - 48, w: 128, h: 48,
+        tools.push({ key: label, label, short: d < 0 ? "Up" : "Down",
           onTap: () => {
             const next = Math.max(0, Math.min(area.overflow, offset + step * d));
             if (overlay) overlay.scroll = next; else menuScroll.offset = next;
@@ -274,11 +346,29 @@ const gameAccess = (() => {
       const bottom = list.findIndex(b => b.y >= gy);
       list.splice(bottom < 0 ? list.length : bottom, 0, ...boardControls());
     }
-    if (!overlay && (screen === "shop" || screen === "chapters")) paging(list);
+    if (reserved && !overlay && (screen === "shop" || screen === "chapters")) paging(tools);
+    if (tools.length) list.push(...toolbar(tools));
+    if (overlay?.exportIndex != null) list.unshift({ field: codeBox });
+    if (!overlay) {
+      const insert = (field, box, before) => {
+        if (!box) return;
+        const index = list.findIndex(before);
+        list.splice(index < 0 ? list.length : index, 0, { field });
+      };
+      if (screen === "mycat") insert(nameInput, nameBox, b => b.id?.startsWith("cat") || b.label === t("start"));
+      if (screen === "backup") {
+        insert(playerInput, playerBox, b => b.label !== t("back"));
+        insert(codeBox, codeBoxAt, b => b.label === t("copy"));
+        insert(restoreBox, restoreBoxAt, b => b.label === t("restore"));
+      }
+    }
     return list;
   }
 
-  const focus = el => el.focus({ preventScroll: true });
+  function focus(el) {
+    programmatic = true;
+    try { el.focus({ preventScroll: true }); } finally { programmatic = false; }
+  }
   const returns = new Map();
   let nodes = new Map();
   function activate(el) {
@@ -286,29 +376,36 @@ const gameAccess = (() => {
     const box = el.control;
     // Do not carry an old press through a modal transition or a tap guard.
     if (box.target && !buttons.some(b => b.target === aim && (box.bed ? b.targetBed === box.bed : b.label === box.label))) return;
-    if (!box.key && !buttons.some(b => b.label === box.label && b.state === box.state)) return;
+    if (!box.key && !buttons.some(b => (box.id ? b.id === box.id : b.label === box.label) && b.state === box.state)) return;
     if (box.bed && !beds.includes(box.bed)) return;
-    if (box.key === "describe") return describeBoard();
+    keys(true);
     if (box.direction !== undefined) return box.onTap();
     wakeSound();
     lastInput = time;
     exitFrame = null;
     if (document.activeElement !== el) focus(el);
     invalidate();
-    if (box.key === "skip" || box.onTap === goBack) box.onTap();
+    if (box.tool || box.key === "skip" || box.onTap === goBack) box.onTap();
     else if (box.notice) { if (aim) cancelAim(); box.onTap(); }
     else activateButton(box);
   }
 
-  // Reconcile only after an input, layout or game transition. Steady
+  // Reconcile only after input, layout or a change in game information. Steady
   // animation never scans the buttons, reads layout or writes to the DOM.
   function sync() {
     if (press || drag || !overlay && (screen === "shop" && shopVel || screen === "chapters" && chapVel)) return;
-    if (!dirty && last.screen === screen && last.card === overlay && last.count === buttons.length &&
+    const running = screen === "game" && !overlay && !beforeTurn && !finished;
+    const seconds = running && attemptTimer ? Math.ceil(timeLeft) : null, rating = running ? starsNow() : null;
+    const scroll = overlay ? overlay.scroll : menuScroll?.offset;
+    const position = screen === "shop" ? S.shop.scroll[S.shop.filter] : screen === "chapters" ? chapScroll : 0;
+    if (!dirty && last.keys === keyTools && last.seconds === seconds && last.rating === rating && last.reserved === reserved && last.position === position &&
+        last.peek === peeking() && last.freed === freed && last.downloads === downloadedMusic.size &&
+        last.albumTab === albumTab && last.showCode === showCode && last.tryOn === tryOn && last.roomTry === roomTry && last.cardDetail === overlay?.detail &&
+        last.screen === screen && last.card === overlay && last.count === buttons.length &&
         last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
         last.notice === toastMsg && last.assist === assist && last.thinking === thinking &&
-        last.slides === slides && last.guide === guideRuns && last.error === overlay?.error &&
-        last.scroll === (overlay ? overlay.scroll : menuScroll?.offset) && last.lesson === overlay?.page &&
+        last.slides === slides && last.guide === guideRuns && last.exportIndex === overlay?.exportIndex && last.error === overlay?.error &&
+        last.scroll === scroll && last.lesson === overlay?.page &&
         last.width === W && last.height === H && last.left === canvasLeft && last.turn === beforeTurn && last.daily === homeUI.ready &&
         last.purchase === purchase && last.discovery === discovery && last.stickers === stickerEnd &&
         (!last.skipping || rewardActive(overlay))) return;
@@ -316,9 +413,10 @@ const gameAccess = (() => {
     const skipping = !opening && levelsReady && rewardActive(overlay);
     const modal = !!(overlay || turnPrompt()), context = opening || (turnPrompt() && beforeTurn) || overlay || screen;
     const changed = last.context !== context, active = document.activeElement, prior = active?.control;
-    if (changed && prior && (overlay?.prev === last.card || !last.card && modal)) returns.set(last.context, prior.key || prior.label);
+    if (changed && prior && (overlay?.prev === last.card || !last.card && modal)) returns.set(last.context, prior.key || prior.id || prior.label);
     if (last.screen !== screen) returns.clear();
     if (aim || screen !== "game" || !beds.includes(selected)) selected = null;
+    if (!running || last.aim !== aim || last.level !== L) reading = -1;
     const [title, detail = ""] = pageText(overlay);
     if (heading.textContent !== title) heading.textContent = title;
     if (info.textContent !== detail) info.textContent = detail;
@@ -330,7 +428,12 @@ const gameAccess = (() => {
     const next = new Map();
     let cursor = info.nextSibling;
     for (const box of controlList(skipping)) {
-      let id = box.key || box.label;
+      if (box.field) {
+        if (box.field !== cursor) panel.insertBefore(box.field, cursor);
+        cursor = box.field.nextSibling;
+        continue;
+      }
+      let id = box.key || box.id || box.label;
       if (next.has(id)) id += "#" + next.size;
       let el = !changed && nodes.get(id);
       if (!el) {
@@ -344,14 +447,24 @@ const gameAccess = (() => {
       } else if (el.hasAttribute("aria-pressed")) el.removeAttribute("aria-pressed");
       const rect = "left:" + (box.x + canvasLeft) + "px;top:" + box.y + "px;width:" + box.w + "px;height:" + box.h + "px";
       if (el.rect !== rect) { el.style.cssText = rect; el.rect = rect; }
+      if (box.tool && !el.className) el.className = "tool";
       el.control = box;
       if (cursor !== el) panel.insertBefore(el, cursor);
       cursor = el.nextSibling;
       next.set(id, el);
     }
-    while (cursor) { const old = cursor; cursor = old.nextSibling; old.remove(); }
+    while (cursor) {
+      const old = cursor; cursor = old.nextSibling;
+      if (fields.includes(old)) document.body.appendChild(old); else old.remove();
+    }
     nodes = next;
-    if (changed) {
+    if (!changed && last.exportIndex != null && overlay?.exportIndex == null)
+      focus(nodes.get("Export") || heading);
+    else if (!changed && last.exportIndex == null && overlay?.exportIndex != null)
+      focus(heading);
+    else if (keyTools && aim && (last.aim !== aim || !last.keys) && playable())
+      focus([...nodes.values()].find(el => el.control.target) || heading);
+    else if (changed) {
       const restore = nodes.get(returns.get(context));
       if (restore) returns.delete(context);
       if (modal || last.context) focus(restore || heading);
@@ -361,33 +474,52 @@ const gameAccess = (() => {
       focus(nearby || heading);
     } else if (prior && document.activeElement !== active) focus(active);
     const notice = !noticesPaused() && toastMsg;
-    if (notice && last.spoken !== notice) say(notice.text);
-    else if (aim && last.aim !== aim) say(t("aim_" + aim));
-    else if (!modal && screen === "game" && last.guide !== guideRuns && guide()) say(guide());
-    if (last.error !== overlay?.error && overlay?.error) say(overlay.error);
-    last = { context, screen, left: canvasLeft, scroll: overlay ? overlay.scroll : menuScroll?.offset, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
+    const sameBoard = screen === "game" && L === last.level && last.save === S;
+    const shut = running && (!sameBoard || !last.shut || last.slides !== slides || last.freed !== freed) ?
+      barriers() : sameBoard ? last.shut : null;
+    const updates = [];
+    if (movement) { updates.push(movement); movement = ""; }
+    if (running && sameBoard) {
+      if (peeking() && !last.peek) updates.push(revealed());
+      if (last.shut && shut !== last.shut) for (const name of last.shut) if (!shut.has(name)) updates.push(name + " opened.");
+      if (last.rating && rating !== last.rating) updates.push(stars(rating) + (attemptTimer ? ", " + clock(timeLeft) + " left." : "."));
+    }
+    if (notice && last.spoken !== notice) updates.push(notice.text);
+    if (aim && last.aim !== aim) updates.push(t("aim_" + aim));
+    else if (!modal && screen === "game" && last.guide !== guideRuns && guide()) updates.push(guide());
+    if (last.error !== overlay?.error && overlay?.error) updates.push(overlay.error);
+    if ((!changed && (last.detail !== detail || last.title !== title) && (overlay || screen !== "game")) ||
+        changed && (overlay?.kind === "route" || overlay?.kind === "rules" || overlay?.kind === "win"))
+      updates.push(title + ". " + detail);
+    if (updates.length) say(updates.join(" "));
+    last = { context, screen, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
+      cardDetail: overlay?.detail, peek: peeking(), freed, downloads: downloadedMusic.size, albumTab, showCode, tryOn, roomTry, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
       spoken: notice, purchase, discovery, stickers: stickerEnd, page, albumPage,
-      assist, thinking, slides, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
+      assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
     navigation();
   }
 
   document.addEventListener("keydown", e => {
     if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!root.className) root.className = "keys";
+    if (!fields.includes(e.target) && ["Tab", "Enter", " ", "PageDown", "PageUp", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) keys(true);
     if (e.key === "Escape") {
       if (!e.repeat && goBack()) e.preventDefault();
       return;
     }
-    if (e.target === nameInput || e.target === playerInput || e.target === codeBox || e.target === restoreBox) return;
+    if (fields.includes(e.target) && !(e.key === "Tab" && overlay?.exportIndex != null)) return;
     const box = e.target?.control;
     if (e.key === "Tab" && (overlay || turnPrompt())) {
-      const stops = [...nodes.values()], at = stops.indexOf(document.activeElement);
+      const stops = [...nodes.values()];
+      if (overlay?.exportIndex != null) stops.unshift(codeBox);
+      const at = stops.indexOf(document.activeElement);
       if (at < 0 || at === (e.shiftKey ? 0 : stops.length - 1)) {
         e.preventDefault();
         focus(stops[e.shiftKey ? stops.length - 1 : 0] || heading);
       }
     } else if (e.key === "PageDown" || e.key === "PageUp") {
-      const next = nodes.get(e.key === "PageDown" ? "Scroll down" : "Scroll up");
+      const down = e.key === "PageDown";
+      const next = nodes.get(down ? "Scroll down" : "Scroll up") ||
+        nodes.get((down ? "More " : "Previous ") + (screen === "shop" ? "items" : "chapters"));
       if (next) { e.preventDefault(); activate(next); }
     } else if (box && e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
     else if (box && !aim && playable() && (box.bed || box.direction !== undefined)) {
@@ -398,11 +530,17 @@ const gameAccess = (() => {
       }
     }
   });
-  document.addEventListener("pointerdown", () => {
-    if (root.className) root.className = "";
+  document.addEventListener("pointerdown", e => {
+    if (e.target?.control?.tool) return;
+    keys(false); reading = -1;
     selected = null;
   }, true);
-  for (const event of ["pointerup", "pointercancel", "input"]) document.addEventListener(event, invalidate, true);
+  document.addEventListener("focusin", e => {
+    if (!programmatic && e.target.control) keys(true);
+  });
+  for (const event of ["pointerup", "pointercancel", "input"]) document.addEventListener(event, e => {
+    if (!e.target?.control?.tool) invalidate();
+  }, true);
   window.addEventListener("resize", invalidate);
 
   // One same-URL entry while away from Home. Going Back consumes it
@@ -426,5 +564,5 @@ const gameAccess = (() => {
     unwinding = false;
     navigation();
   });
-  return { sync, invalidate };
+  return { sync, invalidate, space, drawTools };
 })();

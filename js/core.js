@@ -285,7 +285,7 @@ const PUZZLE_THEMES = [
   ["Knitting Basket", "yarn"], ["Heart Hollow", "heart"], ["Zigzag Quilts", "patch"], ["Family Yarn", "yarn"],
   ["Matching Rugs", "diamond"], ["Rug Runners", "patch"], ["Tiny Guests", "fish"], ["Paw Prints", "paw"],
   ["Looking Glass", "diamond"], ["A Heart of Cats", "heart"], ["Family Rescue", "key"], ["Patchwork", "patch"],
-  ["Teacup Cafe", "bubble"], ["Window Seat", "cloud"], ["Long Loungers", "zzz"], ["Little Houses", "heart"],
+  ["Teacup Cafe", "bubble"], ["Window Seat 54", "cloud"], ["Long Loungers", "zzz"], ["Little Houses", "heart"],
   ["Twin Beds", "bean"], ["Moon and Stars", "moon"], ["Winding Paths", "leaf"], ["Cozy Reunion", "star"],
   ["Top Bunk", "bunk"], ["Spare Keys", "key"], ["Pillow Island", "cloud"], ["Little Sleepers", "paw"],
   ["Stairway to Bed", "leaf"], ["Double Decker", "bunk"], ["Dream Hourglass", "diamond"], ["Stretch and Yawn", "zzz"],
@@ -444,9 +444,9 @@ function cleanShop(shop = {}) {
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function fixTextSize(n) { return n === 1 || n === 2 ? n : 0; }
 function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
+  return { generation: 0, spent: 0, stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
     neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, textSize: 0, shapes: false, calm,
-    daily: { last: "", streak: 0 }, setup: false, firstPlay: false, shapesSeen: false, keepsakesSeen: false, player: "", room: { own: [], put: {} }, roomView: 0,
+    daily: { last: "", streak: 0, borrowed: false }, setup: false, firstPlay: false, shapesSeen: false, keepsakesSeen: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
     // gift: last opened, Daily naps won this week, whole weeks done, presents still waiting.
     // stats: cats tucked in, seconds played, longest daily streak, gifts opened, longest tuck chain.
@@ -462,7 +462,8 @@ function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce
 }
 // Save loading runs before SONGS and TRACK_FILES are initialized.
 const TRACK_IDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
-const fixTrack = id => Number.isInteger(id) && TRACK_IDS.includes(id) ? id : 0;
+const CALM_MIX = 17;
+const fixTrack = id => id === CALM_MIX || TRACK_IDS.includes(id) ? id : 0;
 // Before v35, a starred finale counted as a chapter for stickers. Snapshot
 // the two nested badges on load, before any new wins. Zero is final too.
 function chapterBadges(value, stars) {
@@ -513,6 +514,19 @@ function refittedBoard(i) {
   const n = i + 1;
   return n >= 180 && n <= 995 && n % 5 === 0 && n % 25 !== 0 &&
     n !== 505 && n !== 705 && n !== 905;
+}
+// One letter per moved board, in the original slot order (tools/rhythm.js).
+const movedSpots = new Map(Array.from(window.REORDERED_LEVELS || [], (n, j) =>
+  [n - 1, Math.floor((n - 1) / 25) * 25 + (window.V46_SLOTS || "").charCodeAt(j) - 97]));
+const oldSpotVersion = i => +[707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1);
+function moveSpot(game, key) {
+  const p = game[key], level = movedSpots.get(p?.level);
+  if (!Number.isInteger(level) || (p.version ?? 0) !== oldSpotVersion(p.level)) return;
+  const next = { ...p, level, version: 2, layout: 1 };
+  if (!cleanSpot(JSON.parse(JSON.stringify(next)))) return; // protectSpots keeps the original
+  game.preservedSpots = [...(Array.isArray(game.preservedSpots) ? game.preservedSpots : []), p];
+  game[key] = next;
+  if (p.daily && game.daily.pick === p.level) game.daily.pick = level;
 }
 const retiredSpot = p => p && refittedBoard(p.level) && p.layout === undefined && [0, 1].includes(p.version ?? 0);
 function dropRetiredSpots(game) {
@@ -619,7 +633,7 @@ function parseSave(raw) {
   const count = n => Number.isSafeInteger(n) && n >= 0;
   if (!record(v) || !record(v.stars) || !count(v.coins) ||
       !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
-      ("revision" in v && !count(v.revision)) || ("writer" in v && typeof v.writer !== "string") ||
+      ["generation", "spent", "revision"].some(k => k in v && !count(v[k])) || ("writer" in v && typeof v.writer !== "string") ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
   // Pending writes merge two parsed snapshots before either is unpacked.
@@ -706,6 +720,7 @@ function unpackSave(got, raw) {
   base.mem = cleanMem(base.mem);
   // Also handle direct imports before protectSpots archives unknown boards.
   dropRetiredSpots(base);
+  for (const key of ["spot", "dailySpot"]) moveSpot(base, key);
   const original = { spot: base.spot, dailySpot: base.dailySpot };
   for (const key of ["spot", "dailySpot"]) {
     if (base[key] && boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level)) base[key] = null;
@@ -816,24 +831,28 @@ function requestSaveLock(work) {
     }).catch(saveFailed);
   } catch (e) { return saveFailed(); }
 }
-const preferences = ["shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
+const preferences = ["player", "names", "shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
 const outfit = ["hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
-  // Apply the same migrations as Continue, including opaque boards. Sort
-  // object keys only. Array order matters for moves and undo history.
+  // Apply Continue migrations. Sort sets, never move lists or Undo history.
   const input = opaqueSpots.has(game) ? JSON.parse(saveBody(game)) : { ...game };
   const data = JSON.parse(saveBody(unpackSave(input, null)));
+  for (const list of [data.cats, data.hats, data.necks, data.room.own, data.twists]) list.sort();
+  for (const p of [data.spot, data.dailySpot]) if (p) {
+    if (Array.isArray(p.opened)) p.opened.sort();
+    if (Array.isArray(p.rescued)) p.rescued.sort();
+  }
   delete data.stats.time;
   delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
   for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
-  return JSON.stringify(data, (key, value) => value && typeof value === "object" && !Array.isArray(value)
+  return JSON.stringify(data, (key, value) => key === "seed" ? undefined : value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
 }
 // A new tab can finish setup or visit Levels before it sees the real game.
 function emptyGame(g) {
-  if (Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
+  if (g.spent || Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
   const defaults = freshSave();
   return g.coins === defaults.coins && !g.purr && !g.daily?.last && !g.gift?.waiting &&
     !g.room?.own?.length && !g.hats?.length && !g.necks?.length && !g.cats?.length &&
@@ -849,7 +868,7 @@ function withPreferences(progress, base, local, remote) {
   out.track = fixTrack(out.track);
   out.quietMusic = out.quietMusic === true;
   out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
-  out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time),
+  out.stats = { ...progress.stats, time: Math.max(base.stats.time, local.stats.time, remote.stats.time),
     bestChain: Math.max(...[base, local, remote].map(g => cleanChain(g.stats.bestChain))) };
   const hero = choose(base.hero, local.hero, remote.hero);
   if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
@@ -872,37 +891,90 @@ function currentSave() {
   const game = unpackSave(readable && { ...readable }, raw);
   return { raw, stored, readable, game, body: saveBody(game) };
 }
+// Reserve room for the primary and .good. Never evict an undecided branch.
+// A full archive takes the same path as a quota error: keep the live game.
+const archiveLimit = 1500000;
+function archive(key, text) {
+  const keys = saveKeys(SAVE_KEY + ".").filter(k => k !== SAVE_KEY + ".good" && k !== key);
+  if (keys.length >= 12 || keys.reduce((n, k) => n + localStorage.getItem(k).length, text.length) > archiveLimit)
+    throw Error("Recovery space full");
+  verifiedWrite(key, text);
+}
+// If even the archive won't fit, leave both the live game and primary
+// untouched. The same comparison can export either without a write.
+let liveConflict = null;
 function keepConflict(local, remote) {
-  const pair = JSON.stringify({ local, remote });
+  const left = progressOf(local), right = progressOf(remote);
+  let replace;
   for (const key of saveKeys(conflictPrefix)) {
     try {
       const old = JSON.parse(localStorage.getItem(key));
-      if (old.local && progressOf(old.local) === progressOf(local) && progressOf(old.remote) === progressOf(remote)) return;
-    } catch (e) { /* an unreadable copy is never replaced */ }
+      if (!old.local || (old.local.generation || 0) !== local.generation) continue;
+      const a = progressOf(old.local), b = progressOf(old.remote);
+      if ((a === left && b === right) || (a === right && b === left)) return;
+      // Only supersede our own branch if it has advanced from the same base.
+      if (old.branch === saveWriter && old.local.revision === local.revision && b === right &&
+          covers(local, old.local) && a !== left) replace = key;
+    } catch (e) { /* offerConflict quarantines unreadable records */ }
   }
-  verifiedWrite(snapshotKey(conflictPrefix), pair);
+  const pair = JSON.stringify({ local, remote, branch: saveWriter });
+  try {
+    archive(replace || snapshotKey(conflictPrefix), pair);
+    liveConflict = null;
+  } catch (e) {
+    liveConflict = pair;
+    if (screen === "home" && !overlay && !press) offerConflict();
+    throw e;
+  }
   savePending = true;
 }
+// A purchase lowers the balance, but never the total earned or spent.
+// Revisions alone cannot order branches after a wipe or an older .good.
+function covers(a, b) {
+  const spent = g => g.spent || 0;
+  return spent(a) >= spent(b) && a.coins + spent(a) >= b.coins + spent(b) &&
+    Object.keys(b.stars).every(i => a.stars[i] >= b.stars[i]) &&
+    Object.keys(b.perfect || {}).every(i => a.perfect?.[i]) &&
+    ["cats", "hats", "necks", "notes", "chests"].every(k => (b[k] || []).every(id => a[k]?.includes(id))) &&
+    (b.room?.own || []).every(id => a.room?.own?.includes(id)) &&
+    (a.purr || 0) >= (b.purr || 0) && (!b.feather || a.feather);
+}
 function mergeGame(base, local, remote) {
-  // Cleared storage is not an incoming branch. A confirmed restore goes
-  // through publish directly, never through this automatic choice.
-  if (!remote) return { result: local, incoming: false };
+  if (!remote || (local.generation || 0) > (remote.generation || 0)) return { result: local, incoming: false };
+  if ((remote.generation || 0) > (local.generation || 0)) return { result: remote, incoming: true };
   const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
-  if (a !== c && emptyGame(remote) && !emptyGame(local)) return { result: local, incoming: false };
-  const conflict = a !== b && a !== c && b !== c;
-  const incoming = b !== c && (a === b || conflict || (emptyGame(local) && !emptyGame(remote)));
-  const result = withPreferences(incoming ? remote : local, base, local, remote);
-  if (conflict) keepConflict(local, remote);
-  return { result, incoming };
+  // Equal play stays on disk as-is, even if these cats have different seeds.
+  if (b === c) return { result: withPreferences(remote, base, local, remote), incoming: false };
+  const localHasAll = covers(local, remote), remoteHasAll = covers(remote, local);
+  let incoming;
+  if (emptyGame(remote) && !emptyGame(local)) incoming = false;
+  else if (emptyGame(local) && !emptyGame(remote)) incoming = true;
+  else if (a === c && localHasAll) incoming = false;
+  else if (a === b && remoteHasAll && remote.revision >= local.revision) incoming = true;
+  // A lesson can be dismissed just before the first drag. If that was
+  // the only local change and the other page saw it too, keep its board.
+  else if (remoteHasAll && remote.revision >= local.revision && local.twists?.length > base.twists?.length &&
+      base.twists.every(id => local.twists.includes(id)) && local.twists.every(id => remote.twists?.includes(id)) &&
+      progressOf({ ...base, twists: local.twists }) === b) incoming = true;
+  else if (a === b && localHasAll && !remoteHasAll && remote.revision < local.revision) incoming = false;
+  else {
+    keepConflict(local, remote);
+    incoming = remoteHasAll || !localHasAll;
+  }
+  return { result: withPreferences(incoming ? remote : local, base, local, remote), incoming };
 }
 // Only called under the writer lock. A failed replacement leaves the old
 // primary in place. Keep a verified copy before the atomic setItem as well.
-function publish(head, body) {
-  const check = parseSave(body);
-  const revision = (head.game.revision || 0) + (!head.stored && head.game.revision ? 2 : 1);
+function publish(head, body, floor = 0, check = parseSave(body)) {
+  // Recreating a wiped, unchanged save must not manufacture a newer turn.
+  const base = saveOrigins.get(S)?.clean;
+  const unchanged = !head.readable && head.raw === null && floor && base &&
+    (body === base || progressOf(check) === progressOf(parseSave(base)));
+  const revision = unchanged ? floor : Math.max(floor || 0, head.game.revision || 0) + (!head.stored && head.game.revision ? 2 : 1);
   if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu))
     throw new Error("Incomplete save");
-  const next = JSON.stringify({ ...check, revision, writer: saveWriter });
+  // body is already serialized and checked. Avoid encoding the Undo history twice.
+  const next = body.slice(0, -1) + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}';
   if (head.stored) verifiedWrite(SAVE_KEY + ".good", head.raw);
   else keepBroken(head.raw);
   verifiedWrite(SAVE_KEY, next);
@@ -913,7 +985,7 @@ function publish(head, body) {
   saveBlocked = saveWarned = false;
   if (saveNotice === saveWarning || saveNotice === openWarning) saveNotice = "";
   clearSaveWarning();
-  return { raw: next, clean: body, revision, writer: saveWriter };
+  return { raw: next, clean: body, revision, writer: saveWriter, verified: true };
 }
 let clearSaveWarning = () => {}; // installed when the toast queue is available
 function remember(game, origin) {
@@ -928,7 +1000,7 @@ function reconcilePending() {
   const origin = saveOrigins.get(S);
   if (keys.length && origin?.raw && !emptyGame(S)) {
     const head = currentSave(), base = parseSave(origin.clean);
-    if (head.raw === null && !emptyGame(base)) remember(S, publish(head, origin.clean));
+    if (head.raw === null && !head.readable && !emptyGame(base)) remember(S, publish(head, origin.clean, origin.revision));
   }
   for (const key of keys) {
     let base, local;
@@ -936,6 +1008,7 @@ function reconcilePending() {
       const record = JSON.parse(localStorage.getItem(key));
       base = parseSave(record.base);
       local = parseSave(record.body);
+      local.revision = record.revision || 0;
       if (!base.stats || !local.stats || !local.pu) throw Error("Incomplete snapshot");
     } catch (e) {
       saveFailed();
@@ -943,19 +1016,24 @@ function reconcilePending() {
     }
     const head = currentSave();
     if (!head.stored && head.raw !== null && !head.game.revision) continue;
-    // .good is a fallback, not evidence that another tab made a newer save.
-    const compare = head.stored || (head.readable && emptyGame(local));
-    const { result } = mergeGame(base, local, compare ? parseSave(head.body) : null);
+    const remote = head.readable ? { ...parseSave(head.body), revision: head.game.revision || 0 } : null;
+    const { result } = mergeGame(base, local, remote);
     const merged = saveBody(result);
-    if (!head.stored || merged !== head.body) publish(head, merged);
+    if (!head.stored || merged !== head.body) publish(head, merged, local.revision);
     localStorage.removeItem(key); // immutable, and either committed or archived
   }
 }
-function save(restored = null, card = null, verify = false) {
+let checkpointNumber = 0;
+function changedChoices(card) {
+  return card?.records && (card.records.some(([key, raw]) => localStorage.getItem(key) !== raw) ||
+    saveKeys(conflictPrefix).some(key => !card.keys.includes(key)));
+}
+function save(restored = null, card = null, verify = false, checkpoint = false) {
   if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
   const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
+  const point = checkpoint ? ++checkpointNumber : 0;
   // Save the requested point even if play continues before the lock arrives.
-  let body;
+  let body, data;
   try {
     const game = restored || S;
     // Only live attempts from saveProgress get the new marker. Never stamp
@@ -965,7 +1043,7 @@ function save(restored = null, card = null, verify = false) {
       if (p && refittedBoard(p.level)) p.layout = 1;
     }
     body = saveBody(game);
-    const data = parseSave(body);
+    data = parseSave(body);
     for (const key of ["spot", "dailySpot"]) {
       if (game[key] && !cleanSpot(data[key])) throw Error("Incomplete board");
     }
@@ -977,28 +1055,45 @@ function save(restored = null, card = null, verify = false) {
       const raw = localStorage.getItem(SAVE_KEY);
       const missing = raw === null || (raw !== submitted?.raw && emptyGame(storedSave(raw) || freshSave()));
       if (body !== base || (missing && !emptyGame(S))) {
-        const text = JSON.stringify({ base, body });
+        const text = JSON.stringify({ base, body, revision: submitted?.revision || 0 });
         if (localStorage.getItem(lastPending) !== text) {
-          lastPending = snapshotKey(pendingPrefix);
-          verifiedWrite(lastPending, text);
+          const previous = lastPending;
+          const key = snapshotKey(pendingPrefix);
+          archive(key, text);
+          lastPending = key;
+          if (previous && localStorage.getItem(previous) && JSON.parse(localStorage.getItem(previous)).base === base)
+            localStorage.removeItem(previous);
         }
       }
       return true;
     } catch (e) { return saveFailed(); }
   }
   return saveLock(() => {
-    if (owner !== S || epoch !== saveEpoch) return false;
+    if (owner !== S || epoch !== saveEpoch || (point && point !== checkpointNumber)) return false;
     reconcilePending();
-    const head = currentSave(), origin = saveOrigins.get(S);
+    const origin = saveOrigins.get(S);
+    // The usual drag has the same verified parent. No need to unpack it again.
+    if (!restored && !verify && origin === submitted && origin?.verified &&
+        localStorage.getItem(SAVE_KEY) === origin.raw) {
+      if (body !== origin.clean || saveWarned)
+        remember(S, publish({ raw: origin.raw, stored: true, game: origin }, body, 0, data));
+      return true;
+    }
+    const head = currentSave();
     if (restored) {
-      if (head.raw !== (submitted?.raw ?? null) || (card?.key && localStorage.getItem(card.key) !== card.pair)) {
+      if (head.raw !== (card?.head !== undefined ? card.head : submitted?.raw ?? null) ||
+          changedChoices(card)) {
         if (card) card.conflicted = true;
         savePending = true;
         return false;
       }
-      remember(restored, publish(head, body));
-      if (card?.key) {
-        try { localStorage.removeItem(card.key); } catch (e) { /* a duplicate prompt is safer than losing a copy */ }
+      if (card && card !== overlay) return false;
+      const generation = Math.max(S.generation, head.game.generation) + 1;
+      remember(restored, publish(head, saveBody({ ...data, generation }), S.revision));
+      restored.generation = generation;
+      liveConflict = null;
+      for (const [key] of card?.records || []) {
+        try { localStorage.removeItem(key); } catch (e) { /* stale generations cannot win */ }
       }
       return true;
     }
@@ -1021,16 +1116,17 @@ function save(restored = null, card = null, verify = false) {
 }
 function writeSave(head, body) {
   const origin = saveOrigins.get(S);
-  if (origin?.raw === head.raw || !head.readable || (!head.stored && !emptyGame(S))) {
-    if (body === origin?.clean && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
-    remember(S, publish(head, body));
+  if (origin?.raw === head.raw || !head.readable) {
+    if (body === origin?.clean && !origin.moved && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
+    remember(S, publish(head, body, origin?.revision));
     return true;
   }
   const base = parseSave(origin?.clean || saveBody(freshSave()));
-  const local = parseSave(body);
-  const { result, incoming } = mergeGame(base, local, parseSave(head.body));
+  const local = { ...parseSave(body), revision: origin?.revision || 0 };
+  const remote = { ...parseSave(head.body), revision: head.game.revision || 0 };
+  const { result, incoming } = mergeGame(base, local, remote);
   const merged = saveBody(result);
-  const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
+  const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged, origin?.revision);
   S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
   for (const key of [...preferences, ...outfit]) {
@@ -1038,7 +1134,9 @@ function writeSave(head, body) {
   }
   S.stats.time = Math.max(S.stats.time, result.stats.time);
   S.stats.bestChain = Math.max(S.stats.bestChain, result.stats.bestChain);
-  remember(S, next);
+  // Cosmetic seeds may differ between the verified disk and live boards.
+  for (const key of [...preferences, ...outfit, "stats", "legacyChapterStickers"]) local[key] = result[key];
+  remember(S, { ...next, clean: saveBody(local) });
   return true;
 }
 let lastPending = "";
@@ -1047,9 +1145,16 @@ function checkBootSpots(version) {
   const origin = saveOrigins.get(S);
   if (!origin) return;
   protectSpots(S, origin.bootSpots);
+  const old = storedSave(origin.raw)?.spot;
+  if (S.spot && old && old.level !== S.spot.level && !saveNotice)
+    saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
   delete origin.bootSpots;
   origin.clean = saveBody(S);
-  if (hammerRefunds.has(S)) save();
+  if (hammerRefunds.has(S) || (old && S.spot && old.level !== S.spot.level)) {
+    // Persist the validated move once, retaining the original in preservedSpots.
+    origin.moved = true;
+    save();
+  }
 }
 
 /* ---------- backup code ----------
@@ -1073,42 +1178,42 @@ function unpackBits(str, max) {
   return out;
 }
 
-function makeCode() {
+function makeCode(game = S) {
   let n = 0, np = 0;
-  for (const k in S.stars) n = Math.max(n, Number(k) + 1);
-  for (const k in S.perfect) np = Math.max(np, Number(k) + 1);
+  for (const k in game.stars) n = Math.max(n, Number(k) + 1);
+  for (const k in game.perfect) np = Math.max(np, Number(k) + 1);
   const stars = new Uint8Array(Math.ceil(n / 4));                    // two bits per level
-  for (let i = 0; i < n; i++) stars[i >> 2] |= (S.stars[i] || 0) << ((i & 3) * 2);
+  for (let i = 0; i < n; i++) stars[i >> 2] |= (game.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
-  for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek, S.pu.swipe, S.pu.bell], pr: S.purr, pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
-    h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
-    x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0, S.quietMusic ? 1 : 0] };
-  if (S.textSize) data.x.push(S.textSize);
-  if (S.shapesSeen || S.keepsakesSeen || S.firstPlay) data.intro = +S.shapesSeen + 2 * S.keepsakesSeen + 4 * S.firstPlay;
-  if (Number.isInteger(S.daily.zone)) data.d.push(S.daily.zone);
+  for (let i = 0; i < np; i++) if (game.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
+  const data = { v: 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
+    h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
+    x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
+  if (game.textSize) data.x.push(game.textSize);
+  if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
+  if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
   const own = new Uint8Array(ROOM_OWN_BYTES);
-  for (const id of S.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
+  for (const id of game.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
   data.rm = b64(own);
-  const spotNums = list => list.map(spot => { const it = roomItem(S.room.put[spot]); return it ? it.n : -1; });
+  const spotNums = list => list.map(spot => { const it = roomItem(game.room.put[spot]); return it ? it.n : -1; });
   data.rp = spotNums(ROOM_SPOTS);
   data.rk = spotNums(KITCHEN_SPOTS);                                 // the Kitchen and the Garden, the same way
   data.rg = spotNums(GARDEN_SPOTS);
-  data.nr = packBits(S.notes);                                       // love notes read, one bit per chapter
-  data.cs = packBits(S.chests);                                      // chapter chests opened
-  data.lc = S.legacyChapterStickers;                                 // include zero to prevent another migration
-  if (S.mem && Object.keys(S.mem).length) data.mem = cleanMem(S.mem);
-  data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
-  if (S.gift.waiting) data.gf.push(S.gift.waiting);
-  if (S.xmasGift) data.xg = S.xmasGift;
-  data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts, S.stats.bestChain];
-  data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
-  data.tw = packBits(S.twists);                                      // twist cards seen
-  data.rx = S.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
-  if (S.favorites.length) data.fav = S.favorites;
-  data.shop = cleanShop(S.shop);
-  if (S.feather) data.ft = 1;
+  data.nr = packBits(game.notes);                                       // love notes read, one bit per chapter
+  data.cs = packBits(game.chests);                                      // chapter chests opened
+  data.lc = game.legacyChapterStickers;                                 // include zero to prevent another migration
+  if (game.mem && Object.keys(game.mem).length) data.mem = cleanMem(game.mem);
+  data.gf = [game.gift.last, game.gift.day, game.gift.weeks];
+  if (game.gift.waiting) data.gf.push(game.gift.waiting);
+  if (game.xmasGift) data.xg = game.xmasGift;
+  data.st = [game.stats.cats, Math.floor(game.stats.time), game.stats.best, game.stats.gifts, game.stats.bestChain];
+  data.ro = [game.roll, game.rollBest];                                    // perfect levels in a row: now, and the best
+  data.tw = packBits(game.twists);                                      // twist cards seen
+  data.rx = game.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
+  if (game.favorites.length) data.fav = game.favorites;
+  data.shop = cleanShop(game.shop);
+  if (game.feather) data.ft = 1;
   const body = b64(new TextEncoder().encode(JSON.stringify(data)));
   return "BEAN-" + body + "-" + codeSum(body);
 }
@@ -1153,10 +1258,11 @@ function readCode(text) {
     const perfect = unb64(String(d.pf || ""));
     for (let i = 0; i < perfect.length * 8 && i < limit; i++) if (out.stars[i] && (perfect[i >> 3] >> (i & 7)) & 1) out.perfect[i] = 1;
   } catch (e) { out.perfect = {}; }
-  out.coins = count(d.c, 999999);
+  out.coins = count(d.c, Number.MAX_SAFE_INTEGER);
   const u = Array.isArray(d.u) ? d.u : [];
   // The fourth slot and hg keep codes readable both ways, even on an older phone.
-  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999), peek: count(u[4], 999), swipe: count(u[5], 999), bell: count(u[6], 999) };
+  out.pu = Object.fromEntries(["hint", "snooze", "treat", "hammer", "peek", "swipe", "bell"].map((id, i) =>
+    [id, count(u[i], id === "hammer" ? 999 : Number.MAX_SAFE_INTEGER)]));
   out.purr = cleanPurr(d.pr);                         // older codes have no jar yet: it starts empty
   out.peekGift = d.pg === 1;
   out.hammerGot = d.hg === 1;
@@ -1172,7 +1278,7 @@ function readCode(text) {
   out.necks = known(d.ns, id => NECKS.some(q => q.id === id));
   out.neck = out.necks.includes(d.nk) ? d.nk : "";
   out.wear = cleanWear(d.w, out);                     // older codes have no "w": the other cats wear nothing
-  if (Array.isArray(d.d)) out.daily = { last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
+  if (Array.isArray(d.d)) out.daily = { ...out.daily, last: String(d.d[0] || ""), streak: count(d.d[1], 9999) };
   if (Number.isInteger(d.d?.[2]) && Math.abs(d.d[2]) <= 840) out.daily.zone = d.d[2];
   const x = Array.isArray(d.x) ? d.x : [1, 1, 0, 0, 1, 0, 0];
   out.sound = !!x[0]; out.music = !!x[1]; out.track = fixTrack(x[2]);
@@ -1226,6 +1332,9 @@ function skin(key) {
   if (key === S.hero) return "k";
   return key;
 }
+const coats = { k: "Black", g: "Gray", o: "Orange", b: "Blue", w: "White", p: "Purple",
+  m: "Green", a: "Pink", c: "Brown", z: "Teal", f: "Calico" };
+const coatName = key => coats[key];
 const catName = key => (key === S.hero && S.names[key]) || CATS[key].name;
 
 /* ---------- daily puzzle ---------- */
@@ -1250,12 +1359,15 @@ function dailyIndex() {
   // If the only cozy one was yesterday's, give the others a turn too.
   if (cozy.length > 1 || (cozy.length === 1 && cozy[0] !== S.daily.pick)) pool = cozy;
   if (!pool.length) return -1;
+  // Borrow a short, lesson-free puzzle until she has two of her own.
+  if (!dailyDone() && S.stars[0] && cozy.length < 2 && pool.every(i => i < 4)) pool = [2, 3];
   let h = 2166136261;
   for (const ch of day) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
   h ^= h >>> 16; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16;
   let at = (h >>> 0) % Math.max(1, pool.length);
   if (pool.length > 1 && pool[at] === S.daily.pick) at = (at + 1) % pool.length;      // never the same level two days running
   S.daily.day = day; S.daily.pick = pool[at] || 0;
+  S.daily.borrowed = !S.stars[S.daily.pick];
   save();
   return S.daily.pick;
 }
@@ -1294,13 +1406,13 @@ const WORDS = {
     win: "All tucked in!", lose: "Time's up!", paused: "Paused",
     win_slides: "Solved in {0} slides", win_slide1: "Solved in 1 slide", perfect: "Perfect!",
     star_marks: "3 stars: {0} or fewer. 2 stars: {1} or fewer.",
-    star_rule: "3 stars: finish with half the time left.", star_snooze: "A Snooze was used, so 2 stars at most.",
+    star_rule: "Half the time left for 3 stars", star_snooze: "Snooze caps stars at 2",
     star_relaxed: "Relaxed mode: fewer moves, more stars.", relaxed_done: "Solved", time_left: "Time left: {0}",
     coin_won: "+1 coin", coins_won: "+{0} coins", gift: "A gift: 1 {0}!", new_cat: "New cat: {0}!", streak_days: "Daily streak: {0}",
     next: "Next level", again: "Play again", retry: "Try again", home: "Home", resume: "Resume", restart: "Restart",
     done: "Done", back: "Back", start: "Start playing",
-    need_bed: "{0} cats still need a bed.", need_bed1: "1 cat still needs a bed.", use_snooze: "Snooze: 30 more seconds",
-    s_sound: "Sound: {0}", s_music: "Music: {0}", m_0: "Lullaby", m_1: "Sunny Window", m_2: "Tiptoe", m_3: "Dreamy", m_4: "Zoomies", m_5: "Hot Springs Town", m_6: "Happy Adventure", m_7: "Flowerbed Fields", m_8: "Catmint", m_9: "Cozy Puzzle", m_10: "Hush Hamlet",
+    need_bed: "{0} cats still need a bed.", need_bed1: "1 cat still needs a bed.", use_snooze: "Snooze +30 sec", snooze_cap: "Maximum 2 stars",
+    s_sound: "Sound: {0}", s_music: "Music: {0}", m_0: "Lullaby", m_1: "Sunny Window", m_2: "Tiptoe", m_3: "Dreamy", m_4: "Zoomies", m_5: "Hot Springs Town", m_6: "Happy Adventure", m_7: "Flowerbed Fields", m_8: "Catmint", m_9: "Cozy Puzzle", m_10: "Hush Hamlet", m_17: "Calm mix",
     pick_music: "Music", pick_meow: "Meow sound",
     s_meow: "Meow: {0}", w_0: "Mrow", w_1: "Soft mew", w_2: "Kitten", s_timer: "Timer: On", s_timer_off: "Timer: Off (relaxed)",
     s_shapes: "Color shapes: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
@@ -1315,7 +1427,7 @@ const WORDS = {
     keepsakes: "Your keepsakes", keep_next: "Level {0} · {1}", keep_won: "{0} for the {1}!",
     keep_first: "Your first keepsake", keep_tip: "Tap Decorate in your room to place them.", keep_wait: "Finish level {0} to keep it.",
     goal_gift: "{0} more levels to a gift!", goal_gift1: "Next level brings a gift!", goal_chapter: "{0} more levels to finish {1}", goal_chapter1: "One more level finishes {1}!", goal_cat: "{0} more stars and {1} joins you!", goal_jar: "The purr jar is almost full!",
-    jar_tip: "{0} of {1} purrs. A full jar gives 1 {2}.", fun_free: "You got 2 free: {0}!", jar_full: "Purr jar full: 1 {0}!", helper_new: "A new helper!", h_jar_title: "Something new!",
+    jar_tip: "{0}/{1} purrs for 1 {2}. Quick tucks add extra purrs.", fun_free: "You got 2 free: {0}!", jar_full: "Purr jar full: 1 {0}!", helper_new: "A new helper!", h_jar_title: "Something new!",
     jar_wait: "Jar full! Finish this level to get your {0}.",
     open_gate: "Fill this bed to open the gate.", open_lower: "Fill both bunks to open the gate.",
     h_picture: ["A hidden picture", "Beds slide over the prints as usual."],
@@ -1329,7 +1441,7 @@ const WORDS = {
     try_three: "Try for 3 stars", guide_again: "Show me again", go_back: "Go back",
     restart_q: "Start this level over?", replace_spot: "Leave level {0}?", replace_warn: "Starting this level will clear your saved moves.",
     paw_slide: "Slide for me", paw_route: "Helping Paw", paw_first: "Move this bed first", paw_moves: "{0} moves", paw_one: "1 move",
-    route_warn: "This path may cost a star.", route_short: "This path may miss 3 stars.",
+    route_warn: "May lose a star",
     hint_use: "Use hint", route_changed: "The beds moved. Try again.", route_failed: "No safe path found. Try Undo.",
     paw_busy: "Helping Paw is sliding the bed", buy_use: "Use for {0} coins",
     refund_one: "Your Hammer became {0} coins", refund_many: "Your Hammers became {0} coins",
@@ -1365,7 +1477,7 @@ const WORDS = {
     c_13: "Pajama Party", c_14: "Midnight Snack", c_15: "Deep Sleep", c_16: "Rail Yard",
     c_17: "Under Lock and Key", c_18: "Pillow Fort", c_19: "Full Moon", c_20: "Sweet Dreams",
     c_21: "Sleepwalkers", c_22: "Cat Tower", c_23: "Moonlight", c_24: "Catnip Club",
-    c_25: "Window Seat", c_26: "Purr Factory", c_27: "Starry Night", c_28: "Nine Lives",
+    c_25: "Window Seat 25", c_26: "Purr Factory", c_27: "Starry Night", c_28: "Nine Lives",
     b_k: "Naps anywhere. Even on your keyboard.", b_g: "Chirps at birds. Has never caught one.",
     b_o: "Thinks every box is a gift for him.", b_b: "Loves the rain. From indoors.",
     b_w: "Soft as butter. Steals your pillow.", b_p: "Wobbles when she runs. Runs a lot.",
@@ -1385,14 +1497,14 @@ const WORDS = {
     h_oneway: ["New: arrow tiles go one way.", "A bed on an arrow can only move the way it points."],
     h_bunk: ["Two beds in one!", "Fill the top bed, then the bottom one."],
     h_rug: ["Matching rugs", "Only a bed of the same color can cross. Yarn stays off rugs."],
-    h_jar: ["The purr jar", "Every cat you tuck in adds a purr. Combos add more. A full jar gives you a free helper."],
-    h_swipe: ["Paw Swipe", "Tap the paw, then tap a block. Bonk! It is gone."],
+    h_jar: ["The purr jar", "Each cat adds a purr. Tuck cats in a row for extra purrs. A full jar gives a helper."],
+    h_swipe: ["Paw Swipe", "Tap Swipe, then tap a block."],
     h_bell: ["Jingle Bell", "One ring opens every lock and gate on the board."],
     rug_hint: "Slide the matching bed over the rug.",
     h_yarn: ["New: yarn balls.", "A bed pushes a ball one square. A ball in a corner stays stuck."],
     t_levels: "Levels", t_home: "Home", t_room: "Room", chapter_line: "Chapter {0}, {1} · {2} of {3}",
-    on_roll: "On a roll!", twist_new: "A new twist!", ok: "OK", twists_met: "Twists you have met. Tap one to see it again.",
-    twists_none: "New twists you meet will show here.", relax_q: "Play without the clock?", chest_ready: "A treasure chest is ready!",
+    on_roll: "{0} perfect levels in a row!", twist_new: "A new twist!", ok: "OK", twists_met: "Twists you have met. Tap one to see it again.",
+    twists_none: "New twists you meet will show here.", relax_q: "Play without the clock?", chest_ready: "Chest ready!",
     search_limit: "I’m unsure. Undo can help if you’re stuck.",
     stuck: "The beds can't reach their cats now.", stuck2: "Go back for free. Your clock is paused.", stuck_free: "Go back for free to try a new way.",
     room: "My room", room_tip: "Tap a spot to decorate", room_none: "Nothing here", in_room: "In your room",
@@ -1436,8 +1548,7 @@ function audio() {
     if (!AC) return null;
     try { actx = new AC(); } catch (e) { return null; }
     makeBuses();
-    loadMeows();
-    loadSfx();
+    decodeEffects();
   }
   // An iPhone pauses audio when you leave the game ("suspended" or "interrupted").
   // Wake it again on the next touch, whatever the paused state is called.
@@ -1467,12 +1578,22 @@ function makeBuses() {
 const sfxOut = () => sfxBus || actx.destination;
 const musicOut = () => musicBus || actx.destination;
 // Lower the music to "level" (0 to 1) for "hold" seconds, then let it ease back.
+const ducks = [];
 function duckMusic(level, hold) {
-  if (!musicBus || !S.music) return;
-  const g = musicBus.gain, t0 = actx.currentTime;
-  g.cancelScheduledValues(t0);
-  g.setTargetAtTime(level, t0, 0.04);
-  g.setTargetAtTime(1, t0 + hold, 0.3);
+  if (!musicBus || !S.music || !S.sound) return;
+  const g = musicBus.gain, now = actx.currentTime;
+  // Keep only the deepest hold at each expiry, including longer, shallower tails.
+  ducks.push({ level, end: now + hold });
+  ducks.sort((a, b) => a.level - b.level || b.end - a.end);
+  g.cancelScheduledValues(now);
+  let at = now, count = 0;
+  for (const d of ducks) if (d.end > at) {
+    g.setTargetAtTime(d.level, at, count ? .3 : .04);
+    ducks[count++] = d;
+    at = d.end;
+  }
+  ducks.length = count;
+  g.setTargetAtTime(1, at, .3);
 }
 
 function tone(freq, dur, o) {
@@ -1501,14 +1622,6 @@ const MEOW_FILES = ["sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow
 const MEOW_GAIN = [0.66, 1.0, 0.5];
 const MEOW_SPREAD = [0.1, 0.4, 0.4];      // how much each cat's voice shifts the pitch (the default stays close to the original)
 const meowBuffers = [];
-function loadMeows() {
-  MEOW_FILES.forEach((url, i) => {
-    fetch(url).then(r => r.arrayBuffer())
-      .then(data => actx.decodeAudioData(data, buf => { meowBuffers[i] = buf; }, () => {}))
-      .catch(() => { /* no recording: the built-in meow below is used */ });
-  });
-}
-
 // o (optional): { vol, rate } to play it softer (vol 0 to 1) and higher (rate), for the cat chorus.
 function meow(delay, pitch, o) {
   if (!S.sound) return;
@@ -1554,23 +1667,39 @@ function meow(delay, pitch, o) {
 
 /* ---------- recorded sound effects ----------
    Short recordings for the moments that matter most (see sounds/manifest.json and CREDITS.md),
-   each at the gain the manifest suggests. If a file did not load, the made-in-code sound
+   with in-game volume trims. If a file did not load, the made-in-code sound
    below plays instead, so the game never goes quiet. "tuck2" is a warm kalimba note: it is
    pitched up one step for each cat tucked in a row, which stays sweet where the bright
    first pick would get shrill. */
 const SFX_FILES = {
-  pickup: ["sounds/sfx-pickup.wav", 0.28], drop: ["sounds/sfx-drop.wav", 0.28], bump: ["sounds/sfx-bump.wav", 0.35],   // sliding sounds kept soft: she asked for quieter
-  crack: ["sounds/sfx-crack.wav", 0.5], tuck: ["sounds/sfx-tuck.wav", 0.7], tuck2: ["sounds/sfx-tuck-2.wav", 0.7],
-  star: ["sounds/sfx-star.wav", 0.35], win: ["sounds/sfx-win.wav", 0.6], coin: ["sounds/sfx-coin.wav", 0.35],
+  pickup: ["sounds/sfx-pickup.wav", 0.16], drop: ["sounds/sfx-drop.wav", 0.16], bump: ["sounds/sfx-bump.wav", 0.18],   // sliding sounds kept soft: she asked for quieter
+  crack: ["sounds/sfx-crack.wav", 0.32], tuck: ["sounds/sfx-tuck.wav", 0.7], tuck2: ["sounds/sfx-tuck-2.wav", 0.7],
+  star: ["sounds/sfx-star.wav", 0.16], win: ["sounds/sfx-win.wav", 0.36], coin: ["sounds/sfx-coin.wav", 0.35],
   tap: ["sounds/sfx-tap.wav", 0.35], purr: ["sounds/sfx-purr.wav", 0.55],
 };
 const sfxBuffers = {};
-function loadSfx() {
-  for (const name of Object.keys(SFX_FILES)) {
-    fetch(SFX_FILES[name][0]).then(r => { if (!r.ok) throw new Error("missing"); return r.arrayBuffer(); })
-      .then(data => actx.decodeAudioData(data, buf => { sfxBuffers[name] = buf; }, () => {}))
-      .catch(() => { /* not loaded: the made-in-code sound is used */ });
+// Fetch during the opening. No context or playback until a gesture.
+const wavData = new Map();
+function prefetchEffects() {
+  if (typeof fetch !== "function") return;
+  for (const url of [...MEOW_FILES, ...Object.values(SFX_FILES).map(f => f[0])]) {
+    if (!wavData.has(url)) wavData.set(url, fetch(url).then(r => r.ok ? r.arrayBuffer() : null)
+      .catch(() => null).then(data => { if (!data) wavData.delete(url); return data; }));
   }
+}
+function decodeEffects() {
+  prefetchEffects();
+  for (const [url, data] of wavData) {
+    const i = MEOW_FILES.indexOf(url);
+    const name = Object.keys(SFX_FILES).find(k => SFX_FILES[k][0] === url);
+    data.then(bytes => {
+      if (bytes) actx.decodeAudioData(bytes, buf => {
+        if (i >= 0) meowBuffers[i] = buf;
+        else sfxBuffers[name] = buf;
+      }, () => {});
+    }).catch(() => {}); // Synth fallback on a missing or unsupported recording.
+  }
+  wavData.clear();
 }
 // Play a recording. Returns false only when the recording is not there, so the caller can
 // fall back to its made-in-code sound. With sound off nothing plays (and it returns true).
@@ -1607,7 +1736,7 @@ function comboBell(step, delay, run, last) {
   const a = audio();
   if (!a || a.state !== "running") return;
   if (!bellBus) { bellBus = a.createGain(); bellBus.connect(sfxOut()); }
-  const id = S.music && !usingFallback(S.track) ? S.track : 0;
+  const id = S.music && !usingFallback(S.track) ? activeTrack() : 0;
   const root = BELL_ROOT[id] ?? 72;
   const pitch = root + BELL_STEPS[step % 5] + 12 * Math.floor(step / 5);
   // Roll the upper octave back into a softer lower one on long chains.
@@ -1625,14 +1754,80 @@ function comboBell(step, delay, run, last) {
   }
 }
 
+// Route exactly two bars outside the ducked background, with their own release.
+let boxVoice = null, boxLevel = null, boxEnd = 0;
+function playMusicBox() {
+  if (!S.music || !S.sound || S.calm || boxLevel || actx?.state !== "running" || document.hidden) return;
+  const song = SONGS[11], now = actx.currentTime;
+  boxEnd = now + 5;
+  duckMusic(.2512, 5);
+  boxLevel = actx.createGain();
+  boxLevel.gain.value = songGain(11) * musicLevel();
+  boxLevel.connect(actx.destination);
+  boxVoice = actx.createGain();
+  boxVoice.connect(boxLevel);
+  boxVoice.gain.setValueAtTime(1, boxEnd - .45);
+  boxVoice.gain.linearRampToValueAtTime(0, boxEnd);
+  try {
+    for (let i = 0; i < 12; i++) song.play(Math.floor(i / 6), i % 6, song.lead[i], now + i * song.beat);
+  } finally { boxVoice = null; }
+}
+
+// One small contact per visit, with a shared refractory period across rooms.
+let roomSoundAt = -10, strokeVoice = null;
+function roomSound(kind) {
+  if (!S.sound || S.calm || actx?.state !== "running" || document.hidden) return;
+  const now = actx.currentTime;
+  if (now - roomSoundAt < 4 || now < strokeVoice?.end) return;
+  roomSoundAt = now;
+  if (kind === "bite") sfx.slide();
+  else if (kind === "scratch" || kind === "sigh") {
+    const sigh = kind === "sigh", dur = sigh ? .42 : .17;
+    const src = actx.createBufferSource(), g = actx.createGain();
+    src.buffer = actx.createBuffer(1, Math.ceil(actx.sampleRate * dur), actx.sampleRate);
+    const samples = src.buffer.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < samples.length; i++) {
+      low += (Math.random() * 2 - 1 - low) * (sigh ? .075 : .28);
+      samples[i] = low * (sigh ? .024 : .018);
+    }
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(1, now + (sigh ? .12 : .018));
+    g.gain.linearRampToValueAtTime(0, now + dur);
+    src.connect(g); g.connect(sfxOut()); src.start(now);
+  } else if (kind === "toy") tone(310, .105, { to: 155, type: "triangle", vol: .021 });
+  else if (kind === "pond") tone(375, .19, { to: 670, attack: .035, vol: .014 });
+  else tone(540, .09, { to: 390, vol: .017 });
+}
+
+// Renew one envelope while the finger moves. A lift or pause needs no timer.
+function strokePurr() {
+  if (!S.sound || S.calm || !sfxBuffers.purr || actx?.state !== "running") return;
+  const now = actx.currentTime;
+  if (!strokeVoice || now >= strokeVoice.end) {
+    if (now - roomSoundAt < 4) return;
+    roomSoundAt = now;
+    const src = actx.createBufferSource(), g = actx.createGain();
+    src.buffer = sfxBuffers.purr; src.loop = true;
+    g.gain.value = 0;
+    src.connect(g); g.connect(sfxOut()); src.start(now);
+    strokeVoice = { src, g };
+  }
+  const v = strokeVoice;
+  fadeGain(v.g, .028, .055);
+  v.g.gain.setTargetAtTime(0, now + .13, .08);
+  v.src.stop(v.end = now + .6);
+}
+
 let lastBump = 0;
+const bumpReady = () => time - lastBump > .45;
 const sfx = {
   slide:  () => tone(320, 0.035, { type: "triangle", vol: 0.018 }),
   // a cat hops into bed. n = how many came right before it (1, 2, 3 ...): each one a step higher
   tuck:   (n, delay = 0) => {
     const rate = Math.pow(2, Math.min(n, 8) / 12);
     if (!playRec(n ? "tuck2" : "tuck", { rate, delay, vol: delay ? 0.75 : 1 })) sfx.tuckTone(delay);
-    if (n) sfx.combo(n, delay);
+    if (n) { sfx.combo(n, delay); duckMusic(.794, delay + .35); }
   },
   tuckTone: delay => { tone(520, 0.13, { to: 900, vol: 0.15, delay }); tone(780, 0.1, { to: 1350, vol: 0.05, delay: delay + 0.03 }); },
   // a bed is full: a soft chime, then that cat's own meow
@@ -1645,7 +1840,7 @@ const sfx = {
   finish: (delay = 0) => { [0, 4, 7, 12].forEach((step, i) => playRec("tuck2", { rate: 2 ** (step / 12), delay: delay + i * 0.1, vol: 0.5 + i * 0.1 }) || tone(523 * 2 ** (step / 12), 0.24, { vol: 0.1, type: "triangle", delay: delay + i * 0.1 })); },
   winTone: () => { [523, 659, 784, 1047].forEach((f, i) => { tone(f, 0.26, { vol: 0.14, delay: 0.1 + i * 0.11, type: "triangle" }); tone(f * 1.5, 0.2, { vol: 0.04, delay: 0.1 + i * 0.11 }); }); },
   lose:   () => { duckMusic(0.5, 1); [523, 392].forEach((f, i) => tone(f, 0.42, { vol: 0.08, delay: i * 0.2, attack: 0.03 })); },
-  bump:   () => { if (time - lastBump > 0.25) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
+  bump:   () => { if (bumpReady()) { lastBump = time; playRec("bump") || tone(120, 0.07, { type: "square", vol: 0.04 }); } },
   tap:    () => playRec("tap") || tone(440, 0.05, { vol: 0.07, type: "triangle" }),
   undo:   () => tone(500, 0.12, { to: 300, vol: 0.17, type: "triangle" }),
   unlock: () => { tone(659, 0.16, { vol: 0.085, type: "triangle", delay: 0.2 }); tone(988, 0.26, { vol: 0.075, type: "triangle", delay: 0.28 }); },
@@ -1682,7 +1877,7 @@ const sfx = {
   // Paw Swipe: a whoosh, then a soft wooden bonk as the paw lands
   swipe:  (hit = 0) => { if (hit) tone(240, 0.16, { to: 720, vol: 0.09, type: "triangle", delay: hit - 0.15, attack: 0.05 }); tone(330, 0.17, { to: 130, vol: 0.34, type: "triangle", delay: hit }); tone(820, 0.07, { to: 430, vol: 0.16, type: "triangle", delay: hit }); },
   // Jingle Bell: two bright rings
-  jingle: () => { for (const [d, k] of [[0, 1], [0.17, 1.26], [0.34, 1], [0.51, 1.5]]) { tone(1568 * k, 0.38, { vol: 0.085, delay: d }); tone(3136 * k, 0.16, { vol: 0.03, delay: d }); } },
+  jingle: () => { for (const [d, k] of [[0, 1], [0.17, 1.26], [0.34, 1], [0.51, 1.5]]) { tone(1568 * k, 0.38, { vol: 0.085, delay: d }); tone(3136 * k, 0.16, { vol: 0.015, delay: d }); } },
   // beds finished one after another: a warm little chord that climbs
   nap:    n => { const k = 2 ** (Math.min(n, 5) * 2 / 12); [523, 659, 784].forEach((f, i) => tone(f * k / 1.12, 0.42, { vol: 0.09, delay: 0.16 + i * 0.07, type: "triangle" })); },
   place:  () => { tone(392, 0.08, { vol: 0.07, type: "triangle" }); tone(587, 0.12, { vol: 0.06, type: "triangle", delay: 0.07 }); },
@@ -1697,10 +1892,10 @@ const SONGS = [
   { beat: 0.3, wave: "triangle",           // Sunny Window: bright and happy
     lead: [523, 659, 784, 0, 659, 784, 1047, 0, 880, 784, 659, 0, 784, 0, 0, 0, 587, 698, 880, 0, 698, 880, 1175, 0, 988, 880, 784, 0, 659, 0, 0, 0],
     bass: [131, 131, 175, 196, 147, 147, 196, 131] },
-  { beat: 0.34, wave: "square",            // Tiptoe: sneaky and playful
+  { beat: 0.34, wave: "triangle",            // Tiptoe: sneaky and playful
     lead: [330, 0, 0, 392, 0, 0, 440, 0, 392, 0, 330, 0, 294, 0, 0, 0, 330, 0, 0, 440, 0, 0, 494, 0, 440, 0, 392, 0, 330, 0, 0, 0],
     bass: [82.4, 82.4, 110, 98, 82.4, 82.4, 123.5, 98] },
-  { beat: 0.5, wave: "sine",               // Dreamy: wide and floaty
+  { beat: 0.5, mix: .891, wave: "sine",               // Dreamy: wide and floaty
     lead: [784, 0, 0, 0, 659, 0, 587, 0, 0, 0, 523, 0, 587, 0, 0, 0, 880, 0, 0, 0, 784, 0, 659, 0, 0, 0, 587, 0, 659, 0, 0, 0],
     bass: [87.3, 131, 110, 98, 87.3, 131, 147, 98] },
   { beat: 0.22, wave: "triangle",          // Zoomies: fast and bouncy
@@ -1725,7 +1920,7 @@ SONGS[11] = {
     // The left hand rocks up on two and answers more quietly on three.
     if (step === 2 || step === 4) musicChord(this.chords[bar], at, 1.18, step === 2 ? .008 : .005, .048);
     if (n) {
-      musicNote(n, at, 1.6, .021, .012);
+      musicNote(n, at, bar === 4 && step === 2 ? .65 : 1.6, .021, .012);
       musicNote(n, at, .38, .005, .009, 4.14); // short, inharmonic celesta strike
     }
   },
@@ -1762,13 +1957,13 @@ SONGS[13] = {
   ],
   bass: [43,40,48,38,48,43,45,43],
   chords: [[55,59,62],[55,59,64],[55,60,64],[54,57,62],[55,60,64],[55,59,62],[57,60,64],[55,59,62]],
-  play(bar, step, n, at) {
+  play(bar, step, n, at, verse) {
     if (!step || step === 4) musicNote(this.bass[bar] + (step ? 7 : 0), at, 1.2, step ? .016 : .022, .032);
     if (!step || step === 3) musicChord(this.chords[bar], at, 1.25, step ? .005 : .008, .024);
     if (step % 2) musicNoise(at, .11, step === 3 ? .007 : .004, .014);
     if (n) musicNote(n, at, .79, .023, .01, 1, .015, "triangle");
     if (bar % 2 && step === 6) {
-      const chirp = bar === 1 ? 83 : bar === 3 ? 81 : 86;
+      const chirp = (bar === 1 ? 83 : bar === 3 ? 81 : 86) - (verse % 2 ? 12 : 0);
       musicNote(chirp, at, .23, .009, .018);
       musicNote(chirp + (bar === 1 ? 1 : 2), at + .1, .21, .008, .015);
       musicNote(chirp, at + .2, .35, .006, .02);
@@ -1808,7 +2003,7 @@ SONGS[15] = {
     if (step === 2 || step === 6) musicNoise(at, .36, .009, .046);
     if (step === (bar % 2 ? 1 : 0) || step === 5)
       musicChord(bar === 6 && step === 5 ? this.chords[3] : this.chords[bar], at, 1.24, .008, .027);
-    if (n) musicNote(n, at, 1, .019, .035);
+    if (n) musicNote(n, at, bar === 6 && step === 7 ? .3 : 1, .019, .035);
   },
 };
 SONGS[16] = {
@@ -1830,12 +2025,78 @@ SONGS[16] = {
       musicNote(this.chords[bar][bar < 4 ? index : 2 - index], at, 1.35, .009, .022);
     }
     if (n) {
-      musicNote(n, at, 1.86, .016, .024);
+      musicNote(n, at, !bar && step === 7 ? .6 : 1.86, .016, .024);
       musicNote(n, at, .92, .004, .018, 2.005);
       musicNote(n, at, .54, .002, .016, 3.01);
     }
   },
 };
+// Eight-bar answers over the same accompaniment. MIDI, with 0 for a rest.
+// Keep the original lead as the first verse (Retro originals use Hz).
+SONGS[0].variations = [
+  [72,0,69,67, 64,0,67,0, 65,69,72,0, 71,0,69,0, 67,0,64,62, 60,0,64,0, 65,0,69,67, 62,0,0,67],
+  [64,67,0,72, 69,0,64,0, 60,0,65,69, 67,0,0,0, 72,0,76,74, 72,0,69,0, 67,65,0,60, 62,0,67,0],
+  [76,0,74,72, 69,0,72,0, 77,0,76,72, 71,0,67,0, 64,0,67,0, 69,67,64,0, 65,0,60,0, 62,0,0,67],
+];
+SONGS[1].variations = [
+  [76,0,79,84, 83,79,76,0, 77,81,0,77, 74,0,79,0, 77,0,81,86, 84,81,77,0, 79,74,71,0, 72,0,0,0],
+  [67,72,76,0, 79,0,76,0, 81,77,72,0, 71,74,79,0, 81,0,77,74, 69,0,74,77, 76,74,71,0, 72,0,0,0],
+  [84,79,0,76, 72,0,76,79, 77,0,72,69, 67,0,0,0, 74,77,0,81, 86,0,81,77, 74,0,79,83, 84,0,0,0],
+  [72,0,67,0, 64,67,72,0, 69,0,72,77, 79,0,74,0, 77,0,74,0, 69,74,77,0, 71,0,74,79, 76,0,0,0],
+  [79,76,72,0, 76,0,79,0, 81,84,81,0, 79,0,0,74, 77,81,86,0, 81,0,77,0, 79,0,74,71, 72,0,0,0],
+];
+SONGS[2].variations = [
+  [59,0,64,0, 67,0,0,64, 69,0,72,0, 71,0,0,0, 67,0,0,64, 59,0,62,0, 66,0,0,69, 67,0,0,0],
+  [0,64,0,67, 71,0,0,0, 72,0,69,0, 67,0,62,0, 0,64,0,71, 76,0,0,0, 74,0,71,0, 67,0,0,0],
+  [67,0,0,71, 64,0,0,0, 60,0,0,64, 62,0,0,0, 59,0,64,67, 71,0,0,67, 66,0,62,0, 59,0,0,0],
+  [64,0,0,67, 0,0,71,0, 72,0,0,69, 67,0,0,62, 64,0,0,59, 0,0,67,0, 66,0,59,0, 62,0,0,0],
+];
+SONGS[3].variations = [
+  [77,0,0,0, 76,0,0,72, 0,0,69,0, 67,0,0,0, 72,0,0,0, 79,0,0,76, 0,0,77,0, 74,0,0,0],
+  [0,0,81,0, 84,0,0,0, 81,0,76,0, 79,0,0,0, 0,0,77,0, 76,0,0,0, 74,0,69,0, 67,0,0,0],
+  [72,0,0,69, 67,0,0,0, 64,0,69,0, 71,0,0,0, 72,0,0,77, 79,0,0,0, 81,0,77,0, 74,0,0,0],
+];
+SONGS[4].variations = [
+  [79,74,71,0, 67,0,71,74, 81,76,72,0, 69,0,72,76, 77,72,69,0, 65,0,69,72, 71,74,79,0, 74,71,67,0],
+  [67,0,74,71, 79,0,74,0, 69,0,76,72, 81,0,76,0, 65,0,72,69, 77,0,72,0, 67,71,74,79, 83,0,79,0],
+  [71,74,0,79, 74,71,67,0, 72,76,0,81, 76,72,69,0, 69,72,0,77, 72,69,65,0, 67,0,74,0, 71,0,67,0],
+  [62,67,71,0, 74,0,71,0, 64,69,72,0, 76,0,72,0, 60,65,69,0, 72,0,69,0, 62,67,71,0, 74,0,0,0],
+  [79,0,79,74, 71,0,74,0, 76,0,81,76, 72,0,76,0, 77,0,77,72, 69,0,72,0, 74,71,67,0, 62,67,71,0],
+  [67,71,0,74, 0,79,74,0, 69,72,0,76, 0,81,76,0, 65,69,0,72, 0,77,72,0, 71,0,74,0, 79,0,0,0],
+  [83,79,74,71, 67,0,74,0, 84,81,76,72, 69,0,76,0, 81,77,72,69, 65,0,72,0, 67,71,74,0, 67,0,0,0],
+];
+SONGS[11].variations = [
+  [74,0,78,0,81,0, 76,0,73,69,0,0, 71,0,74,0,78,74, 76,0,0,73,0,0,
+   79,0,83,0,79,0, 81,0,78,74,0,0, 71,0,76,79,0,76, 73,0,69,0,0,0],
+  [81,0,78,76,74,0, 69,0,73,0,76,0, 78,0,74,0,71,0, 73,76,0,81,0,0,
+   83,0,79,0,74,0, 78,0,81,0,74,0, 79,0,76,0,71,0, 73,0,76,0,74,0],
+];
+SONGS[12].variations = [
+  [0,0,72,0,69,0,67,0, 64,0,0,67,0,72,0,0, 0,0,74,0,72,0,69,0, 0,67,0,64,0,0,0,0,
+   65,0,0,69,0,72,0,0, 0,69,0,65,64,0,60,0, 0,0,62,0,67,0,70,0, 0,67,0,62,64,0,0,0],
+];
+SONGS[13].variations = [
+  [67,0,71,0,74,0,0,0, 76,74,0,71,0,67,0,0, 64,67,72,0,76,0,72,0, 69,0,0,66,0,62,0,0,
+   67,0,72,76,0,79,0,0, 74,0,71,0,67,0,0,0, 72,69,0,64,0,66,0,0, 67,0,0,71,0,0,0,0],
+  [74,0,79,0,76,74,0,0, 71,67,0,64,0,0,0,0, 67,0,72,0,76,74,72,0, 69,0,66,0,62,0,0,0,
+   72,76,0,79,0,72,0,0, 74,0,0,71,67,0,0,0, 69,0,72,0,74,0,69,0, 71,0,0,67,0,0,0,0],
+];
+SONGS[14].variations = [
+  [0,0,81,0,0,76,0,0, 78,0,0,0,0,0,0,0, 0,0,83,0,0,80,0,0, 81,0,0,0,0,0,0,0,
+   0,0,78,0,0,85,0,0, 0,0,88,0,0,0,0,0, 0,86,0,0,0,81,0,0, 83,0,0,0,80,0,0,0],
+];
+SONGS[15].variations = [
+  [62,0,0,65,0,69,0,0, 0,67,0,62,58,0,0,0, 60,0,63,0,0,67,70,0, 0,69,0,65,0,0,0,0,
+   65,69,0,72,0,74,0,0, 70,0,67,0,62,0,0,0, 0,60,0,63,0,65,0,0, 62,0,0,58,0,0,0,0],
+  [0,70,0,65,62,0,0,0, 0,58,62,0,0,67,0,0, 70,0,0,67,63,0,60,0, 0,63,0,60,0,0,0,0,
+   0,65,69,0,72,0,69,0, 67,0,0,70,74,0,70,0, 67,0,63,0,0,60,0,0, 58,0,0,62,0,65,0,0],
+];
+SONGS[16].variations = [
+  [70,0,75,0,79,0,82,0, 77,0,0,74,70,0,0,0, 72,0,68,0,0,75,0,0, 74,0,77,0,70,0,0,0,
+   75,0,0,79,0,82,0,0, 80,0,75,0,72,0,0,0, 74,0,0,70,77,0,74,0, 75,0,0,70,67,0,0,0],
+  [79,0,0,75,70,0,67,0, 70,0,74,0,0,77,0,0, 80,0,0,75,72,0,68,0, 70,0,0,74,0,0,0,0,
+   72,0,75,0,79,0,75,0, 80,0,0,72,75,0,0,0, 77,0,80,0,0,82,0,0, 79,0,0,75,0,0,0,0],
+];
 SONGS.forEach((song, id) => { if (song.name) WORDS.en["m_" + id] = song.name; });
 
 // A private gain for the current arrangement, upstream of the usual music
@@ -1851,11 +2112,18 @@ function releaseMusicSource() {
     musicSources.pop();
   }
 }
-function stopSong(pause) {
+function fadeGain(node, target, seconds = .15) {
+  const g = node.gain;
+  if (!actx || !g.cancelScheduledValues) { g.value = target; return; }
+  const now = actx.currentTime, level = g.value;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(level, now);
+  g.linearRampToValueAtTime(target, now + seconds);
+}
+function stopSong(pause, seconds = .15) {
   if (songBus) {
-    const now = actx.currentTime, end = now + .025;
-    songBus.gain.setValueAtTime(songBus.gain.value, now);
-    songBus.gain.linearRampToValueAtTime(0, end);
+    const now = actx.currentTime, end = now + seconds;
+    fadeGain(songBus, 0, seconds);
     for (let i = 0; i < musicSources.length; i++) musicSources[i].stop(end);
     musicSources.length = 0;
     songBus = null;
@@ -1871,7 +2139,7 @@ function musicVoice(source, at, dur, vol, attack, tail, classic) {
   const env = actx.createGain(), gain = env.gain;
   source.envelope = env;
   source.onended = releaseMusicSource;
-  musicSources.push(source);
+  if (!boxVoice) musicSources.push(source);
   if (classic) {
     gain.setValueAtTime(.0001, at);
     gain.exponentialRampToValueAtTime(vol, at + attack);
@@ -1886,7 +2154,7 @@ function musicVoice(source, at, dur, vol, attack, tail, classic) {
     gain.linearRampToValueAtTime(0, at + dur);
   }
   source.connect(env);
-  env.connect(songBus);
+  env.connect(boxVoice || songBus);
   source.start(at);
   source.stop(at + dur + .025);
 }
@@ -1906,7 +2174,7 @@ const noiseBuffers = [];
 function musicNoise(at, dur, vol, attack, tail = .025) {
   const bright = dur < .2 ? 1 : 0;
   if (!noiseBuffers[bright]) {
-    const buffer = actx.createBuffer(1, bright ? Math.ceil(actx.sampleRate / 8) : actx.sampleRate, actx.sampleRate);
+    const buffer = actx.createBuffer(1, bright ? Math.ceil(actx.sampleRate / 8) : 8 * actx.sampleRate, actx.sampleRate);
     const data = buffer.getChannelData(0);
     let low = 0, high = 0;
     for (let i = 0; i < data.length; i++) {
@@ -1927,8 +2195,9 @@ function classicNote(freq, at, dur, vol, attack, wave = "sine") {
   osc.type = wave; osc.frequency.value = freq;
   musicVoice(osc, at, dur, vol, attack, 0, true);
 }
-function classicStep(song, i, at) {
-  if (song.lead[i]) classicNote(song.lead[i], at, song.beat * 1.3, song.wave === "square" ? .014 : .028, .012, song.wave);
+function classicStep(song, i, at, freq) {
+  const vol = song === SONGS[1] ? .02224 : song === SONGS[2] ? .022 : .028;
+  if (freq) classicNote(freq, at, song.beat * 1.3, vol, .012, song.wave);
   if (i % 4 === 0) {
     const b = song.bass[i / 4];
     classicNote(b, at, song.beat * 3.6, .034, .05);
@@ -1941,13 +2210,13 @@ const TRACK_FILES = [null, null, null, null, null,
   "sounds/music-hot-springs.m4a", "sounds/music-happy-adventure.m4a", "sounds/music-flowerbed-fields.m4a",
   "sounds/music-catmint.m4a", "sounds/music-cozy-puzzle.m4a", "sounds/music-hush-hamlet.m4a"];
 while (TRACK_FILES.length < SONGS.length) TRACK_FILES.push(null);
-// Match the recordings at -25 LUFS before applying the usual playback volume.
-const trackGain = lufs => 0.67 * 10 ** ((-25 - lufs) / 20);
+// Match at -25 LUFS before the common trim. Track 6 measured after the 45 Hz cut.
+const trackGain = lufs => 0.475 * 10 ** ((-25 - lufs) / 20);
 const TRACK_VOL = {
-  5: trackGain(-22.8), 6: trackGain(-25.8), 7: trackGain(-22.7),
+  5: trackGain(-22.8), 6: trackGain(-26.5), 7: trackGain(-22.7),
   8: trackGain(-25.4), 9: trackGain(-19.2), 10: trackGain(-24.3),
 };
-const trackVol = id => TRACK_VOL[id] ?? 0.67;
+const trackVol = id => TRACK_VOL[id] ?? 0.475;
 const players = {}, recordingGains = {};
 // The made-in-code songs measured about 10 dB under the recordings. This brings them up to
 // just below, so changing songs no longer changes how loud the game is.
@@ -1957,10 +2226,12 @@ const musicLevel = () => S.quietMusic ? 0.35 : 1;
 let appliedLevel = 1;
 function applyMusicLevel() {
   appliedLevel = musicLevel();
-  if (songBus) songBus.gain.value = songGain(songId) * appliedLevel;
+  if (songBus) fadeGain(songBus, songGain(songId) * appliedLevel, .05);
+  if (loopPlayer) fadeGain(loopPlayer.bus, trackVol(loopPlayer.id) * appliedLevel, .05);
+  if (boxLevel) fadeGain(boxLevel, songGain(11) * appliedLevel, .05);
   for (const id in players) {
     const volume = trackVol(id) * appliedLevel;
-    if (recordingGains[id]) recordingGains[id].gain.value = volume;
+    if (recordingGains[id]) { if (+id === playingTrack) fadeGain(recordingGains[id], volume, .05); }
     else players[id].volume = volume;
   }
 }
@@ -1985,24 +2256,128 @@ let playingTrack = -1, resumeTrack = -1, playAttempt = 0;
 const retryOnTouch = new Set();
 const trackBroken = id => brokenAt[id] !== undefined;
 const usingFallback = id => trackBroken(id) || retryOnTouch.has(id);
+// Shuffle the gentle built-in scores without requiring a download or another gesture.
+const calmSongs = [14, 12, 16, 0, 3];
+let mixSong = 14, mixLeft = 0, mixClock = null, mixBag = [];
+const activeTrack = () => S.track === CALM_MIX ? mixSong : S.track;
+function tickMix() {
+  if (S.track !== CALM_MIX || !S.music || document.hidden || actx?.state !== "running") {
+    mixClock = null;
+    return;
+  }
+  const now = actx.currentTime;
+  if (mixClock !== null) mixLeft -= now - mixClock;
+  mixClock = now;
+  if (mixLeft > 0) return;
+  if (!mixBag.length) mixBag = calmSongs.slice();
+  let i = Math.floor(Math.random() * mixBag.length);
+  if (mixBag[i] === mixSong) i = (i + 1) % mixBag.length;
+  mixSong = mixBag.splice(i, 1)[0];
+  mixLeft = 480 + Math.random() * 240;
+  if (songBus && songId !== mixSong) stopSong(false, 2);
+}
+
+// For the three audible joins, fold the opening into the tail just once.
+// Start at zero, then loop back to the first sample beyond the overlap.
+const seamSeconds = { 5: .03, 8: .06, 9: .04 };
+function blendSeam(buffer, seconds) {
+  const n = Math.round(seconds * buffer.sampleRate);
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c), end = data.length - n;
+    for (let i = 0; i < n; i++) data[end + i] += (data[i] - data[end + i]) * i / n;
+  }
+  return n / buffer.sampleRate;
+}
+let loopPlayer = null, loadingLoop = null, pausedLoop = null;
+function playLoop(id, buffer, start, offset = 0) {
+  const source = actx.createBufferSource(), bus = actx.createGain();
+  source.buffer = buffer;
+  source.loopStart = start;
+  source.loop = true;
+  source.connect(bus); bus.connect(musicOut());
+  bus.gain.value = 0;
+  fadeGain(bus, trackVol(id) * musicLevel());
+  source.start(0, offset);
+  loopPlayer = { id, source, bus, origin: actx.currentTime - offset };
+}
+async function startLoop(id) {
+  const request = loadingLoop = { id };
+  try {
+    const r = await fetch(TRACK_FILES[id]);
+    if (!r.ok) throw new Error("missing");
+    const bytes = await r.arrayBuffer();
+    if (loadingLoop !== request) return;
+    const buffer = await actx.decodeAudioData(bytes);
+    if (loadingLoop !== request) return;
+    playLoop(id, buffer, blendSeam(buffer, seamSeconds[id]));
+    delete brokenAt[id];
+    if (songBus) stopSong(false);
+    checkDownload(id);
+  } catch {
+    if (loadingLoop === request) brokenAt[id] = Date.now();
+  } finally {
+    if (loadingLoop === request) loadingLoop = null;
+  }
+}
+
 // A failed recording falls back to Lullaby until the player recovers.
 function synthTrack() {
-  if (!S.music || document.hidden || (TRACK_FILES[S.track] && !usingFallback(S.track))) return -1;
-  return SONGS[S.track] ? S.track : 0;
+  const id = activeTrack();
+  if (!S.music || document.hidden || (TRACK_FILES[id] && !usingFallback(id))) return -1;
+  return SONGS[id] ? id : 0;
 }
 // Start, switch or stop the recorded track so it matches the setting.
 // A phone only lets sound start from a touch, so starting waits for one.
 function recordedMusic(fromTouch) {
+  tickMix();
+  if (boxLevel && (!S.music || !S.sound || document.hidden || actx.currentTime >= boxEnd)) {
+    fadeGain(boxLevel, 0);
+    boxLevel = null;
+  }
+  if (ducks.length && (!S.sound || !S.music || document.hidden)) {
+    ducks.length = 0;
+    fadeGain(musicBus, 1, .3);
+  }
   if (appliedLevel !== musicLevel()) applyMusicLevel();
   const want = S.music && TRACK_FILES[S.track] && !document.hidden ? S.track : -1;
   if (songBus && songId !== synthTrack()) stopSong(document.hidden && S.music);
   if (document.hidden && playingTrack !== -1) resumeTrack = playingTrack;
   if (playingTrack !== -1 && playingTrack !== want) {
     playAttempt++;
-    players[playingTrack].pause();
+    const old = playingTrack, el = players[old];
+    if (recordingGains[old] && !document.hidden) {
+      fadeGain(recordingGains[old], 0);
+      setTimeout(() => { if (playingTrack !== old) el.pause(); }, 155);
+    } else el.pause();
     playingTrack = -1;
   }
+  if (pausedLoop && pausedLoop.id !== S.track) pausedLoop = null;
+  if (loadingLoop && loadingLoop.id !== want) {
+    if (document.hidden && S.music) resumeTrack = loadingLoop.id;
+    loadingLoop = null;
+  }
+  if (loopPlayer && loopPlayer.id !== want) {
+    if (document.hidden && S.music) {
+      const { buffer, loopStart } = loopPlayer.source;
+      const elapsed = actx.currentTime - loopPlayer.origin;
+      const offset = elapsed < buffer.duration ? elapsed : loopStart + (elapsed - buffer.duration) % (buffer.duration - loopStart);
+      resumeTrack = loopPlayer.id;
+      pausedLoop = { id: resumeTrack, buffer, loopStart, offset };
+    }
+    fadeGain(loopPlayer.bus, 0);
+    loopPlayer.source.stop(actx.currentTime + .15);
+    loopPlayer = null;
+  }
   if (want === -1 || (!fromTouch && resumeTrack !== want)) return;
+  if (seamSeconds[want] && actx?.decodeAudioData && !players[want]) {
+    resumeTrack = -1;
+    if (pausedLoop?.id === want) {
+      playLoop(want, pausedLoop.buffer, pausedLoop.loopStart, pausedLoop.offset);
+      pausedLoop = null;
+    }
+    if (!loopPlayer && !loadingLoop && (!trackBroken(want) || Date.now() - brokenAt[want] >= 20000)) startLoop(want);
+    return;
+  }
   let el = players[want];
   const current = () => players[want] === el && playingTrack === want && S.music && S.track === want && !document.hidden;
   const failedFile = () => {
@@ -2019,9 +2394,18 @@ function recordedMusic(fromTouch) {
     // iPhones can ignore media element volume. Route each player through one gain node.
     try {
       const gain = actx.createGain();
-      gain.gain.value = trackVol(want) * musicLevel();
+      gain.gain.value = 0;
       gain.connect(musicOut());
-      actx.createMediaElementSource(el).connect(gain);
+      let input = actx.createMediaElementSource(el);
+      if (want === 6 || want === 7) {
+        const eq = actx.createBiquadFilter();
+        eq.type = want === 6 ? "highpass" : "peaking";
+        eq.frequency.value = want === 6 ? 45 : 3500;
+        eq.Q.value = want === 6 ? -3.01 : .8; // Web Audio high-pass Q is in dB.
+        eq.gain.value = -3;
+        input.connect(eq); input = eq;
+      }
+      input.connect(gain);
       recordingGains[want] = gain;
     } catch (e) { el.volume = trackVol(want) * musicLevel(); }
     el.addEventListener("error", failedFile);
@@ -2033,8 +2417,9 @@ function recordedMusic(fromTouch) {
       checkDownload(want);
     });
   }
+  if (playingTrack !== want && recordingGains[want]) fadeGain(recordingGains[want], trackVol(want) * musicLevel());
+  playingTrack = want;
   if (el.paused) {
-    playingTrack = want;
     const attempt = ++playAttempt;
     const rejected = () => {
       if (attempt !== playAttempt || !current()) return;
@@ -2059,17 +2444,20 @@ function musicTick() {
     if (songId !== id) songStep = 0;
     songId = id;
     songBus = actx.createGain();
-    songBus.gain.value = songGain(id) * musicLevel();
+    songBus.gain.value = 0;
+    fadeGain(songBus, songGain(id) * musicLevel(), S.track === CALM_MIX ? 2 : .15);
     songBus.connect(musicOut());
     songAt = now + .04;
   }
   if (songAt < now) songAt = now + .025; // never burst through missed notes after a stall
   while (songAt < now + .18) {
     const i = songStep % song.lead.length;
+    const verse = Math.floor(songStep / song.lead.length) % (song.variations.length + 1);
+    const note = (verse ? song.variations[verse - 1] : song.lead)[i];
     if (song.play) {
       const steps = song.lead.length / 8;
-      song.play(Math.floor(i / steps), i % steps, song.lead[i], songAt);
-    } else classicStep(song, i, songAt);
+      song.play(Math.floor(i / steps), i % steps, note, songAt, verse);
+    } else classicStep(song, i, songAt, verse && note ? 440 * 2 ** ((note - 69) / 12) : note);
     lastStepAt = songAt;
     songAt += song.beat * (1 + (i % 2 ? -1 : 1) * (song.swing || 0));
     songStep++;

@@ -49,12 +49,12 @@
       return res;
     }
     let network, calls = 0, expire;
-    let tabs = [], tookOver = 0;
+    let tabs = [], tookOver = 0, grace = false;
     const worker = { addEventListener: (kind, fn) => { events[kind] = fn; },
       clients: { matchAll: async () => tabs }, skipWaiting: async () => { tookOver++; } };
     const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", source + "\nreturn CACHE;")(
       worker, caches, async req => { calls++; return network(url(req)); }, SiteRequest,
-      (fn, ms, result) => { assert.equal(ms, 3000); expire = () => fn(result); }, () => {});
+      (fn, ms, result) => { assert.equal(ms, grace ? 10000 : 3000); expire = () => fn(result); }, () => {});
     function run(kind) {
       let promise;
       events[kind]({ waitUntil: work => { promise = work; } });
@@ -104,12 +104,27 @@
     await run("install");
     assert.equal(tookOver, 1, "a finished download never took over");
     // An open page gets time to finish loading, then the release still steps in.
-    tabs = [{}]; expire = null;
+    tabs = [{}]; grace = true; expire = null;
     const staged = run("install");
     while (!expire) await new Promise(resolve => setImmediate(resolve));
     assert.equal(tookOver, 1);
     expire(); await staged;
     assert.equal(tookOver, 2, "an open tab held back the update");
+    // A saving page can veto activation, then acknowledge without waiting.
+    let signal;
+    tabs = [{ postMessage(message, [port]) {
+      assert.equal(message, "prepare-update"); signal = port; port.postMessage("saving");
+    } }];
+    const busy = run("install");
+    while (!signal) await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expire(); await busy; assert.equal(tookOver, 2);
+    signal = null;
+    const ready = run("install");
+    while (!signal) await new Promise(resolve => setImmediate(resolve));
+    signal.postMessage("ready and saved");
+    await ready; assert.equal(tookOver, 3);
+    grace = false;
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
     assert(!stores.has("drop-the-bean-v1"));
@@ -179,18 +194,34 @@
     const html = read("index.html").toString();
     const watchdog = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     assert(watchdog && html.indexOf(watchdog) < html.indexOf("<script src="));
-    for (const reason of ["timeout", "script", "working"]) {
-      let timer, error;
+    for (const reason of ["timeout", "script", "working", "hidden"]) {
+      let timer, error, visibility;
       const message = { hidden: true };
       const win = { addEventListener: (k, fn) => { error = fn; }, removeEventListener: () => { error = null; } };
-      Function("window", "document", "setTimeout", "clearTimeout", watchdog)(win, { getElementById: () => message },
+      const doc = { getElementById: () => message, addEventListener: (k, fn) => { visibility = fn; } };
+      Function("window", "document", "setTimeout", "clearTimeout", watchdog)(win, doc,
         (fn, ms) => { assert(ms >= 5000 && ms <= 20000); timer = fn; }, () => { timer = null; });
+      if (reason === "hidden") {
+        doc.hidden = true; visibility(); assert(!timer && message.hidden);
+        doc.hidden = false; visibility(); assert(timer);
+        win.beanDrawn(); assert(!timer && message.hidden); continue;
+      }
       if (reason === "working") win.beanDrawn();
       if (reason === "timeout") timer(); else error?.({ target: { tagName: "SCRIPT" } });
       assert.equal(message.hidden, reason === "working");
       win.beanDrawn?.();
-      assert(message.hidden && !timer && !error);
+      if (reason === "script") assert(!message.hidden, "a paint hid a missing module");
+      else assert(message.hidden && !timer && !error);
     }
+    const check = read("js/main.js").toString().split("if (!checkRelease())")[0];
+    const location = { href: root, replace(url) { this.href = url; this.calls++; }, calls: 0 };
+    const start = Function("window", "location", "GAME_VERSION", "welcomePending", "ROOM_ITEMS", "isPiece", "THINGS",
+      check + "\nreturn checkRelease()");
+    assert(!start({}, location, 46)); assert.equal(location.calls, 1);
+    assert(!start({}, location, 46)); assert.equal(location.calls, 1);
+    const win = { beanStartup: {} };
+    assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
+    assert(start(win, location, 47, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
   }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
@@ -620,9 +651,9 @@
       } finally { Object.assign(sfx, original); coinPill = pill; }
     },
     musicBalance() {
-      const measured = [-22.8, -25.8, -22.7, -25.4, -19.2, -24.3];
+      const measured = [-22.8, -26.5, -22.7, -25.4, -19.2, -24.3]; // Happy Adventure after its high-pass
       measured.forEach((lufs, i) => {
-        const adjusted = lufs + 20 * Math.log10(trackVol(i + 5) / 0.67);
+        const adjusted = lufs + 20 * Math.log10(trackVol(i + 5) / 0.475);
         if (!(Math.abs(adjusted + 25) < 0.05)) throw new Error(t("m_" + (i + 5)) + " is out of balance");
       });
     },
@@ -1400,18 +1431,13 @@
       S = idle; screen = "home"; overlay = null;
       window.dispatchEvent(new Event("pagehide"));
       S.player = "Other tab";
-      if (save() || localStorage.getItem(SAVE_KEY) !== win || localStorage.getItem(SAVE_KEY + ".good") !== good)
-        return "idle tab rewound progress or rotated the recovery copy";
-      // SAVEFIX2 — immutable versions stay available until an explicit decision.
-      const key = saveKeys(conflictPrefix)[0];
-      const { local, remote } = JSON.parse(localStorage.getItem(key));
-      if (remote.coins !== 85) return "lost winning version";
-      if (local.player !== "Other tab" || local.coins !== 60) return "lost local changes";
+      // A name is a preference. Merge it without displacing the win.
+      if (save() || loadSave().coins !== 85 || loadSave().stars[0] !== 3 ||
+          localStorage.getItem(SAVE_KEY + ".good") !== win || !good || saveKeys(conflictPrefix).length)
+        return "idle tab rewound progress or lost the winning copy";
       window.dispatchEvent(new Event("pageshow"));
-      if (S.coins !== 85 || S.stars[0] !== 3 || S.player || !save()) return "did not adopt the exact winning game";
-      if (overlay?.choices?.[1].player !== "Other tab") return "did not offer recovery";
-      useSave(overlay.choices[0]);
-      if (localStorage.getItem(key)) return "did not resolve the conflict";
+      if (S.coins !== 85 || S.stars[0] !== 3 || S.player !== "Other tab" || !save() || overlay)
+        return "name edit conflicted with the win";
       // end SAVEFIX2
     },
     storageAdoption() {
@@ -1430,7 +1456,8 @@
       const tied = JSON.stringify({ ...S, writer: "different", coins: 35 });
       localStorage.setItem(SAVE_KEY, tied);
       window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
-      if (S.coins !== 35 || S.writer !== "different") return "ignored a tied writer or trusted a delayed event";
+      if (S.coins !== 85 || loadSave().coins !== 85 || !overlay?.choices?.some(g => g.coins === 35))
+        return "a tied writer displaced progress or lost the competing version";
       if (localStorage.getItem(key) !== original || overlay?.choices?.length !== 3) return "an idle update replaced a conflict copy";
       useSave(overlay.choices[0]);
       // The primary changes after the card was drawn but before the tap.
@@ -1559,7 +1586,7 @@
           tick(2);
           check(tucks.join() === "0,1,2,3,4,5,6,7,8,9,10" && voices === 1 && runs.join() === "11", hz + " Hz win");
           check(words.join() === "Mew!,Purrfect!,Pawsome!,Meowvelous!", "combo tiers");
-          check(winNews(overlay).includes("New best chain: x11!") && loadSave().stats.bestChain === 11, "record missing");
+          check(winNews(overlay).includes("Best chain x11") && loadSave().stats.bestChain === 11, "record missing");
           check(readCode(makeCode()).stats.bestChain === 11, "record lost from backup");
           startLevel(24);
           runs.length = 0;
@@ -2011,6 +2038,53 @@
         delete players[5]; downloadedMusic.delete(6); S.quietMusic = false; applyMusicLevel();
       }
     },
+    /* ----- Sound audit: arrangements, calm mix and envelopes ----- */
+    soundAudit() {
+      const check = (ok, why) => { if (!ok) throw Error(why); };
+      for (const [id, song] of SONGS.entries()) if (song) {
+        const verses = [song.lead, ...song.variations];
+        check(verses.length * song.beat * song.lead.length >= 50, "short score " + id);
+        check(new Set(verses.map(v => v.join())).size === verses.length, "duplicate verse " + id);
+        check(verses.every(v => v.length === song.lead.length && v.every(Number.isFinite)), "bad verse " + id);
+      }
+      const old = actx, bus = musicBus, calls = [], prefs = { track: S.track, music: S.music, sound: S.sound, calm: S.calm };
+      try {
+        Object.assign(S, { track: CALM_MIX, music: true, sound: true });
+        check(readCode(makeCode()).track === CALM_MIX, "lost mix");
+        actx = { state: "running", currentTime: 0 };
+        for (let i = 0; i < 12; i++) {
+          const last = mixSong;
+          tickMix();
+          check(mixSong !== last && calmSongs.includes(synthTrack()) && S.track === CALM_MIX, "mix sequence");
+          check(mixLeft >= 480 && mixLeft <= 720, "mix duration");
+          actx.currentTime += 721;
+        }
+        actx.currentTime = 0;
+        musicBus = { gain: { cancelScheduledValues() { calls.length = 0; }, setTargetAtTime(v, t) { calls.push([v, t]); } } };
+        duckMusic(.35, 1); duckMusic(.55, 2); duckMusic(.794, .35);
+        check(calls.join() === "0.35,0,0.55,1,1,2", "overlapping ducks");
+        S.sound = false; sfx.win(); sfx.lose();
+        check(calls.length === 3 && ducks.length === 2, "muted duck");
+        const oldTone = tone, last = roomSoundAt, contacts = [];
+        try {
+          tone = (f, dur, o) => contacts.push(o.vol);
+          S.sound = true; S.calm = false; roomSoundAt = -10;
+          roomSound("drink"); roomSound("toy");
+          actx.currentTime = 4; S.calm = true; roomSound("pond");
+          check(contacts.length === 1, "room cooldown or Calm");
+          S.calm = false; roomSound("pond");
+          check(contacts.length === 2 && contacts.every(v => v <= .025), "room level");
+        } finally { tone = oldTone; roomSoundAt = last; }
+        const data = [1, 1, 1, 1, 0, 0, 0, 0];
+        check(blendSeam({ numberOfChannels: 1, sampleRate: 100, getChannelData: () => data }, .04) === .04 &&
+          data.slice(4).join() === "0,0.25,0.5,0.75", "seam");
+        check(["pickup", "drop", "bump", "star", "crack", "win"].map(k => SFX_FILES[k][1]).join() ===
+          "0.16,0.16,0.18,0.16,0.32,0.36", "effect levels");
+      } finally {
+        actx = old; musicBus = bus; Object.assign(S, prefs); ducks.length = 0;
+        mixClock = null; mixLeft = 0; mixBag = []; mixSong = 14;
+      }
+    },
   });
   /* ----- END PLAYFIX2 ----- */
   /* ----- FUN AND CLARITY: first play, board lessons and single-use targets ----- */
@@ -2223,7 +2297,7 @@
         check(!paused && aim === "hint" && timeLeft === left && boardStamp() === stamp);
         aim = null; this.frames(1, .5); check(timeLeft < left);
         check(t("goal_cat", 1, "Tigger") === "1 more star and Tigger joins you!" &&
-          t("need_coins", 1) === "You need 1 more coin" && t("move_done", 1) === "Solved in 1 step");
+          t("need_coins", 1) === "You need 1 more coin" && t("move_done", 1) === "1 step");
       } finally { [W, H, safeArea, save] = original; layout(); }
     },
   });
@@ -2298,7 +2372,12 @@
       S.setup = true; S.xmasGift = xmasYear;
       startLevel(0); render();
       find("Describe board").click();
-      check(live.textContent.includes("Row 4") && live.textContent.includes("cat"), "Missing rows");
+      check(live.textContent.includes("Row 1") && !live.textContent.includes("Row 2") && live.textContent.includes("cat"), "Board summary");
+      for (let r = 2; r <= 4; r++) {
+        render(); find("Next row").click();
+        check(live.textContent.startsWith("Row " + r + "."), "Missing row " + r);
+      }
+      render(); find("Done reading").click(); render();
       const bed = all().find(el => el.control.bed);
       bed.click(); render(); key(bed, "ArrowUp"); render();
       check(!slides && !undoStack.length && live.textContent.includes("edge"), "Blocked move");
@@ -2382,6 +2461,93 @@
       if (sample(0) !== sample(.45)) return "Calm arrow changed";
     },
   });
+  /* ----- UI rescore: live controls, reading order and compact layouts ----- */
+  Object.assign(playChecks, {
+    uiRescore() {
+      const original = [W, H, safeArea, save];
+      const check = (ok, why) => { if (!ok) throw Error(why); };
+      const all = () => Array.from(document.querySelectorAll("#access button"));
+      const find = name => all().find(el => el.control.label === name);
+      const live = document.getElementById("spoken");
+      const draw = () => { render(); render(); this.checkAccessLabels(); };
+      const size = (w, h, t = 0, b = 0) => { W = w; H = h; safeArea = () => ({ t, b }); layout(); };
+      const keys = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+      const touch = () => document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" }));
+      const walk = () => {
+        draw();
+        for (const list of [buttons, all().map(el => el.control)]) list.forEach((b, i) => {
+          const min = (b.bed || b.target) && rows === 8 ? 44 : 48;
+          check(b.x >= -.01 && b.y >= -.01 && b.x + b.w <= W + .01 && b.y + b.h <= H + .01 &&
+            b.w >= min - .01 && b.h >= min - .01, b.label + " out of bounds or too small");
+          for (const a of list.slice(0, i)) check(a.x + a.w <= b.x + .01 || b.x + b.w <= a.x + .01 ||
+            a.y + a.h <= b.y + .01 || b.y + b.h <= a.y + .01, a.label + " overlaps " + b.label);
+        });
+      };
+      try {
+        this.reset(this.emptySave(), true); save = () => {};
+        Object.assign(S, { setup: true, firstPlay: false, peekGift: true, timer: true, twists: TWISTS.map((_, i) => i) });
+        S.pu.peek = S.pu.bell = 2;
+        touch(); size(390, 844, 47, 34); startLevel(717); walk();
+        check(!all().some(e => e.control.tool), "Toolbar shown for touch");
+        keys(); timeLeft = L.time * .5 + 1; draw();
+        const meter = all().find(e => e.control.id === "meter");
+        meter.focus(); timeLeft -= 4; draw();
+        check(document.activeElement === meter && meter.control.label.includes(clock(timeLeft)) &&
+          meter.control.label.includes("2 stars") && live.textContent.includes("2 stars"), "Stale timer");
+        meter.click(); draw(); check(overlay?.kind === "stars", "Timer could not open stars");
+        goBack(); draw();
+        usePeek(); draw();
+        check(peeking() && live.textContent.includes("Peek"), "Peek not announced");
+        for (const [r, c] of L.blankets) if (floorCats[r][c]?.hidden)
+          check(live.textContent.includes("row " + (r + 1) + " column " + (c + 1)), "Missing blanket position");
+        useBell(); draw(); check(live.textContent.includes("opened"), "Silent Bell");
+        aim = "hint"; walk();
+        check(document.activeElement.control?.bed && all().every(e => e.control.target || e.control.tool) &&
+          find("Describe board") && find("Cancel Hint"), "Wrong focus during Hint");
+        find("Cancel Hint").click(); draw();
+        all().find(e => e.control.bed).click(); walk();
+        check(find("Up") && find("Right"), "Direction keys missing");
+        overlay = { kind: "rules", delay: 0, t: 1 }; draw();
+        find("Next page").click(); draw();
+        check(live.textContent.includes("Page 2") && live.textContent.includes(overlay.detail), "How to play page");
+        go("home"); draw(); find("Settings").click(); draw();
+        all().find(e => e.control.id === "setting1").click(); S.music = true; S.track = 2; draw();
+        goBack(); draw(); check(document.activeElement.control?.id === "setting1", "Lost music focus");
+        S.music = false; S.setup = false; go("mycat"); draw();
+        const order = () => Array.from(nameInput.parentNode.children);
+        check(order().includes(find("Start playing")) && order().indexOf(nameInput) < order().indexOf(find("Start playing")), "Name after Start");
+        S.setup = true; go("backup"); showCode = true; draw();
+        check(codeBox.nextSibling === find("Copy code") && restoreBox.nextSibling === find("Restore"), "Code field order");
+        touch(); size(320, 568); S.textSize = 2;
+        go("levels"); page = 48; S.stars[1200] = 3; S.perfect[1200] = true; walk();
+        check(find("Level 1201, 3 stars, Perfect"), "Perfect stamp missing");
+        check(chapterName(24) !== chapterName(53) && t("h_swipe")[1].includes("Tap Swipe"), "Ambiguous labels");
+        S.stats.time = 1800600; check(statsLayout().cols === 1, "Crowded stats");
+        for (const [w, h, t, b] of [[320, 568, 0, 0], [390, 844, 47, 34], [820, 1180, 24, 20], [750, 390, 0, 21]]) {
+          size(w, h, t, b);
+          LEVELS.forEach((level, i) => {
+            const board = boardLayout(i, { t, b });
+            check(!board.turn && board.size >= (level.rows === 8 ? 44 : 48), "Small board " + (i + 1));
+          });
+        }
+        size(320, 320); delete S.spot; go("home"); walk();
+        check(menuScroll && buttons.some(b => b.label.startsWith("Play level")), "Hidden Play");
+        startLevel(135, false, false, true); overlay = null; walk();
+        check(turnPrompt() && find("Home"), "Square prompt");
+        go("shop"); shopFilter("hat"); S.shop.scroll.hat = 264; keys(); walk();
+        find("More items").click(); walk();
+        check(buttons.some(b => b.y >= shopBox.y - menuScroll.offset && b.h > 70), "No full Shop item");
+        go("chapters"); chapScroll = 0; toast(t("save_remind")); walk();
+        find("More chapters").click(); walk();
+        check(find("Where I am") && chapScroll > 0, "Chapter paging under reminder");
+        toastMsg = null;
+        touch(); size(320, 568); go("room"); decorating = true; roomFit = 1; walk();
+        check(find("Decorate Window view") && find("Decorate Window sill"), "Separate window spots");
+        openPicker("bed"); overlay.at = time - 1; walk(); find("Preview").click(); walk();
+        check(find("Back to items") && roomAt.oy + RH * roomAt.k < H - 60, "Bed preview hidden");
+      } finally { touch(); [W, H, safeArea, save] = original; layout(); }
+    },
+  });
   /* ----- end ACCESS ----- */
   /* ----- Progress, introductions and controls together ----- */
   Object.assign(playChecks, {
@@ -2430,12 +2596,11 @@
       leaveResult(overlay, () => startLevel(25));
       if (overlay?.kind !== "note") return "missed chapter note";
       closeNote();
-      if (overlay || levelIndex !== 25 || !newRules.includes("rail")) return "stacked rule or missing Pause dot";
+      if (overlay || levelIndex !== 25 || !newRules.includes("rail") || inlineRule !== "rail") return "stacked rule or missing Pause dot";
       const next = this.replay(25, solutions[25], false);
       if (next) return next;
       startLevel(26);
-      if (overlay?.kind !== "twist" || TWISTS[overlay.tw][1] !== "rail") return "lost deferred lesson";
-      closeTwist();
+      if (overlay || !seenCard("rail")) return "inline rail lesson repeated or lost";
       startLevel(27);
       if (overlay || !seenCard("rail")) return "repeated lesson";
     },
@@ -2475,6 +2640,170 @@
               lane.rise > (calm ? 0 : cell * .4)) return "distant combo";
         }
       } finally { [W, H] = dims; layout(); }
+    },
+  });
+  /* ----- Rescore: play, guidance and rewards ----- */
+  Object.assign(playChecks, {
+    paidGuideReplay() {
+      startLevel(3);
+      useHint(); hintBed(beds[0], "hint"); this.settleSearch();
+      if (!paidGuideActive() || S.pu.hint !== 2) return "missing paid Hint";
+      goHome(); resumeSpot();
+      const guide = guideRuns;
+      useHint(); hintBed(beds[0], "hint"); this.settleSearch();
+      if (guideRuns !== guide || aim || S.pu.hint !== 2) return "charged twice after Continue";
+      startLevel(1225, false, false, true); this.closeStartCard();
+      const plan = this.chooseRoute("hint", beds[2]);
+      if (!plan.wait || plan.path[0][0] === 2 || S.pu.hint !== 2 || usedPowerup) return "substitute without consent";
+      confirmRoute(plan);
+      if (!paidGuideActive() || S.pu.hint !== 1 || guideRuns[0].bed !== plan.path[0][0]) return "wrong substitute";
+      useHint(); hintBed(beds[2], "hint");
+      if (aim || thinking || S.pu.hint !== 1) return "duplicate locked Hint";
+    },
+    reversiblePurrsAndRescue(solutions) {
+      startLevel(3);
+      const amounts = [];
+      for (const [id, dr, dc] of solutions[3].slice(0, 4)) {
+        amounts.push(bonusPurrs); pushUndo(snapshot()); doStep(beds.find(b => b.id === id), dr, dc);
+      }
+      if (!bonusPurrs) return "missing combo";
+      saveProgress(); resumeBoard(loadSave().spot);
+      while (amounts.length) { undo(); if (bonusPurrs !== amounts.pop()) return "extra combo credit"; }
+      startLevel(500, false, false, true); this.closeStartCard();
+      const b = beds[2];
+      doStep(b, -1, 0); doStep(b, 0, 1); pushUndo(snapshot());
+      doStep(b, 0, -1);
+      for (let i = 0; i < 31; i++) { doStep(b, 1, 0); doStep(b, -1, 0); }
+      this.settleSearch();
+      if (!stuck || lastSafe?.slides !== 2) return "long drag lost last safe drag start";
+      goBackSafe();
+      if (slides !== 2) return "wrong rescue";
+    },
+    earlyAndLaterWins(solutions) {
+      startLevel(0);
+      if (bedAtPoint(gx + 1.5 * cell, gy + 1.5 * cell)) return "empty square grabbed a bed";
+      S.stars[0] = 3; S.twists = [];
+      const pick = dailyIndex();
+      if (![2, 3].includes(pick) || dailyIndex() !== pick) return "tutorial repeated or Daily changed";
+      startLevel(pick, true);
+      for (const [id, dr, dc] of solutions[pick]) doStep(beds.find(b => b.id === id), dr, dc);
+      if (!overlay.daily || !overlay.jarLesson || !seenCard("jar") || S.stars[pick] || S.perfect[pick] || overlay.coins !== 41) return "Daily advanced campaign or missed jar";
+      const lines = winNews({ unlocked: "b", chest: true, purr: { gifts: ["hint"] }, newChain: 12, roll: true });
+      if (!lines[0].includes("Navy") || !lines[1].includes("Chest") || !lines[1].includes("Hint")) return "hidden win news";
+      introduced = S; startLevel(25);
+      if (overlay || inlineRule !== "rail") return "late rail lesson";
+      S.twists = TWISTS.map((_, i) => i);
+      for (const calm of [false, true]) {
+        S.calm = calm;
+        const why = this.replay(1225, solutions[1225], false);
+        if (why) return why;
+        const coins = S.coins;
+        update((calm ? 0 : LEAVE) + .05); render();
+        if (leaving.length || overlay.delay < .94 || overlay.t || buttons.length) return "covered picture";
+        skipReward(overlay); render();
+        if (overlay.delay || S.coins !== coins || !buttons.length) return "picture skip";
+      }
+    },
+    chapterPrints() {
+      const prints = new Set();
+      for (let i = 1225; i < 1250; i++) if (LEVELS[i].picture === "heart") {
+        startLevel(i, false, false, true); this.closeStartCard(); render();
+        const motif = boardArt.details.find(item => item.print === "heart");
+        if (!motif?.dye) return "missing heart at " + (i + 1);
+        prints.add(motif.dye.join() + motif.pattern);
+      }
+      if (prints.size !== 21) return "repeated chapter 50 print";
+    },
+    gateNoticeLane(solutions) {
+      const dims = [W, H];
+      try {
+        W = 320; H = 568;
+        startLevel(1225); this.closeStartCard();
+        const [id, dr, dc] = solutions[1225][0];
+        pushUndo(snapshot()); doStep(beds[id], dr, dc);
+        pointToGate(floorCats[5][1]); this.frames(1, .3);
+        const notice = buttons.find(b => b.notice);
+        if (!notice || notice.y + notice.h > gy - 12 || !buttons.some(b => b.onTap === requestRestart) ||
+            !buttons.some(b => b.label?.startsWith("Stars and treasure"))) return "notice blocked controls";
+        press = { x: 73, y: 32, overlay }; release();
+        if (slides) return "blocked Undo";
+      } finally { [W, H] = dims; layout(); }
+    },
+  });
+  /* ----- Joined game: checkpoints, reward timing and save-choice focus ----- */
+  Object.assign(playChecks, {
+    joinedCheckpoint() {
+      const old = freshSave();
+      delete old.daily.borrowed;
+      if (unpackSave(old, null).daily.borrowed !== false || readCode(makeCode()).daily.borrowed !== false)
+        return "missing Daily default";
+      S.pu.hint = 0;
+      startLevel(75); this.closeStartCard(); usePeek();
+      const plan = this.chooseRoute("hint", beds[0]), coins = S.coins, spent = S.spent;
+      confirmRoute(plan); update(1.25);
+      S = loadSave(); resumeSpot();
+      if (!paidGuideActive() || peekLeft !== 3.75 || S.pu.peek !== 1) return "lost helper checkpoint";
+      aimRoute("hint"); update(4);
+      const disk = loadSave();
+      if (aim || !plan.cost || disk.spent !== spent + plan.cost || disk.coins !== coins - plan.cost ||
+          disk.spot.peekLeft || !disk.spot.hint || disk.spot.teaching) return "incorrect charge or expired Peek";
+    },
+    joinedFinale(solutions) {
+      const original = { ...sfx }, notes = [];
+      try {
+        for (const id of ["finish", "win", "cascade", "star"]) sfx[id] = n => notes.push([id, n]);
+        S.twists = TWISTS.map((_, i) => i);
+        for (const calm of [false, true]) {
+          S.calm = calm;
+          const why = this.replay(1225, solutions[1225], false);
+          if (why) return why;
+          overlay.party = true;
+          update(overlay.delay - .01);
+          if (notes.length !== 1 || notes[0][0] !== "cascade") return "picture covered by a second finale";
+          update(1); update(1);
+          if (notes.slice(1).map(([id, i]) => id + i).join() !== (calm ? "star2" : "star0,star1,star2"))
+            return "incorrect picture chimes";
+          notes.length = 0;
+        }
+        S.calm = false;
+        const why = this.replay(0, solutions[0], false);
+        if (why) return why;
+        time += .31; update(.31);
+        if (notes.length !== 1 || notes[0][0] !== "finish" || Math.abs(notes[0][1] - .65) > 1e-6)
+          return "ordinary finish moved";
+      } finally { Object.assign(sfx, original); }
+    },
+    joinedSaveFocus() {
+      const all = () => [...document.querySelectorAll("#access button")];
+      const find = name => all().find(el => el.control.label === name);
+      const draw = () => { render(); render(); this.checkAccessLabels(); };
+      try {
+        S.setup = true;
+        const before = saveBody(S);
+        overlay = { kind: "loadsave", choices: [S, { ...S, coins: 1 }], delay: 0, t: 1, at: time - 1 };
+        draw();
+        if (all().filter(el => el.control.label === "Decide later").length !== 1) return "duplicate choice exit";
+        find("Export").click(); draw();
+        if (codeBox.nextSibling !== find("Back")) return "code outside dialog";
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+        if (document.activeElement !== codeBox) return "Tab missed backup code";
+        goBack(); goBack(); draw();
+        if (document.activeElement !== find("Export")) return "lost Export focus";
+        goBack(); draw();
+        if (overlay || saveBody(S) !== before) return "Back chose a save";
+        const choices = Array.from({ length: 6 }, (_, i) => ({ ...S, coins: i }));
+        overlay = { kind: "loadsave", choices, delay: 0, t: 1, at: time - 1 };
+        const reached = new Set();
+        for (let i = 0; i < choices.length; i++) {
+          draw();
+          if (!cardScroll?.row || cardScroll.offset % cardScroll.row) return "partial recovery row";
+          for (const b of buttons) if (/^(Keep current|Reopen game)/.test(b.label)) reached.add(b.label);
+          if (!find("Scroll down")) break;
+          find("Scroll down").click();
+        }
+        if (reached.size !== choices.length || !find("Scroll up")) return "unreachable recovery copy";
+        goBack(); draw();
+      } finally { document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })); }
     },
   });
   Object.assign(LIB, playChecks);
@@ -2565,13 +2894,13 @@
         buyNo(); goHome(); this.frames(1);
         if (overlay?.choices?.length !== 2 || buttons.length) return "missing or prematurely armed choice";
         this.frames(1, .5);
-        if (buttons.length !== 2) return "missing deferred choice";
+        if (buttons.length !== 4) return "missing deferred choice or exits";
         const { x, y, w, h } = buttons[0];
         layout(); saveNotice = saveWarning; this.frames(1, .1);
         if (buttons.length) return "warning covered an unarmed choice";
         const tap = type => point(type, x + w / 2, y + h / 2);
         tap("pointerdown"); this.frames(1, .4); tap("pointerup");
-        if (!localStorage.getItem(key) || buttons.length !== 2) return "early press chose a game";
+        if (!localStorage.getItem(key) || buttons.length !== 4) return "early press chose a game";
         tap("pointerdown"); tap("pointerup");
         if (localStorage.getItem(key) || S.coins !== 60 || loadSave().legacyChapterStickers !== 10) return "lost choice or badge";
       } finally { [W, H] = size; layout(); }
@@ -2601,7 +2930,7 @@
       S.names.k = "Mochi"; save();
       if (!pair || localStorage.getItem(key) !== pair) return "later change overwrote a branch";
       S = loadSave(); adoptNewSave(); this.frames(1, 1);
-      if (overlay?.choices?.length !== 2 || buttons.length !== 2) return "no choice on reopen";
+      if (overlay?.choices?.length !== 2 || buttons.length !== 4) return "no choice on reopen";
       buttons[1].onTap();
       if (S.coins !== 73 || starSum(S) !== 2 || loadSave().coins !== 73 || localStorage.getItem(key)) return "lost or summed rewards";
       if (!S.quietMusic || loadSave().legacyChapterStickers !== 10) return "branch choice lost volume or badges";
@@ -2916,6 +3245,179 @@
       return this.trapCheck();
     },
   };
+  /* ----- v47 recovery: competing tabs, interrupted input and full storage ----- */
+  Object.assign(saveFixChecks, {
+    async recoveryOrder() {
+      S.setup = true; S.stars[0] = 3; S.coins = 85; save();
+      const stale = loadSave();
+      S.stars[1] = 3; S.coins += 25; save();
+      const winner = S, revision = S.revision;
+      localStorage.clear();
+      S = stale; S.shapes = true; save();
+      S = winner; adoptNewSave();
+      if (starSum(S) !== 6 || loadSave().coins !== 110 || S.revision < revision || !S.shapes) return "wipe lost win";
+      if (overlay) await useSave(overlay.choices[0]);
+      const other = loadSave(), before = saveBody(other);
+      await useSave({ ...freshSave(), setup: true });
+      const gen = S.generation;
+      S = other;
+      localStorage.setItem(pendingPrefix + "late", JSON.stringify({ base: before, body: before }));
+      window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: localStorage.getItem(SAVE_KEY) }));
+      if (!gen || S.generation !== gen || starSum(S) || starSum(loadSave()) || saveKeys(pendingPrefix).length)
+        return "stale tab or pending snapshot undid a restore";
+    },
+    async compareGames() {
+      S.setup = true; S.player = "Jo"; S.room.own = ["b_box"]; save();
+      const key = conflictPrefix + "room";
+      const copy = { ...S, player: "Alex", revision: 7, room: { own: ["b_box"], put: { bed: "b_box" } },
+        stats: { ...S.stats, bestChain: 8, time: 999 } };
+      localStorage.setItem(key, JSON.stringify(copy)); adoptNewSave(); this.frames(1, .5);
+      if (!buttons[1]?.label.includes("Alex") || !buttons[1].label.includes("Save 7") ||
+          !buttons[1].label.includes(t("ri_b_box"))) return "indistinguishable choices";
+      const write = localStorage.setItem;
+      try {
+        localStorage.setItem = () => { throw Error("full"); };
+        await useSave(overlay.choices[0]); render();
+        if (!overlay.error || !localStorage.getItem(key)) return "lost recovery after quota error";
+        buttons.find(b => b.label === "Export").onTap(); render();
+        if (readCode(codeBox.value)?.player !== "Jo") return "no current code";
+        buttons.find(b => b.label === "Next code").onTap(); render();
+        if (readCode(codeBox.value)?.room.put.bed !== "b_box") return "lost other code";
+        const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+        try {
+          let copied;
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async v => { copied = v; } } });
+          await buttons.find(b => b.label === "Copy").onTap();
+          if (readCode(copied)?.player !== "Alex" || !localStorage.getItem(key)) return "copied wrong branch";
+        } finally {
+          if (original) Object.defineProperty(navigator, "clipboard", original); else delete navigator.clipboard;
+        }
+        buttons.find(b => b.label === "Back").onTap(); render();
+        buttons.find(b => b.label === "Decide later").onTap(); adoptNewSave();
+        if (overlay || !localStorage.getItem(key)) return "repeated or discarded decision";
+      } finally { localStorage.setItem = write; }
+      openBackup();
+      if (!overlay?.choices) return "cannot return to comparison";
+      await useSave(overlay.choices[0]);
+      if (localStorage.getItem(key) || loadSave().stats.bestChain !== 8 || loadSave().stats.time !== 999)
+        return "lost personal records";
+    },
+    async noArchiveSpace() {
+      S.setup = true; save();
+      const a = loadSave();
+      S.stars[0] = 3; S.coins = 85; save();
+      const head = localStorage.getItem(SAVE_KEY), write = localStorage.setItem;
+      S = a; S.stars[1] = 2; S.coins = 80;
+      try {
+        localStorage.setItem = () => { throw Error("full"); };
+        if (save() || localStorage.getItem(SAVE_KEY) !== head || overlay?.choices?.length !== 2 ||
+            overlay.choices[1].coins !== 85 || S.coins !== 80) return "could not compare without disk space";
+        decideLater(); offerConflict();
+        if (overlay) return "repeated live comparison";
+      } finally { localStorage.setItem = write; }
+      openBackup(); await useSave(overlay.choices[0]);
+      if (liveConflict || loadSave().coins !== 80) return "could not resolve after freeing storage";
+      for (let i = 0; i < 12; i++) archive(conflictPrefix + i, head);
+      let refused = false;
+      try { archive(conflictPrefix + "overflow", head); } catch (e) { refused = true; }
+      if (!refused || saveKeys(conflictPrefix).length !== 12 || localStorage.getItem(conflictPrefix + 0) !== head)
+        return "archive grew or evicted a branch";
+    },
+    namesAndSeeds() {
+      S.setup = true; save();
+      const second = loadSave();
+      S.coins += 25; S.stars[0] = 3; save();
+      S = second;
+      for (const c of "Alexandria") { playerInput.value = S.player + c; playerInput.dispatchEvent(new Event("input")); }
+      adoptNewSave();
+      if (S.player !== "Alexandria" || !S.stars[0] || saveKeys(conflictPrefix).length) return "name edits made branches";
+      const sameMove = () => { startLevel(1225); this.closeStartCard(); doStep(beds[0], -1, 0); saveProgress(); };
+      const idle = loadSave(); sameMove();
+      const first = progressOf(S);
+      S = idle; screen = "home"; sameMove();
+      if (slides !== 1 || first !== progressOf(S) || saveKeys(conflictPrefix).length) return "cosmetic conflict";
+      S.hats = ["bow", "crown"];
+      if (progressOf(S) !== progressOf({ ...S, hats: S.hats.slice().reverse() })) return "ownership order mattered";
+    },
+    interruptedDrag() {
+      S.setup = true; startLevel(1225); this.closeStartCard();
+      for (const [dr, dc] of [[-1, 0], [0, 1]]) {
+        const b = beds[0];
+        beginDrag(b, gx + b.c * cell, gy + b.r * cell);
+        dragTo(gx + (b.c + dc) * cell, gy + (b.r + dr) * cell);
+        if (dr) release();
+        else {
+          press = { id: 8, moved: true };
+          cv.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 8 }));
+        }
+        if (loadSave().spot?.board.slides !== (dr ? 1 : 2)) return "missed release or cancel";
+      }
+      localStorage.clear(); checkStorage();
+      if (!localStorage.getItem(SAVE_KEY) || loadSave().spot.undo.length !== 2) return "silent wipe lost Undo";
+      S = loadSave(); resumeSpot();
+      if (slides !== 2 || undoStack.length !== 2) return "kill lost progress";
+    },
+    moveOldBoard() {
+      for (const [from, to] of [[178, 179], [179, 178]]) {
+        startLevel(to, false, false, true); this.closeStartCard(); saveProgress();
+        const spot = { ...S.spot, level: from, version: 0, layout: refittedBoard(from) ? 1 : undefined };
+        const old = JSON.stringify({ ...freshSave(), spot, dailySpot: { ...spot, daily: true, day: todayKey() } });
+        this.reset(old);
+        if (S.spot?.level !== to || S.spot.version !== 2 || dailyIndex() !== to ||
+            !sameValue(S.preservedSpots?.[0], JSON.parse(old).spot)) return "wrong board or missing original";
+        resumeSpot(); saveProgress();
+        if (loadSave().spot?.level !== to) return "moved twice";
+      }
+    },
+    async restoreBack() {
+      S.setup = true; S.coins = 100; save(); this.loadsave();
+      let drain;
+      Object.defineProperty(navigator, "locks", { configurable: true, value: {
+        request: (k, run) => new Promise(resolve => { drain = () => resolve(run()); })
+      } });
+      const card = overlay, result = useSave(card.got);
+      goBack();
+      if (overlay !== card || !card.saving || loadSave().coins !== 100) return "dismissed during commit";
+      drain(); await result;
+      if (S !== card.got || overlay) return "restore failed";
+    },
+    async damagedCopy() {
+      S.setup = true; save();
+      const key = conflictPrefix + "bad", raw = localStorage.getItem(SAVE_KEY);
+      localStorage.setItem(key, "{bad"); adoptNewSave();
+      if (!saveNotice || localStorage.getItem(key) || localStorage.getItem(saveKeys(SAVE_KEY + ".damaged.")[0]) !== "{bad")
+        return "lost damaged original";
+      updateToast(.1); dismissToast();
+      if (!await savedForUpdate() || raw !== localStorage.getItem(SAVE_KEY)) return "damaged spare blocked update";
+    },
+    async localPhoto() {
+      S.setup = true; S.room.put.pic = "p_photo"; save();
+      const old = photoImage, thumb = "data:image/jpeg;base64,QQ==";
+      try {
+        photoImage = async () => ({});
+        localStorage.setItem(PHOTO_KEY, thumb);
+        await loadRoomPhoto(); localStorage.clear(); checkStorage();
+        if (localStorage.getItem(PHOTO_KEY) !== thumb || JSON.stringify(S).includes(thumb)) return "local thumbnail lost or exported";
+      } finally { photoImage = old; roomPhotoData = ""; roomPhoto = null; }
+    },
+    helpersAndResize() {
+      S.coins = 100; S.pu.hint = 999;
+      askBuy({ price: 30, name: "Hint", pic: ["pu", "hint"] }, () => S.pu.hint++); buyYes();
+      if (S.spent !== 30 || readCode(makeCode()).pu.hint !== 1000) return "lost helper or spending";
+      purchase = null;
+      startLevel(75); this.closeStartCard(); usePeek(); update(6);
+      S = loadSave(); resumeSpot();
+      if (peeking() || S.pu.peek !== 1) return "Peek replayed after kill";
+      goHome(); openBackup();
+      const dims = [W, H];
+      try {
+        W = 375; H = 640; layout(); showCode = true; restoreBox.value = "BEAN-"; goBack();
+        if (screen !== "backup" || showCode || restoreBox.value !== "BEAN-") return "Back lost paste";
+        for (let i = 0; i < 100; i++) { resize(); roomShade(i, H, "#fff", "#000"); }
+        if (roomPaint.size !== 1) return "unbounded gradient cache";
+      } finally { [W, H] = dims; layout(); }
+    },
+  });
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 
@@ -3170,9 +3672,11 @@
         if (bedMasks.size > 36 || bedShadows.size > 32 || bedArtwork.size > 32) return "cache limit";
         for (S.calm of [true, false]) {
           clear();
+          prepareBed(274);
+          if (bedArtwork.size || (!bedPrep.work && !bedMasks.size)) return "mask and face in one frame";
           for (let i = 0; i < LEVELS[274].beds.length; i++) {
-            prepareBed(274);
-            if (bedArtwork.size !== i + 1) return "more than one bed per frame";
+            for (let slice = 0; slice < 512 && bedArtwork.size === i; slice++) prepareBed(274);
+            if (bedArtwork.size !== i + 1) return "stalled or more than one bed per frame";
           }
           startLevel(274); overlay = null; introT = 2;
           this.frames(1);

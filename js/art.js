@@ -44,10 +44,11 @@ function drawStar(cx, cy, r, filled) {
     ctx.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad);
   }
   ctx.closePath();
-  ctx.fillStyle = filled ? "#FFD23F" : "#DCE4F5";
-  ctx.strokeStyle = filled ? "#D9920C" : "#BCC8E4";
+  ctx.fillStyle = "#FFD23F";
+  ctx.strokeStyle = filled ? "#9C5708" : "#58669B";
   ctx.lineWidth = Math.max(1.2, r * 0.12); ctx.lineJoin = "round";
-  ctx.fill(); ctx.stroke();
+  if (filled) ctx.fill();
+  ctx.stroke();
 }
 
 function drawHeart(x, y, s) {
@@ -177,10 +178,11 @@ function roundButton(x, y, size, icon, onTap, o) {
   ctx.fillStyle = "#FFFFFF"; oval(cx, cy, size / 2, size / 2); ctx.fill();
   drawIcon(icon, cx, cy, size / 44, o.color || INK);
   if (o.badge !== undefined) {
-    const bx = x + size - 6, by = y + 6 + (S.calm ? 0 : down), plus = o.badge === "+";
-    ctx.fillStyle = plus ? "#257047" : INK; oval(bx, by, 11, 11); ctx.fill();
-    ctx.fillStyle = "#FFFFFF"; ctx.font = `800 14px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(String(o.badge), bx, by + 1);
+    const text = String(o.badge), by = y + 6 + (S.calm ? 0 : down);
+    ctx.font = `800 14px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const w = Math.max(22, Math.ceil(ctx.measureText(text).width) + 8), bx = x + size + 5 - w / 2;
+    ctx.fillStyle = text === "+" ? "#257047" : INK; rr(bx - w / 2, by - 11, w, 22, 11); ctx.fill();
+    ctx.fillStyle = "#FFFFFF"; ctx.fillText(text, bx, by + 1);
   }
   ctx.restore();
   if (!o.dim) buttons.push({ ...tapBox(x - 4, y - 4, size + 8, size + 12), onTap, label: o.label || iconLabels[icon], state: o.state });
@@ -200,6 +202,12 @@ function downloadMark(x, y, color) {
 function pillButton(x, y, w, h, text, onTap, primary, o) {
   o = o || EMPTY_OPTIONS;
   ctx.save();
+  // Keep clipped slivers out of both the drawing and the focus order.
+  const area = typeof cardScroll !== "undefined" && cardScroll;
+  if (area?.snap && !area.footer && !press?.scroll) {
+    const top = y + Math.min(0, (h + 5 - MIN_TAP) / 2), end = top + Math.max(MIN_TAP, h + 5);
+    if (top - area.offset < area.top - .01 || end - area.offset > area.end + .01) ctx.globalAlpha = 0;
+  }
   const held = primary && !o.dim && !press?.skip && press?.overlay === overlay && pressedIn(x, y, w, h);
   const pulse = o.dim ? 0 : pressFeedback(x, y, w, h);
   const down = held && !S.calm ? 4 : pulse;
@@ -226,7 +234,7 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
   ctx.restore();
   if (!o.dim) {
     const box = o.box || {};
-    box.onTap = onTap; box.label = o.label || text; box.state = o.state;
+    box.onTap = onTap; box.id = o.id; box.label = o.label || text; box.state = o.state;
     const bw = Math.max(MIN_TAP, w), bh = Math.max(MIN_TAP, h + 5);
     placeButton(box, x + (w - bw) / 2, y + (h + 5 - bh) / 2, bw, bh);
   }
@@ -2588,7 +2596,9 @@ function bedPath(ox, oy, cells, inset, radius, s = cell, target = ctx) {
 const BED_EDGE = 0.05, BED_ROUND = 0.26, BED_ROLL = 0.165, BED_PAD = 0.16;
 // Resolve the exposed edges and inside corners once per square. Keep the
 // original pixel centers, including the half-pixel edges at fractional DPR.
-function bedLight(cells, w, h, q) {
+// Yield only between rows. All intermediate floats and sums stay in order.
+function* bedLight(cells, w, h, q) {
+  const { min, max, hypot, exp, sqrt, pow, abs } = Math;
   const has = (r, c) => cells.some(([a, b]) => a === r && b === c);
   const pw = Math.ceil(w * q), ph = Math.ceil(h * q), high = new Float32Array(pw * ph), deep = new Float32Array(pw * ph).fill(-1);
   const wave = new Float64Array(pw);
@@ -2600,29 +2610,31 @@ function bedLight(cells, w, h, q) {
     const bl = bottom && l && !has(r + 1, c - 1), br = bottom && rt && !has(r + 1, c + 1);
     const x0 = edge(c), x1 = edge(c + 1), y1 = edge(r + 1);
     for (let y = edge(r); y < y1; y++) {
-      const v = (y + .5) / q - r, end = Math.min(top ? 9 : v, bottom ? 9 : 1 - v) - BED_EDGE;
+      if (!(y % 8)) yield;
+      const v = (y + .5) / q - r, end = min(top ? 9 : v, bottom ? 9 : 1 - v) - BED_EDGE;
       const sy = Math.sin(Math.PI * v);
       for (let x = x0; x < x1; x++) {
-        const u = (x + .5) / q - c, side = Math.min(l ? 9 : u, rt ? 9 : 1 - u) - BED_EDGE;
+        const u = (x + .5) / q - c, side = min(l ? 9 : u, rt ? 9 : 1 - u) - BED_EDGE;
         const i = y * pw + x;
-        let d = side < BED_ROUND && end < BED_ROUND ? BED_ROUND - Math.hypot(BED_ROUND - side, BED_ROUND - end) : Math.min(side, end);
-        if (tl) d = Math.min(d, Math.hypot(u, v) - BED_EDGE);
-        if (tr) d = Math.min(d, Math.hypot(1 - u, v) - BED_EDGE);
-        if (bl) d = Math.min(d, Math.hypot(u, 1 - v) - BED_EDGE);
-        if (br) d = Math.min(d, Math.hypot(1 - u, 1 - v) - BED_EDGE);
+        let d = side < BED_ROUND && end < BED_ROUND ? BED_ROUND - hypot(BED_ROUND - side, BED_ROUND - end) : min(side, end);
+        if (tl) d = min(d, hypot(u, v) - BED_EDGE);
+        if (tr) d = min(d, hypot(1 - u, v) - BED_EDGE);
+        if (bl) d = min(d, hypot(u, 1 - v) - BED_EDGE);
+        if (br) d = min(d, hypot(1 - u, 1 - v) - BED_EDGE);
         deep[i] = d;
         if (d <= 0) continue;
         const t = d / BED_ROLL * 2 - 1, k = d - BED_ROLL;
-        high[i] = k < 0 ? 0.095 * Math.sqrt(Math.max(0, 1 - t * t))
-          : 0.085 * (1 - Math.exp(-k / 0.07)) + 0.036 * (wave[x] * sy) ** 2;
+        high[i] = k < 0 ? 0.095 * sqrt(max(0, 1 - t * t))
+          : 0.085 * (1 - exp(-k / 0.07)) + 0.036 * (wave[x] * sy) ** 2;
       }
     }
   }
   // Slide the same box filter across the stuffing. Sum in doubles and
   // round only the final average, keeping the crisp roll untouched.
-  const reach = Math.max(1, Math.round(q * 0.035)), soft = high.slice();
+  const reach = max(1, Math.round(q * 0.035)), soft = high.slice();
   const span = reach * 2 + 1, sums = new Float64Array(pw);
   for (let y = 0; y < ph; y++) {
+    if (!(y % 8)) yield;
     let sum = 0;
     for (let x = 0; x < pw; x++) {
       sums[x] += high[y * pw + x];
@@ -2635,39 +2647,43 @@ function bedLight(cells, w, h, q) {
     }
   }
   const mask = new Int16Array(pw * ph), alpha = new Uint8ClampedArray(1);
-  const at = (x, y) => soft[Math.max(0, Math.min(ph - 1, y)) * pw + Math.max(0, Math.min(pw - 1, x))];
+  const at = (x, y) => soft[max(0, min(ph - 1, y)) * pw + max(0, min(pw - 1, x))];
   const lx = -0.46, ly = -0.66, lz = 0.595;
-  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
-    const i = y * pw + x, d = deep[i];
-    if (d < 0) continue;
-    const dx = (at(x + 1, y) - at(x - 1, y)) * q / 2, dy = (at(x, y + 1) - at(x, y - 1)) * q / 2;
-    const n = 1 / Math.sqrt(dx * dx + dy * dy + 1), lit = (-dx * lx - dy * ly + lz) * n;
-    const groove = Math.exp(-Math.pow((d - BED_ROLL) / 0.024, 2));
-    const base = Math.max(0, (-dx * lx * 0.56 - dy * ly * 0.56 + 0.893) * n);
-    const square = base * base, fourth = square * square, eighth = fourth * fourth;
-    const shine = eighth * eighth * eighth * square * (d < BED_ROLL ? 0.34 : 0.10);
-    const tone = (lit - lz) * (d < BED_ROLL ? 0.72 : 0.62) - groove * 0.20 + shine;
-    alpha[0] = 255 * Math.min(tone > 0 ? 0.62 : 0.46, Math.abs(tone));
-    mask[i] = tone > 0 ? alpha[0] : -alpha[0];
+  for (let y = 0; y < ph; y++) {
+    if (!(y % 4)) yield;
+    for (let x = 0; x < pw; x++) {
+      const i = y * pw + x, d = deep[i];
+      if (d < 0) continue;
+      const dx = (at(x + 1, y) - at(x - 1, y)) * q / 2, dy = (at(x, y + 1) - at(x, y - 1)) * q / 2;
+      const n = 1 / sqrt(dx * dx + dy * dy + 1), lit = (-dx * lx - dy * ly + lz) * n;
+      const groove = exp(-pow((d - BED_ROLL) / 0.024, 2));
+      const base = max(0, (-dx * lx * 0.56 - dy * ly * 0.56 + 0.893) * n);
+      const square = base * base, fourth = square * square, eighth = fourth * fourth;
+      const shine = eighth * eighth * eighth * square * (d < BED_ROLL ? 0.34 : 0.10);
+      const tone = (lit - lz) * (d < BED_ROLL ? 0.72 : 0.62) - groove * 0.20 + shine;
+      alpha[0] = 255 * min(tone > 0 ? 0.62 : 0.46, abs(tone));
+      mask[i] = tone > 0 ? alpha[0] : -alpha[0];
+    }
   }
   return mask;
 }
 // The sign of the opacity chooses warm light or the cloth's own dark ink.
 function tintBed(mask, w, h, q, dark) {
-  const [dr, dg, db] = hexRGB(dark);
+  const [dr, dg, db] = hexRGB(dark), abs = Math.abs;
   const sheet = document.createElement("canvas");
   sheet.width = Math.ceil(w * q); sheet.height = Math.ceil(h * q);
   const g = sheet.getContext("2d"), image = g.createImageData(sheet.width, sheet.height), out = image.data;
   for (let i = 0; i < mask.length; i++) {
     const a = mask[i], j = i * 4;
     out[j] = a > 0 ? 255 : dr; out[j + 1] = a > 0 ? 252 : dg; out[j + 2] = a > 0 ? 240 : db;
-    out[j + 3] = Math.abs(a);
+    out[j + 3] = abs(a);
   }
   g.putImageData(image, 0, 0);
   return sheet;
 }
 // Feathered, so a lifted bed throws a softer and wider shadow.
 function bedShade(cells, w, h, q) {
+  const { min, max, sqrt } = Math;
   const sheet = document.createElement("canvas"), pw = Math.ceil((w + BED_PAD * 2) * q), ph = Math.ceil((h + BED_PAD * 2) * q);
   sheet.width = pw; sheet.height = ph;
   const g = sheet.getContext("2d"), image = g.createImageData(pw, ph);
@@ -2680,10 +2696,10 @@ function bedShade(cells, w, h, q) {
     const px = (x + 0.5) / q - BED_PAD, py = (y + 0.5) / q - BED_PAD;
     let dist = .09;
     for (const box of boxes) {
-      const dx = Math.max(box.left - px, 0, px - box.b - .83), dy = Math.max(box.top - py, 0, py - box.a - .83);
-      dist = Math.min(dist, dx * dx + dy * dy);
+      const dx = max(box.left - px, 0, px - box.b - .83), dy = max(box.top - py, 0, py - box.a - .83);
+      dist = min(dist, dx * dx + dy * dy);
     }
-    const far = Math.sqrt(dist);
+    const far = sqrt(dist);
     const j = (y * pw + x) * 4;
     image.data[j] = 20; image.data[j + 1] = 22; image.data[j + 2] = 78;
     image.data[j + 3] = 255 * 0.42 * (1 - catSine(far / 0.30));
@@ -2724,7 +2740,7 @@ function keepBed(cache, id, value, limit) {
   cache.set(id, value);
   return value;
 }
-function bedArt(key, cells, s = cell * (cv.width / W)) {
+function bedArt(key, cells, s = cell * (cv.width / W), prep) {
   const shape = cells.join("|"), id = key + shape + "/" + s;
   const art = bedArtwork.get(id);
   if (art) return art;
@@ -2732,7 +2748,18 @@ function bedArt(key, cells, s = cell * (cv.width / W)) {
   const w = Math.max(...cells.map(b => b[1])) + 1, h = Math.max(...cells.map(b => b[0])) + 1;
   // Stitches start at the first cell, but the masks are independent of order.
   const outline = cells.slice().sort().join("|"), light = outline + "/" + q;
-  const mask = bedMasks.get(light) || keepBed(bedMasks, light, bedLight(cells, w, h, q), 36);
+  let mask = bedMasks.get(light);
+  if (!mask) {
+    const work = prep?.work || bedLight(cells, w, h, q);
+    const until = prep ? performance.now() + 2 : Infinity;
+    let step;
+    do { step = work.next(); } while (!step.done && (!prep || performance.now() < until));
+    if (step.done) mask = keepBed(bedMasks, light, step.value, 36);
+    if (prep) {
+      prep.work = step.done ? null : work;
+      return; // leave tinting and the first copy for their own frame
+    }
+  }
   const shadow = bedShadows.get(outline) || keepBed(bedShadows, outline, bedShade(cells, w, h, 20), 32);
   const face = document.createElement("canvas");
   face.width = Math.ceil(w * s); face.height = Math.ceil(h * s);
@@ -2760,7 +2787,7 @@ function bedArt(key, cells, s = cell * (cv.width / W)) {
 // Use the existing Home and win frames, including in Calm. A different
 // level or a quick tap can always draw the exact art immediately.
 let bedPrep, bedSample;
-function prepareBed(index) {
+function prepareBed(index, idle = false) {
   const level = LEVELS[index];
   if (!level) return;
   if (bedPrep?.level === level && bedPrep.hero === S.hero && bedPrep.i >= bedPrep.list.length) return;
@@ -2768,8 +2795,19 @@ function prepareBed(index) {
   if (bedPrep?.level !== level || bedPrep.s !== s || bedPrep.hero !== S.hero) {
     bedPrep = { level, hero: S.hero, s, list: bedLayers(level), i: 0 };
   }
-  if (bedPrep.i >= bedPrep.list.length) return;
-  const b = bedPrep.list[bedPrep.i++], art = bedArt(skin(b.color), b.cells, bedPrep.s);
+  if (bedPrep.i >= bedPrep.list.length || bedPrep.queued) return;
+  if (idle && window.requestIdleCallback) {
+    const job = bedPrep;
+    job.queued = true;
+    window.requestIdleCallback(() => {
+      job.queued = false;
+      if (job === bedPrep) prepareBed(index);
+    }, { timeout: 80 });
+    return;
+  }
+  const b = bedPrep.list[bedPrep.i], art = bedArt(skin(b.color), b.cells, s, bedPrep);
+  if (!art) return;
+  bedPrep.i++;
   // Some canvases postpone painting until the first copy.
   if (!bedSample) {
     const sample = document.createElement("canvas");
@@ -3004,7 +3042,7 @@ function drawBed(bed, lifted, intro) {
     const rad = Math.max(5.8, s * (bed.under ? .16 : .2));
     ctx.fillStyle = C.dark; oval(tx, ty, rad + s * 0.04, rad + s * 0.04); ctx.fill();
     ctx.fillStyle = "#FFFFFF"; oval(tx, ty, rad, rad); ctx.fill();
-    label(String(bed.need), tx, ty - 0.5, Math.round(rad * 1.4), key === "w" ? INK : C.dark);
+    label(String(bed.need), tx, ty - 0.5, Math.round(rad * 1.4), INK);
     if (bed.under) {
       const foot = bed.cells.find(([r]) => r === art.h - 1);
       bunkTrim(ox + foot[1] * s, oy + art.h * s, s, skin(bed.under.color), beds.find(b => b.lock === bed.lower));

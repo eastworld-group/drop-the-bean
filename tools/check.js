@@ -92,6 +92,8 @@ levels.forEach((lv, i) => {
   if (long >= 3) fail(i, "three long boards in a row");
   if (isRest(i - 1) && lv.best >= 65) fail(i, "long board after a breather");
   const moved = source[i] !== i, n = i + 1;
+  if (moved && Math.floor(i / 25) * 25 + window.V46_SLOTS.charCodeAt([...window.REORDERED_LEVELS].indexOf(source[i] + 1)) - 97 !== i)
+    fail(i, "incorrect v46 Continue destination");
   if (spotVersion(i) !== (moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
   if (moved && (n <= 100 || n % PER_CHAPTER === 0 || lv.hint || lv.guide ||
       lessons.some(([start, end]) => n >= start && n <= end))) fail(i, "moved a protected level");

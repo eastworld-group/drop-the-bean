@@ -76,9 +76,9 @@ function napStep(bed) {
   lastNapT = time;
   if (napRun < 2) return;
   bonusPurrs += napRun;
-  // A milestone earned by the same slide keeps its bubble. The chord still plays.
+  // A milestone earned by the same slide keeps its bubble. Leave the last wake-up clear.
   if (!(popups[0]?.word && popups[0].t === 0)) popups = [{ bed, count: napRun, from: napRun, nap: true, word: NAP_WORDS[Math.min(napRun, 5) - 2], t: 0, life: 1.2 }];
-  sfx.nap(napRun);
+  if (catsLeft) sfx.nap(napRun);
   if (S.calm) return;
   const [x, y] = bedCenter(bed, gx + bed.c * cell, gy + bed.r * cell);
   for (let i = 0; i < Math.min(5, napRun); i++) sendHeart(x + (i - napRun / 2) * 14, y, .10 + i * .07);
