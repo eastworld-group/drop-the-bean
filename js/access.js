@@ -49,7 +49,7 @@ function goBack() {
   } else if (screen === "backup") {
     if (backupCodesOnly()) showCode = false;
     else go(backupFrom);
-  } else if (screen === "shop") leaveShop();
+  } else if (screen === "shop") closePreview();
   else if (screen === "maker" || screen === "goodnight") makerBack();
   else if (screen === "mycat" && catFromShop) openShop("mycat");
   else if (screen === "room" && decorating) { decorating = false; roomFocus = roomTry = null; }
@@ -190,7 +190,7 @@ const gameAccess = (() => {
     if (opening) return ["Drop the Bean"];
     if (turnPrompt()) return [t("upright")];
     if (o) switch (o.kind) {
-      case "win": return [t("win") + " " + stars(o.stars), [winSummary(o), counted(o.coins, "coin"), ...winNews(o)].join(". ")];
+      case "win": return [t("win") + " " + stars(o.stars), [o.perfect && t("perfect"), counted(o.coins, "coin"), ...winNews(o)].filter(Boolean).join(". ")];
       case "lose": return [t("lose"), catsRemaining() + (canSnooze() ?
         " " + (S.pu.snooze ? t("use_snooze") : "Snooze for " + counted(routePrice("snooze"), "coin")) + ". " + t("snooze_cap") : "")];
       case "pause": return [t("paused"), attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0])];
@@ -202,7 +202,10 @@ const gameAccess = (() => {
         bedName(layers[o.path[0][0]]) + (o.wait ? " first, " : ", ") +
         (o.id === "treat" ? o.path.slice(0, o.count).map(([, r, c]) => dirs[wayOf(r, c)]).join(", ") + ". " : "") +
         t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " + (pawSetup(o) ? "No cat yet. " : "") : "") + (o.warn ? t("route_warn") : "")];
-      case "settings": return [t("settings"), "Version " + GAME_VERSION];
+      case "filter": return ["Filter"];
+      case "today": return ["Today"];
+      case "settings": return [t("settings")];
+      case "more": return ["More", "Version " + GAME_VERSION];
       case "rules": return [t("how_play"), o.detail];
       case "stars": return ["Stars and treasure", o.detail];
       case "keepsakes": return [t("keepsakes"), o.detail];
@@ -222,8 +225,8 @@ const gameAccess = (() => {
         [o.got.coins && t("gift_coins", o.got.coins), o.got.pu && t("pu_" + o.got.pu), o.got.item && t("ri_" + o.got.item)].filter(Boolean).join(", ")];
     }
     switch (screen) {
-      case "home": return [t("t_home"), counted(S.coins, "coin") + ", " + stars(totalStars()) + ". " + counted(levelsDone(), "level") + " complete."];
-      case "levels": return [t("t_levels"), t("chapter_n", page + 1) + ", " + chapterTitle(page)];
+      case "home": return [t("t_home"), counted(S.coins, "coin") + ". " + counted(levelsDone(), "level") + " complete."];
+      case "levels": return [t("t_levels"), stars(totalStars()) + ". " + t("chapter_n", page + 1) + ", " + chapterTitle(page)];
       case "chapters": return [t("chapters"), listRange("Chapter ")];
       case "mycat": return [t(S.setup ? "mycat" : "pick_cat"), catName(S.hero) + ". " +
         (tryOn ? t(tryOn.slot + "_" + tryOn.id) + ". " + t("buy_tip") : catBio())];
@@ -231,7 +234,7 @@ const gameAccess = (() => {
       case "goodnight": return ["Goodnight card", nightDescription()];
       case "shop": return [t("shop"), counted(S.coins, "coin") + ". " + (shopSelection ?
         "Preview. " + shopSelection.name + ". " + (shopSelection.kind === "pu" ? t("pu_" + shopSelection.id + "_d") +
-        ". " + t("have", S.pu[shopSelection.id]) : shopButtonText(shopSelection)) : t("shop_empty"))];
+        ". " + t("have", S.pu[shopSelection.id]) : shopButtonText(shopSelection)) : shopBox?.empty || "")];
       case "backup": return [t("backup"), [(playerBox ? backupStatus() + ". " + t("save_file_note") : ""),
         t("backup_skip") + " " + t("backup_photo"), showCode ? t("your_code") + ". " + t("have_code") : ""].join(" ")];
       case "room": return [t("room"), t("room_" + S.roomView) + (decorating ? ". " + t("room_tip") : "")];
@@ -316,6 +319,7 @@ const gameAccess = (() => {
 
   function paging(list) {
     const shop = screen === "shop", area = shop ? shopBox : chapBox;
+    if (shop && (shopSelection || !area)) return;
     const scroll = shop ? S.shop.scroll[S.shop.filter] : chapScroll, max = shop ? area.max : Math.max(0, chapCount() * CHAP_ROW - area.h + 8);
     const step = shop ? area.step * area.visible : Math.max(1, Math.floor(area.h / CHAP_ROW) - 1) * CHAP_ROW;
     for (const d of [-1, 1]) {
@@ -361,7 +365,7 @@ const gameAccess = (() => {
         list.splice(index < 0 ? list.length : index, 0, { field });
       };
       if (screen === "maker" || screen === "goodnight") insert(makerInput, makerBox, b => b.label === "Delete" || b.label === "Previous choice" || b.label === "Share");
-      if (screen === "mycat") insert(nameInput, nameBox, b => b.id?.startsWith("cat") || b.label === t("start"));
+      if (screen === "mycat") insert(nameInput, nameBox, b => b.id === "make" || b.label === "Edit cat" || b.label === t("tab_cats") || b.label === t("start"));
       if (screen === "backup") {
         insert(playerInput, playerBox, b => b.label !== t("back"));
         insert(codeBox, codeBoxAt, b => b.label === t("copy"));
@@ -404,10 +408,10 @@ const gameAccess = (() => {
     const running = screen === "game" && !overlay && !beforeTurn && !finished;
     const seconds = running && attemptTimer ? Math.ceil(timeLeft) : null, rating = running ? starsNow() : null;
     const scroll = overlay ? overlay.scroll : menuScroll?.offset;
-    const position = screen === "shop" ? S.shop.scroll[S.shop.filter] : screen === "chapters" ? chapScroll : 0;
+    const position = screen === "mycat" ? catTab + rowScroll[catTab] : screen === "shop" ? S.shop.scroll[S.shop.filter] : screen === "chapters" ? chapScroll : 0;
     if (!dirty && last.keys === keyTools && last.seconds === seconds && last.rating === rating && last.reserved === reserved && last.position === position &&
         last.peek === peeking() && last.freed === freed && last.downloads === downloadedMusic.size &&
-        last.albumTab === albumTab && last.showCode === showCode && last.tryOn === tryOn && last.roomTry === roomTry && last.cardDetail === overlay?.detail &&
+        last.albumTab === albumTab && last.showCode === showCode && last.tryOn === tryOn && last.preview === shopSelection && last.roomTry === roomTry && last.cardDetail === overlay?.detail &&
         last.screen === screen && last.ask === makerPromptOpen() && last.card === overlay && last.count === buttons.length &&
         last.unsaved === saveWarned && last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
         last.notice === toastMsg && last.assist === assist && last.thinking === thinking &&
@@ -419,9 +423,10 @@ const gameAccess = (() => {
     dirty = false;
     const skipping = !opening && levelsReady && rewardActive(overlay) && !rewardReady(overlay);
     const ask = makerPromptOpen(), modal = !!(overlay || turnPrompt() || ask);
-    const context = opening || (turnPrompt() && beforeTurn) || overlay || ask || screen;
+    const preview = screen === "shop" && shopSelection;
+    const context = opening || (turnPrompt() && beforeTurn) || overlay || ask || preview || screen;
     const changed = last.context !== context, active = document.activeElement, prior = active?.control;
-    if (changed && prior && (overlay?.prev === last.card || !last.card && modal)) returns.set(last.context, prior.key || prior.id || prior.label);
+    if (changed && prior && (overlay?.prev === last.card || !last.card && (modal || preview))) returns.set(last.context, prior.key || prior.id || prior.label);
     if (last.screen !== screen) returns.clear();
     if (aim || screen !== "game" || !beds.includes(selected)) selected = null;
     if (!running || last.aim !== aim || last.level !== L) reading = -1;
@@ -506,7 +511,7 @@ const gameAccess = (() => {
     last = { context, screen, ask, unsaved: saveWarned, keys: keyTools, left: canvasLeft, scroll, seconds, rating, reserved, position, detail, title, level: L, shut,
       cardDetail: overlay?.detail, peek: peeking(), freed, downloads: downloadedMusic.size, albumTab, showCode, tryOn, roomTry, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
       spoken: notice, purchase, discovery, stickers: stickerEnd, page, albumPage,
-      assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
+      preview: shopSelection, assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
     navigation();
   }
 

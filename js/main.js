@@ -92,7 +92,7 @@ cv.addEventListener("pointerdown", e => {
     return;
   }
   if (menuScroll?.owner === screen && press.y < menuScroll.end) { press.menu = menuScroll; press.menuStart = menuScroll.offset; }
-  if (screen === "shop" && shopBox) {
+  if (screen === "shop" && !shopSelection && shopBox) {
     shopVel = 0;
     const b = shopBox;
     if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y - (press.menu?.offset || 0) && press.y <= b.y + b.h - (press.menu?.offset || 0))
@@ -456,10 +456,6 @@ function render() {
   } finally { endMenu(); }
   ctx.restore();
   if (hasTabs()) drawTabBar();
-  if (screen === "room") {
-    const step = Math.max(64, Math.min(110, (W - 48) / 3)) + 8;
-    chipIndicator("room", ROOMS.indexOf(curRoom()), W / 2 - step, topY + (shortWide() ? 51 : 98), step);
-  }
   if (!overlay) H += tools;
   if (opening) {
     topY -= noticeHeight;
@@ -757,7 +753,12 @@ function takeUpdate() {
 try {
   if (levelsReady && sessionStorage.getItem("dropthebean-updated")) {
     sessionStorage.removeItem("dropthebean-updated");
-    setTimeout(() => { if (screen === "home" && !overlay && !toastMsg) toast("Game updated! Version " + GAME_VERSION); }, 700);
+    const hint = "dropthebean-levels-hint";
+    if (S.setup && !localStorage.getItem(hint)) setTimeout(() => {
+      if (screen !== "home" || overlay || toastMsg) return;
+      toast("Levels are now under Play");
+      try { localStorage.setItem(hint, "1"); } catch (e) { /* storage blocked */ }
+    }, 700);
   }
 } catch (e) { /* storage blocked */ }
 

@@ -337,7 +337,7 @@ function drawChapterCard(n, x, y, w, h, done) {
   if (!done) {
     rr(x, y, w, h, 14); ctx.fillStyle = "rgba(255, 255, 255, 0.45)"; ctx.fill();
     ctx.setLineDash([5, 5]); rr(x, y, w, h, 14); ctx.strokeStyle = "#B5BDD3"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
-    label(String(n + 1), x + w / 2, y + h * 0.5, Math.round(Math.min(w * 0.26, h * 0.4)), SOFT, 900);
+    label(String(n + 1), x + w / 2, y + h * 0.5, 24, SOFT, 900);
     return;
   }
   const lk = lookFor(n), m = Math.min(w, h * 1.15);                    // the cat and cushion fit a wide card too
@@ -396,14 +396,19 @@ function drawAlbumChapters(top, bottom) {
   const count = chapterCount();
   let open = 0; for (let n = 0; n < count; n++) if (noteUnlocked(n)) open++;
   if (!open) fitLabel(t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
-  const gap = 10, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
-  const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.min(Math.round(cw * .46), Math.max(48, bottom - top - PAGER_SPACE - 30 - 3 * (17 + S.textSize * 2)));
-  const pitch = 17 + S.textSize * 2, chh = ph + 5 + pitch * (Object.keys(S.mem).length ? 3 : 2);
-  albumGrid(count, colsN, cw, chh, gap, top + 22, bottom, (n, x, y) => {
+  const lead = open ? 0 : 24, gap = 8, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
+  const cw = Math.min(180, (W - 40 - gap * (colsN - 1)) / colsN);
+  const pitch = 17 + S.textSize * 2, caption = 5 + pitch * (Object.keys(S.mem).length ? 3 : 2);
+  const available = bottom - top - lead - PAGER_SPACE;
+  const rows = Math.max(1, Math.floor((available + gap) / (cw * .46 + caption + gap)));
+  const ph = Math.max(48, Math.min(Math.round(cw * .65), Math.floor((available + gap) / rows) - gap - caption));
+  const chh = ph + caption;
+  albumGrid(count, colsN, cw, chh, gap, top + lead, bottom, (n, x, y) => {
     const done = noteUnlocked(n);
     drawChapterCard(n, x, y, cw, ph, done);
-    const title = (n + 1) + " · " + chapterTitle(n);
-    label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
+    const title = (done ? (n + 1) + " · " : "") + chapterTitle(n);
+    ctx.font = "800 14px " + FONT;
+    label(ctx.measureText(title).width <= cw - 4 ? title : albumPreview(chapterTitle(n), cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800, "center", cw - 4);
     if (done) {
       label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 11 + pitch, 14, INK, 700);
       if (S.mem[n]) fitLabel(catCaption(S.mem[n][1], cw - 4), x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
@@ -431,8 +436,9 @@ function statsLayout() {
     return Math.ceil(ctx.measureText(String(v)).width);
   });
   ctx.font = `800 ${readingSize(14)}px ${FONT}`;
-  const cols = rows.some(([key], i) => ctx.measureText(t(key)).width + values[i] + 30 > w / 2) ? 1 : 2;
-  return { rows, cols, w, values, h: 22 * rows.length / cols + 14 };
+  const cols = !shortWide() && W < 560 || rows.some(([key], i) => ctx.measureText(t(key)).width + values[i] + 30 > w / 2) ? 1 : 2;
+  const step = shortWide() ? 24 : Math.min(48, Math.floor((tabTop() - topY - 140) * cols / rows.length));
+  return { rows, cols, w, values, step, h: step * rows.length / cols + 14 };
 }
 function drawStatsBlock(y, stats) {
   albumStats = stats.rows;
@@ -441,7 +447,7 @@ function drawStatsBlock(y, stats) {
   rr(rx, y, w, h, 16); fs("#FFFFFF");
   if (cols === 2) { ctx.fillStyle = "#EEF3FF"; ctx.fillRect(W / 2 - .75, y + 10, 1.5, h - 20); }
   rows.forEach(([key, val], i) => {
-    const cx = rx + i % cols * width, cy = y + 18 + Math.floor(i / cols) * 22;
+    const cx = rx + i % cols * width, cy = y + 7 + (Math.floor(i / cols) + .5) * stats.step;
     leftLabel(t(key), cx + 12, cy, 14, width - values[i] - 30, INK);
     label(String(val), cx + width - 12, cy, 14, "#9C3A00", 900, "right");
   });
@@ -458,7 +464,7 @@ function drawAlbumStickers(top, bottom) {
   const separate = available < stripH + chh;
   const gTop = separate ? top : top + stripH, rowsAll = Math.ceil(STICKERS.length / colsN);
   function drawTwists(top) {
-    fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
+    fitLabel(met.length ? "Lessons" : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
     met.forEach((i, j) => {
       const row = Math.floor(j / perRow), count = Math.min(perRow, met.length - row * perRow);
       const tx = W / 2 + (j % perRow - (count - 1) / 2) * size, y = top + 18 + row * size;
@@ -506,25 +512,23 @@ function drawAlbumStickers(top, bottom) {
 }
 function drawAlbum() {
   albumStats = null; albumPages = 1;
-  const wide = shortWide(), ty = topY + (wide ? 5 : 52);
-  nightButton(10,topY+2,wide ? 48 : 94);
-  starPill(W - 16 - 86, topY + 11);
-  if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
-  const tabs = ["chapters", "stickers", "stats"];
-  if (!tabs.includes(albumTab)) albumTab = "chapters";
-  const mid = wide ? (W - 44) / 2 : W / 2;
-  const tw = Math.min(132, (mid * 2 - (wide ? 152 : 40)) / 3);
-  tabs.forEach((id, i) => pillButton(mid + (i - 1) * (tw + 8) - tw / 2, ty, tw, 40, t("tab_" + id), () => {
+  const wide = shortWide(), ty = topY + (wide ? 0 : 48);
+  if (albumTab !== "stats") starPill(W - 106, topY + 7);
+  if (!wide) label(t("album"), 20, topY + 24, 24, INK, 900, "left");
+  const tabs = ["chapters", "stickers", "stats"], width = Math.min(420, W - (wide ? 152 : 40));
+  sectionTabs("album", tabs.map(id => [id, t("tab_" + id)]), albumTab, wide ? 20 : (W - width) / 2, ty, width, id => {
     if (albumTab !== id) { albumTab = id; albumPage = id === "chapters" ? -1 : 0; }
-  }, albumTab === id, { state: albumTab === id, fill: "#FFFFFF", text: 0.38 }));
-  chipIndicator("album", tabs.indexOf(albumTab), mid - tw - 8, ty + 46, tw + 8);
-  const top = ty + 52, bottom = tabTop() - (wide ? 2 : 8);
-  if (albumTab === "chapters") drawAlbumChapters(top, bottom);
+  });
+  const top = ty + 56, bottom = tabTop() - 8;
+  if (albumTab === "chapters") {
+    drawAlbumChapters(top, bottom - (wide ? 0 : 56));
+    nightButton(wide ? W - 176 : W / 2 - 78, bottom - 48, 156);
+  }
   else if (albumTab === "stickers") drawAlbumStickers(top, bottom);
   else {
     albumPage = 0;
     const stats = statsLayout();
-    if (stats.h > bottom - top) { stats.cols = 2; stats.h = 124; }
+    if (stats.h > bottom - top) { stats.cols = 2; stats.step = 22; stats.h = 124; }
     drawStatsBlock(top + Math.max(0, Math.min(34, (bottom - top - stats.h) / 2)), stats);
   }
 }

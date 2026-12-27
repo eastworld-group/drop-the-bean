@@ -316,9 +316,8 @@ function deleteMaker() {
 function makerPrompt(x, y, w) {
   const ask = maker.ask, gone = ask === "gone", del = ask === "delete";
   const name = catCaption(maker.start.name || "Kitty", w-116, 900);
-  fitLabel(del ? "Remove " + name + "?" : gone ? "Cat removed" : "Leave without saving?", x+w/2, y+19, 18, w-20, INK, 900);
-  fitLabel(del ? "Your album pictures will stay." : gone ? "You can still bring this cat back." : "Your changes will be lost.",
-    x+w/2, y+48, 14, w-16, SOFT);
+  rewardLabel(del ? "Remove " + name + " and keep the pictures?" : gone ? "Cat removed" : "Leave without saving?",
+    x+w/2, y+34, w-20, INK, 18);
   const half = w/2 - 5;
   pillButton(x, y+78, half, 44, gone ? "Done" : del ? "Delete cat" : "Leave", () => {
     if (del) deleteMaker();
@@ -474,32 +473,10 @@ function nightMoon(x,y,r) {
   ctx.bezierCurveTo(x+r*.14,y+r*.63,x-r*.26,y-r*.46,x+r*.33,y-r*.95);
   fs("#FFDF83","#FFF1B6",r*.075);
 }
-const moonButton = {label:"Goodnight card", onTap:openGoodnight};
-// Keep static Home icons out of the per-frame drawing work.
-function homeStamp(button, x, y, size, paint) {
-  if (button.size !== size) {
-    const live = ctx, stamp = document.createElement("canvas");
-    stamp.width = stamp.height = 150;
-    try {
-      ctx = stamp.getContext("2d");
-      ctx.translate(75,75); ctx.scale(3,3);
-      paint(size);
-    } finally { ctx = live; }
-    button.art = stamp; button.size = size;
-  }
-  ctx.drawImage(button.art,x-25,y-25,50,50);
-}
-function moonIcon() {
-  ctx.rotate(-.12);
-  rr(-21,-17,42,34,8); fs("#484875","#FFF9EB",3);
-  nightMoon(-5,0,11); ctx.fillStyle="#FFF3C5"; twinkle(10,-6,3.5); twinkle(13,4,2);
-}
-function nightButton(x,y,w) {
-  if (w > 48) return pillButton(x,y+2,w,40,"Goodnight card",openGoodnight,false,{wrap:true});
-  if (tapPulse) { ctx.save(); pressFeedback(x,y,w,48); }
-  homeStamp(moonButton,x+24,y+24,48,moonIcon);
-  if (tapPulse) ctx.restore();
-  placeButton(moonButton,x,y,w,48);
+function nightButton(x, y, w) {
+  nightMoon(x + 12, y + 24, 10);
+  fitLabel("Goodnight card", x + w / 2 + 12, y + 24, 16, w - 24, INK, 800);
+  buttons.push({ x, y, w, h: 48, label: "Goodnight card", onTap: openGoodnight });
 }
 function openGoodnight() {
   night = { from:screen, index:0, line:"", hold:false };

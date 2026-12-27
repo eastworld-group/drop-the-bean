@@ -225,7 +225,10 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
   const room = w - (o.quiet ? 8 : 16) - inset;
   const lines = h >= 40 && (o.wrap || S.textSize) ? wrapLines(text, room, Math.min(16, size), 800) : null;
   const cx = x + (w - inset) / 2, cy = y + h / 2 + 1 + down, ink = primary ? "#FFFFFF" : o.quiet ? SOFT : INK;
-  if (!lines || lines.length < 2) label(text, cx, cy, size, ink, 800, "center", room);
+  if (o.subtitle) {
+    label(text, cx, cy - 11 - S.textSize, 24, ink, 900, "center", room);
+    label(o.subtitle, cx, cy + 12 + S.textSize, 16, ink, 800, "center", room);
+  } else if (!lines || lines.length < 2) label(text, cx, cy, size, ink, 800, "center", room);
   else {
     const rows = lines.length > 2 ? twoLines(text, room) : lines;
     for (let i = 0; i < rows.length; i++) label(rows[i], cx, cy + (i - (rows.length - 1) / 2) * 19,
@@ -322,7 +325,7 @@ function drawMotif(kind, s) {
     ctx.lineWidth = Math.max(1, s * 0.2); ctx.arc(0, 0, s * 0.8, 0, Math.PI * 2); ctx.stroke();
     oval(-s * 0.3, -s * 0.3, s * 0.16, s * 0.16); ctx.fill();
   } else if (kind === "zzz") {
-    ctx.font = `900 ${Math.round(s * 1.9)}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("z", 0, 0);
+    ctx.font = `900 ${Math.max(14, Math.round(s * 1.9))}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("z", 0, 0);
   } else if (kind === "diamond") {
     ctx.moveTo(0, -s); ctx.lineTo(s * 0.72, 0); ctx.lineTo(0, s); ctx.lineTo(-s * 0.72, 0); ctx.closePath(); ctx.fill();
   } else if (kind === "patch") { addRR(-s * 0.8, -s * 0.8, s * 1.6, s * 1.6, s * 0.35); ctx.fill(); }
@@ -1845,8 +1848,8 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
   const smile = awake && !sad ? awake * clamp01(o.smile ?? (o.happy ? 1 : 0)) : 0;
   const open = awake * (1 - Math.max(smile, clamp01(o.blink || 0)));
   // Keep the iris clear of the lid on the companion's lingering squints.
-  const lidWeight = o.pupil ? 1 - catEase(open - .24, .12) : open ? 1 - catEase(open - 0.11, 0.25) : 1;
-  const shine = open ? catEase(open - 0.32, 0.43) : 0;
+  const lidWeight = o.pupil ? 1 - catEase(open - .35, .065) : open ? 1 - catEase(open - 0.11, 0.25) : 1;
+  const shine = o.pupil ? catEase(open - .32, .16) : open ? catEase(open - .32, .43) : 0;
   for (let d = -1; d <= 1; d += 2) {
     const lid = C.mark === "calico" && d === (o.mirrored ? 1 : -1) ? C.light : C.lid || C.face;
     ctx.save();
@@ -1871,7 +1874,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       ctx.strokeStyle = lid; ctx.lineWidth = lw * 0.97;
       ctx.beginPath();
       // A half smile used to cancel the sleep curve into a straight dash.
-      const happyLid = o.pupil ? catEase(smile-.49,.23)*(1-(o.curl || 0)) : smile;
+      const happyLid = o.pupil ? (o.curl > .4 ? 0 : catEase(smile - .35, .2)) : smile;
       const edge = .4 + 3.6 * happyLid, arch = 4.8 - 7.5 * happyLid;
       ctx.moveTo(x - 5.2, edge);
       ctx.bezierCurveTo(x - 3, arch, x + 3, arch, x + 5.2, edge);
@@ -1888,7 +1891,13 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       // As a companion blinks, lower the upper lid over a steady gaze.
       const gaze = o.pupil ? 1.25 - .47*(1-open) : 1.25;
       ctx.save(); ctx.translate(x + look * gaze, sad ? 5 : 2.5 + (o.gazeY || 0) + (o.pupil ? .74*(1-open) : 0));
-      ctx.scale(1 - 0.24 * Math.max(0, d * (o.yaw || 0)), open);
+      // The eyelids occlude a round pupil. A shrinking oval flattens
+      // the reflection and the iris into a stripe during slow blinks.
+      const blink = o.pupil && open < 1;
+      ctx.scale(1 - 0.24 * Math.max(0, d * (o.yaw || 0)), blink ? 1 : open);
+      if (blink) {
+        oval(0, 0, 6.7, 7.8 * open ** .74); ctx.clip();
+      }
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = C.otherEye && d === (o.mirrored ? -1 : 1) ? paint.otherIris : paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; if (C.rim) brush.rim(1.1); ctx.stroke();
       if (C.eye) {
@@ -1897,7 +1906,8 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       if (shine) {
         if (shine < 1) ctx.globalAlpha *= shine;
         ctx.fillStyle = "#FFFFFF";
-        oval(-1.95, -3.1, 2.25, 2.25); ctx.fill();
+        const r = blink ? 1.3 + .95 * open : 2.25;
+        oval(-1.95, -3.1 * (blink ? open : 1), r, r); ctx.fill();
         if (detail) { oval(2.2, 2, 0.92, 0.92); ctx.fill(); }
       }
       ctx.restore();
@@ -2429,7 +2439,7 @@ function drawBlanket(cx, cy, s, seed) {
   ctx.restore();
   shape(); ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = Math.max(1.6, s * 0.042); ctx.lineJoin = "round"; ctx.stroke();
   ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = "#6A55B0"; ctx.lineWidth = s * 0.05;
-  ctx.font = `900 ${Math.max(12, Math.round(s * 0.32))}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `900 ${Math.max(14, Math.round(s * 0.32))}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.strokeText("?", s * 0.02, s * 0.02); ctx.fillText("?", s * 0.02, s * 0.02);
   ctx.restore();
 }
