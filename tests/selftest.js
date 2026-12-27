@@ -1974,6 +1974,80 @@
         if (b.waking || b.sleep || portraitPose(b).curl) return "wake did not settle";
       } finally { S.calm = calm; }
     },
+    // Cat motion regressions. Use the same world anchors as the room.
+    supportedPaws() {
+      const old=[W,H,time,press,pet,roomAt,xmasYear];
+      try {
+        S.setup=S.feather=true; S.calm=false; S.sound=false;
+        S.stars[249]=S.stars[699]=3;
+        go("room"); xmasYear=0; roomPaused=overlay=press=null; decorating=false;
+        for(const [view,put,sp] of [
+          [0,{post:"o_rope",bowl:"d_basic"},""],
+          [1,{ktable:"kt_round",kbowl:"kb_twin"},"kbowl"],
+          [2,{gpond:"gp_lily",gtoy:"gy_ball",ghammock:"gm_stripe"},"ghammock"]]){
+          S.roomView=view; S.room.put=put; time=0; pet=newPet(); pet.until=Infinity; roomAt=roomLayout();
+          const drag=(x,y)=>dragFeather(pet,roomAt.ox+x*roomAt.k,roomAt.oy+y*roomAt.k);
+          if(sp) petVisit(sp);
+          else { press={}; drag(pet.x+60,350); }
+          let last, flick=false;
+          for(let i=1;i<=300;i++){
+            if(!sp&&press&&pet.move?.pounce&&pet.move.t>.42){drag(185,55);press=null;flick=true;}
+            if(!sp&&i===160)petGo(pet,petHome());
+            time=i/60;roomUpdate(1/60);
+            const m=petMotion(pet),q=petRig(pet,m),feet=CatRig.anchors(q,m.view).paws;
+            if(!sp && (pet.fy<285 || pet.feather?.caught))return "caught a feather on the wall";
+            for(const [name,b] of Object.entries(feet)){
+              const a=last?.[name];
+              if(a&&Math.hypot(a.x-b.x,a.y-b.y)>16)return "paw jump "+[view,i,name];
+            }
+            if(pet.move?.jump&&m.landAge>=0&&pet.move.t<pet.move.travel &&
+                !(feet.LF.planted&&feet.RF.planted || feet.LH.planted&&feet.RH.planted))return "unsupported landing "+i;
+            last=feet;
+          }
+          if(!sp&&!flick)return "missed feather crouch";
+        }
+        // White mittens on red wool. The far wrist is already behind
+        // the chest when the near wrist starts to turn inward.
+        const sheet=document.createElement("canvas");
+        sheet.width=320;sheet.height=384;
+        const c=sheet.getContext("2d");
+        for(const clip of ["loaf","curl"]){
+          const wrists=t=>{
+            c.clearRect(0,0,sheet.width,sheet.height);
+            return CatRig.draw(c,CatRig.sample(clip,t),{x:160,y:350,scale:4,coat:"k",outfit:{neck:"sweater"}}).paws;
+          };
+          const pale=(p,x=0,y=0)=>c.getImageData(Math.round(p.x+x),Math.round(p.y+y),1,1).data[1]>150;
+          const a=wrists(.78);
+          if(pale(a.LF)||!pale(a.RF))return "wrists folded together "+clip;
+          // Follow the wool across the last mitten. The middle of
+          // the chest should bow below the chord between the edges.
+          const p=wrists(.95).RF;
+          const edge=x=>{
+            for(let y=-12;y<18;y++)if(pale(p,x,y))return y;
+            return Infinity;
+          };
+          const left=edge(-15),middle=edge(0),right=edge(15);
+          if(!Number.isFinite(middle)||middle<.5*(left+right)+1)return "straight cuff cut "+clip;
+        }
+        for([W,H] of [[320,568],[390,844]])for(const room of ROOMS){
+          rowScroll.decor=0;
+          const names=new Set(decorList(room).map(chipName));
+          for(let i=0;i<=room.spots.length;i++){
+            buttons=[];drawDecorChips(room,0);
+            const r=myRows.decor;
+            for(const b of buttons)if(names.has(b.label)){
+              ctx.font="800 "+readingSize(14)+"px "+FONT;
+              if(b.w<ctx.measureText(b.label).width+8 || b.x<r.x || b.x+b.w>r.x+r.w)return "partial "+b.label;
+              names.delete(b.label);
+            }
+            const more=buttons.find(b=>b.label==="More spots");
+            if(!more)break;
+            more.onTap();
+          }
+          if(names.size)return "missing spots "+[...names];
+        }
+      } finally { [W,H,time,press,pet,roomAt,xmasYear]=old; }
+    },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */
   Object.assign(playChecks, {
