@@ -401,7 +401,7 @@ function usableLevels(levels) {
   // checks these constants when preparing a release.
   if (levels.length !== 1800) return false;
   const hash = layoutHash(levels);
-  if ((hash >>> 0) !== 3482714716) return false;
+  if ((hash >>> 0) !== 2068549625) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);

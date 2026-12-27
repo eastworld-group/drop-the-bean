@@ -4470,9 +4470,9 @@
     const playNames = Object.keys(playChecks).concat(Object.keys(softBedChecks)), saveNames = Object.keys(saveFixChecks);
     const screenCount = combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1)
       + 4 * sizes.filter(([w]) => [320, 375, 430].includes(w)).length;
-    planned = N + LEVELS.filter(l => l.hint).length + 13 /* data */ + 21 /* codes */ + saveNames.length
+    planned = N + LEVELS.filter(l => l.hint).length + 16 /* data */ + 21 /* codes */ + saveNames.length
       + screenCount + 3 /* shop and notices */ + playNames.length + soundFiles.length + 2 /* playback */ + 6 /* safety */;
-    if (part) planned = 2 + (part === 1 ? N + LEVELS.filter(l => l.hint).length + 13 + 2 :
+    if (part) planned = 2 + (part === 1 ? N + LEVELS.filter(l => l.hint).length + 16 + 2 :
       part === 2 ? 21 + saveNames.length + 3 + playNames.length + 1 : part === 10 ? soundFiles.length + 3 : screenCount);
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
@@ -4806,6 +4806,25 @@
     record("data", `Every hint in the data has words in the game (${keys.join(", ")})`, noWords.length ? "no words for " + noWords.join(", ") : null);
     const odd = solutions.map((s, i) => (Array.isArray(s) && s.every(m => Array.isArray(m) && m.length === 3 && Math.abs(m[1]) + Math.abs(m[2]) === 1) ? null : `solution ${i + 1}`)).filter(Boolean);
     record("data", "Every stored solution is a list of single slides [bed, row step, column step]", list(odd, "problem"));
+
+    /* ----- Version 46 board destinations, chapter 50 and star allowances ----- */
+    // Pin the result of matching each shipped board to its current or
+    // archived layout. Each entry is [zero-based destination, fresh board].
+    const catalog = g.ev(`(() => {
+      const routes = LEVELS.map((l, i) => {
+        const j = movedSpots.get(i) ?? i;
+        return [j, !!LEVELS[j]?.refit];
+      });
+      return [layoutHash(routes) >>> 0, layoutHash(LEVELS[1225]) >>> 0,
+        LEVELS.every(({ best }) => {
+          const [three, two] = starMarks(best);
+          return three === best + Math.max(4, Math.ceil(best * .25)) &&
+            two === best + Math.max(8, Math.ceil(best * .75));
+        })];
+    })()`);
+    record("data", "All 1,800 v46 Continue destinations and replacements", N === 1800 && catalog[0] === 1349155639 ? null : "changed v46 table");
+    record("data", "Level 1226 stays exactly where she left it", catalog[1] === 1137232049 ? null : "changed active board");
+    record("data", "Every puzzle keeps its extra steps for three and two stars", catalog[2] ? null : "changed star marks");
   }
 
   async function codeChecks(g) {
