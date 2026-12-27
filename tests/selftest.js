@@ -943,17 +943,17 @@
       check(!opening && screen === "home" && !press, "intro skip");
       opening = { t: 0 };
       overlay = { kind: "calendar", t: 0, delay: 0, at: time };
-      const original = drawCat;
+      const original = catFace;
       let cats = 0;
       try {
-        drawCat = (...args) => { cats++; original(...args); };
+        catFace = (...args) => { cats++; original(...args); };
         const end = S.calm ? 0.4 : 2.2;
         for (let i = 1; i < end * 30 - 0.01; i++) this.frames(1, 1 / 30);
         check(opening && !buttons.length && !overlay.t, "opening hid or advanced a pending card");
-        check(S.calm ? !cats : cats > 0, "title-only Calm opening");
+        check(S.calm ? !cats : cats >= 35, "title-only Calm opening");
         this.frames(1, 1 / 30);
         check(!opening && !overlay.t, "opening duration");
-      } finally { drawCat = original; }
+      } finally { catFace = original; }
       const tap = () => { press = { x: W / 2, y: H / 2, overlay, moved: false, at: time }; release(); };
       for (const age of [0.02, 0.50]) {
         overlay = null;
@@ -1865,6 +1865,62 @@
         for (const neck of NECKS) rig.draw(g,pose,{...v,outfit:{neck:neck.id}});
       }
       if (save !== JSON.stringify(S) || !eq(old,ctx.getTransform())) return "changed game state";
+    },
+    homeRigLife() {
+      const check = (ok,why) => { if (!ok) throw Error(why); };
+      const stage = homeStage(), { cx, catY, cs, cushY } = stage;
+      const sample = (b,t) => {
+        b.now = t; homeCat.life = b;
+        drawHomeCat(cx,catY,cs,t,cushY);
+        return b.bounds;
+      };
+      const old = homeCat.life, was = S.calm;
+      try {
+        S.calm = false;
+        const walk = homeLife(34);
+        beanAction(walk,"walk",0);
+        let last, pins=0, left=false, right=false;
+        for (let i=0; i<=384; i++) {
+          const {pose:q,view:v} = sample(walk,i/60);
+          const feet = CatRig.anchors(q,v).paws;
+          if (i===87) {
+            check(beanHit(walk,v.x+20*v.scale,v.y-46*v.scale)?.zone==="back","exposed back");
+            check(Object.values(feet).filter(p=>p.planted).length>=2,"unsupported stance");
+          }
+          left ||= q.root < -17; right ||= q.root > 17;
+          for (const [name,p] of Object.entries(feet)) {
+            const a = last?.[name];
+            if (a?.planted && p.planted) {
+              pins++;
+              check(Math.hypot(a.x-p.x,a.y-p.y)<.25,"sliding "+name+" "+i);
+            }
+            if (a) check(Math.hypot(a.x-p.x,a.y-p.y)<7*v.scale,"jumping "+name+" "+i);
+          }
+          last=feet;
+        }
+        check(pins>650 && left && right && !walk.bounds.pose.root && !walk.bounds.pose.gait,"walk, turn and sit");
+        const moving = homeLife(34);
+        beanAction(moving,"walk",0);
+        beanAdvance(moving,1.45);
+        beanReact(moving,"mat",1);
+        check(moving.action.name==="walk" && !moving.reaction,"mat stole a planted foot");
+        beanAdvance(moving,5.1);
+        check(moving.action.name==="scratch","lost the mat cue");
+        const b = homeLife(34), h = sample(b,0);
+        for (const [x,y,z] of [[0,-64,"head"],[19,-42,"cheek"],[0,-31,"chin"],[0,-17,"belly"],[-10,-5,"paw"],[44,-46,"tail"]])
+          check(beanHit(b,h.view.x+x*h.unit,h.view.y+y*h.unit)?.zone===z,z);
+        check(beanHit(b,h.nx,h.ny)?.zone==="nose","nose");
+        beanAdvance(b,90); check(portraitPose(b).curl===1,"no nap");
+        const before = portraitPose(b);
+        beanInput(b); beanReact(b,"head",1);
+        check(portraitPose(b).curl===before.curl,"wake pop");
+        beanAdvance(b,3.3); check(portraitPose(b).bow>.99,"wake stretch");
+        beanAdvance(b,2); check(!portraitPose(b).bow && !b.waking,"wake settle");
+        S.calm=true;
+        const still=homeLife(34), fixed=JSON.stringify(portraitPose(still));
+        beanAdvance(still,55);
+        check(JSON.stringify(portraitPose(still))===fixed,"Calm moved");
+      } finally { homeCat.life=old; S.calm=was; }
     },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */
