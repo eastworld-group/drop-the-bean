@@ -8,10 +8,11 @@ function goBack() {
     field.blur();
     return true;
   }
-  if (!levelsReady) return true;
+  if (!levelsReady || overlay?.saving) return true;
   if (opening) { finishOpening(); return true; }
   if (!overlay && screen === "home" && !purchase && !discovery) return false;
   if (press && cv.hasPointerCapture?.(press.id)) cv.releasePointerCapture(press.id);
+  checkpointDrag();
   press = drag = rowDrag = chapDrag = shopDrag = tapPulse = exitFrame = null;
   buttons = [];
   gameAccess.invalidate();
@@ -23,6 +24,11 @@ function goBack() {
       case "rules":
         rememberRules((overlay.visible || []).filter(id => newRules.includes(id)));
         overlay = overlay.prev || null;
+        break;
+      case "loadsave":
+        if (overlay.exportIndex != null) { overlay.exportIndex = null; codeBox.value = makeCode(); }
+        else if (overlay.choices) decideLater();
+        else overlay = null;
         break;
       case "buy": buyNo(); break;
       case "roompick": closePicker(); break;
@@ -41,7 +47,7 @@ function goBack() {
     thinking = null;
     pauseGame();
   } else if (screen === "backup") {
-    if (showCode && H - safeArea().b - topY < 610) showCode = false;
+    if (backupCodesOnly()) showCode = false;
     else go(backupFrom);
   } else if (screen === "shop") leaveShop();
   else if (screen === "mycat" && catFromShop) openShop("mycat");
@@ -178,7 +184,9 @@ const gameAccess = (() => {
       case "keepsakes": return [t("keepsakes"), o.detail];
       case "choose": return o.what === "shapes" ? ["Color shapes", "Match each cat to its bed. Try turning shapes on or off."] : [t("pick_" + o.what)];
       case "buy": return [t("buy_q", o.item.name), counted(o.item.price, "coin") + ". " + t("buy_have", S.coins)];
-      case "loadsave": return [o.choices ? "Which game should we keep?" : t("load_sure"), (o.choices ?
+      case "loadsave":
+        if (o.exportIndex != null) return ["Backup code for game " + (o.exportIndex + 1), t("backup_skip") + " " + t("backup_photo")];
+        return [o.choices ? "Which game should we keep?" : t("load_sure"), (o.choices ?
         "Only the game you choose will stay." : t("load_current", stars(totalStars())) + ". " + t("load_incoming", stars(starSum(o.got))) +
         ". " + t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
       case "roompick": return [chipName(decorOf(o.spot)), t("try_tip")];
@@ -255,8 +263,6 @@ const gameAccess = (() => {
     if (opening || skipping) return [{ key: "skip", label: opening ? "Skip opening" : "Skip animation",
       x: 0, y: 0, w: W, h: H, onTap: opening ? finishOpening : () => skipReward(overlay) }, ...buttons.filter(b => b.notice)];
     const list = buttons.filter(b => !b.targetBed);
-    if (overlay?.choices && !overlay.saving) list.unshift({ key: "cancel", label: "Decide later",
-      x: W / 2 - 110, y: H / 2 - 48 - 41 * overlay.choices.length, w: 220, h: 44, onTap: goBack });
     const area = overlay ? cardScroll : menuScroll;
     if (area?.overflow) {
       const offset = area.offset, step = Math.max(48, area.end - (area.top || 0) - 64);
@@ -307,7 +313,7 @@ const gameAccess = (() => {
     if (!dirty && last.screen === screen && last.card === overlay && last.count === buttons.length &&
         last.save === S && last.aim === aim && last.opening === opening && last.page === page && last.albumPage === albumPage &&
         last.notice === toastMsg && last.assist === assist && last.thinking === thinking &&
-        last.slides === slides && last.guide === guideRuns && last.error === overlay?.error &&
+        last.slides === slides && last.guide === guideRuns && last.exportIndex === overlay?.exportIndex && last.error === overlay?.error &&
         last.scroll === (overlay ? overlay.scroll : menuScroll?.offset) && last.lesson === overlay?.page &&
         last.width === W && last.height === H && last.left === canvasLeft && last.turn === beforeTurn && last.daily === homeUI.ready &&
         last.purchase === purchase && last.discovery === discovery && last.stickers === stickerEnd &&
@@ -367,7 +373,7 @@ const gameAccess = (() => {
     if (last.error !== overlay?.error && overlay?.error) say(overlay.error);
     last = { context, screen, left: canvasLeft, scroll: overlay ? overlay.scroll : menuScroll?.offset, lesson: overlay?.page, card: overlay, count: buttons.length, save: S, aim, opening, skipping, notice: toastMsg,
       spoken: notice, purchase, discovery, stickers: stickerEnd, page, albumPage,
-      assist, thinking, slides, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
+      assist, thinking, slides, exportIndex: overlay?.exportIndex, guide: guideRuns, error: overlay?.error, width: W, height: H, turn: beforeTurn, daily: homeUI.ready };
     navigation();
   }
 

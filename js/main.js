@@ -3,6 +3,34 @@
    DROP THE BEAN - main: touch input, the frame loop, start-up.
 =================================================================== */
 
+// Even v46 HTML can get this script during takeover. Stop before touching
+// storage. A URL marker works with full/disabled storage and dies on success.
+function checkRelease() {
+  if (typeof location === "undefined") return true; // offline drawing tools have no document URL
+  const url = new URL(location.href), retry = "bean-retry";
+  const mixed = !window.beanStartup || typeof GAME_VERSION === "undefined" || GAME_VERSION < 47 ||
+    typeof welcomePending === "undefined" || (window.LEVELS && !window.V46_SLOTS);
+  if (mixed) {
+    if (!url.searchParams.has(retry)) {
+      url.searchParams.set(retry, "1");
+      location.replace(url.href);
+    }
+    return false;
+  }
+  if (window.beanStartup.failed || ROOM_ITEMS.some(it => !isPiece(it.spot) && typeof THINGS[it.id] !== "function"))
+    return false;
+  if (url.searchParams.has(retry)) {
+    url.searchParams.delete(retry);
+    window.history?.replaceState(null, "", url.href);
+  }
+  return true;
+}
+if (!checkRelease()) {
+  const message = document.getElementById("startup");
+  if (message) message.hidden = false;
+  throw Error("Incomplete game files");
+}
+
 let canvasLeft = 0;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -12,6 +40,7 @@ function resize() {
   cv.style.marginLeft = canvasLeft + "px"; cv.style.width = W + "px";
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  roomPaint.clear();
   layout();
 }
 window.addEventListener("resize", resize);
@@ -43,6 +72,7 @@ cv.addEventListener("pointerdown", e => {
   if (document.activeElement && document.activeElement !== document.body && document.activeElement.blur) document.activeElement.blur();   // tapping the game closes the keyboard
   lastInput = time;
   exitFrame = null;
+  checkpointDrag();
   drag = null;
   press = { at: time, id: e.pointerId, x: (e.clientX - canvasLeft), y: e.clientY, moved: false, overlay };
   // A press that began under a notice or before a confirmation was
@@ -122,6 +152,7 @@ function activateButton(hit) {
   }
 }
 function release() {
+  checkpointDrag();
   if (typeof strokeAt !== "undefined") strokeAt = null;
   wakeSound();                                        // an iPhone only lets sound start as a finger lifts
   if (drag && beds.includes(drag.bed)) { drag.bed.dropT = time; sfx.drop(); }   // put down: a little squish and a soft thud
@@ -163,6 +194,7 @@ cv.addEventListener("wheel", e => {
 cv.addEventListener("pointerup", e => { if (ours(e)) release(); });
 cv.addEventListener("pointercancel", e => {
   if (!ours(e)) return;
+  checkpointDrag();
   drag = null; press = null; chapDrag = null; rowDrag = null;
   shopDrag = null; shopVel = 0;
   if (typeof chapVel !== "undefined") chapVel = 0;
@@ -370,7 +402,7 @@ function render() {
   if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
   particlesDrawn = 0;
-  if (opening && (S.calm || opening.t < 1.9)) { drawOpening(opening.t); return; }
+  if (opening && (S.calm || opening.t < 1.9)) { drawOpening(opening.t); window.beanDrawn?.(); return; }
   drawBackground();
   ctx.save();
   if (!S.calm && hasTabs()) ctx.translate(0, 7 * easeInOutSine(fade));
@@ -411,9 +443,9 @@ function render() {
 
   placeBox(nameInput, screen === "mycat" && !overlay && nameBox);
   placeBox(playerInput, screen === "backup" && !overlay && playerBox);
-  placeBox(codeBox, screen === "backup" && !overlay && codeBoxAt);
+  placeBox(codeBox, overlay?.exportIndex != null ? overlay.codeBox : screen === "backup" && !overlay && codeBoxAt);
   placeBox(restoreBox, screen === "backup" && !overlay && restoreBoxAt);
-  window.beanDrawn?.(); // only after the first full screen, past the opening
+  window.beanDrawn?.();
   if (typeof gameAccess !== "undefined") gameAccess.sync();
 }
 
@@ -530,9 +562,8 @@ function adoptNewSave() {
       if (!head.stored && head.raw !== null) return; // keep damaged data for recovery
       if (!head.stored && !head.readable && emptyGame(S) && !S.setup) return;
       const body = saveBody(S);
-      const merged = (!head.stored || (emptyGame(head.game) && !emptyGame(S)) ||
-        body !== origin?.clean || screen === "game" ||
-        S.legacyChapterStickers > head.game.legacyChapterStickers) && writeSave(head, body);
+      // Even an idle tab may have the last copy of a win after eviction.
+      const merged = writeSave(head, body);
       const incoming = overlay?.kind === "loadsave" && !overlay.key ? overlay : null;
       if (incoming) {
         incoming.error = "Save changed. Please compare again.";
@@ -540,15 +571,15 @@ function adoptNewSave() {
       }
       if (!merged) {
         // A lock requested on Home can arrive after the first move.
-        if (screen === "game") { savePending = true; return; }
+        if (screen === "game" && (press || head.game.generation <= S.generation)) { savePending = true; return; }
         const next = currentSave();
-        if (!next.stored || (emptyGame(next.game) && !emptyGame(S))) return;
+        if (!next.stored) return;
         switchSavedGame(next.game, incoming);
         saveBlocked = savePending = false;
         if (!incoming && !saveKeys(conflictPrefix).length) toast(refundMessage() || "Opened your newer save.");
       }
     }
-    if (overlay?.choices && overlay.key && localStorage.getItem(overlay.key) !== overlay.pair) {
+    if (overlay?.records && (overlay.head !== localStorage.getItem(SAVE_KEY) || changedChoices(overlay))) {
       overlay = null;
       buttons = [];
     }
@@ -564,19 +595,37 @@ window.addEventListener("storage", e => {
   savePending = true;
   if (e.key === null || (e.key === SAVE_KEY && e.newValue === null)) {
     try {
-      if (localStorage.getItem(SAVE_KEY) === null) {
-        if (screen === "game" && !assist) saveProgress();
-        else if (!emptyGame(S) || S.setup) save();
+      if (localStorage.getItem(SAVE_KEY) === null || screen === "game") {
+        const saved = screen === "game" && !assist ? saveProgress() : (!emptyGame(S) || S.setup) && save();
+        if (saved?.then) saved.then(ok => { if (ok) recoverPhoto(); });
+        else if (saved) recoverPhoto();
         return;
       }
     } catch (err) { saveFailed(); return; }
   }
-  if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave")) adoptNewSave();
+  if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave" ||
+      (e.key === SAVE_KEY && storedSave(e.newValue)?.generation > S.generation))) adoptNewSave();
 });
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else adoptNewSave(); });
 window.addEventListener("pageshow", adoptNewSave);
 window.addEventListener("pagehide", saveOnHide);
-if (levelsReady) adoptNewSave();
+function checkStorage() {
+  if (document.hidden || saveWriters || press || drag || assist || overlay?.saving) return;
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw === null && (S.setup || !emptyGame(S))) saveProgress();
+    else if (raw !== saveOrigins.get(S)?.raw) {
+      const disk = storedSave(raw);
+      if (disk?.generation > S.generation || (screen === "home" && !overlay)) adoptNewSave();
+      else if (disk && disk.revision <= S.revision && screen === "game") saveProgress();
+    }
+    if (roomPhotoData && !localStorage.getItem(PHOTO_KEY)) recoverPhoto();
+  } catch (e) { saveFailed(); }
+}
+if (levelsReady) {
+  adoptNewSave();
+  setInterval(checkStorage, 5000);
+}
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
 
 // Ask the phone to keep this game's saved data even when space runs low.
@@ -604,6 +653,12 @@ const updateHome = () => levelsReady && screen === "home" && !overlay && !press 
 const updateCanOpen = () => updateHome() && !saveWarned;
 async function savedForUpdate() {
   if (!updateHome()) return false;
+  try {
+    if (saveKeys(conflictPrefix).length || saveKeys(pendingPrefix).length) {
+      await adoptNewSave();
+      if (!updateHome() || saveKeys(conflictPrefix).length || saveKeys(pendingPrefix).length) return false;
+    }
+  } catch (e) { return saveFailed(); }
   const owner = S, epoch = saveEpoch;
   // A failed save can retry here, but never let a failed or stale retry reload.
   if (!await save(null, null, true) || owner !== S || epoch !== saveEpoch || !updateCanOpen()) return false;
@@ -632,6 +687,22 @@ try {
 // On a real https address, keep a copy on the phone so it opens with no internet.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   const shell = navigator.serviceWorker, updating = !!shell.controller;
+  shell.addEventListener("message", async e => {
+    if (e.data !== "prepare-update" || !e.ports[0]) return;
+    const port = e.ports[0];
+    port.postMessage("saving");
+    if (await savedForUpdate() && updateCanOpen()) port.postMessage("ready and saved");
+    else {
+      // A busy or full page has a veto. Ask the waiting worker to check
+      // all clients again once we can actually leave this game.
+      const retry = setInterval(async () => {
+        if (e.source.state === "redundant" || e.source.state === "activated") return clearInterval(retry);
+        if (e.source.state !== "installed" || !await savedForUpdate() || !updateCanOpen()) return;
+        clearInterval(retry);
+        e.source.postMessage("check-pages");
+      }, 5000);
+    }
+  });
   shell.addEventListener("controllerchange", () => { if (updating) takeUpdate(); });
   shell.register("sw.js", { updateViaCache: "none" }).then(reg => {
     // A Home Screen game can stay open for days. Look again when she comes back,

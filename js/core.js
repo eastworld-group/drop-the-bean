@@ -444,7 +444,7 @@ function cleanShop(shop = {}) {
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function fixTextSize(n) { return n === 1 || n === 2 ? n : 0; }
 function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-  return { stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
+  return { generation: 0, spent: 0, stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
     neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, textSize: 0, shapes: false, calm,
     daily: { last: "", streak: 0 }, setup: false, firstPlay: false, shapesSeen: false, keepsakesSeen: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
@@ -513,6 +513,19 @@ function refittedBoard(i) {
   const n = i + 1;
   return n >= 180 && n <= 995 && n % 5 === 0 && n % 25 !== 0 &&
     n !== 505 && n !== 705 && n !== 905;
+}
+// One letter per moved board, in the original slot order (tools/rhythm.js).
+const movedSpots = new Map(Array.from(window.REORDERED_LEVELS || [], (n, j) =>
+  [n - 1, Math.floor((n - 1) / 25) * 25 + (window.V46_SLOTS || "").charCodeAt(j) - 97]));
+const oldSpotVersion = i => +[707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1);
+function moveSpot(game, key) {
+  const p = game[key], level = movedSpots.get(p?.level);
+  if (!Number.isInteger(level) || (p.version ?? 0) !== oldSpotVersion(p.level)) return;
+  const next = { ...p, level, version: 2, layout: 1 };
+  if (!cleanSpot(JSON.parse(JSON.stringify(next)))) return; // protectSpots keeps the original
+  game.preservedSpots = [...(Array.isArray(game.preservedSpots) ? game.preservedSpots : []), p];
+  game[key] = next;
+  if (p.daily && game.daily.pick === p.level) game.daily.pick = level;
 }
 const retiredSpot = p => p && refittedBoard(p.level) && p.layout === undefined && [0, 1].includes(p.version ?? 0);
 function dropRetiredSpots(game) {
@@ -619,7 +632,7 @@ function parseSave(raw) {
   const count = n => Number.isSafeInteger(n) && n >= 0;
   if (!record(v) || !record(v.stars) || !count(v.coins) ||
       !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
-      ("revision" in v && !count(v.revision)) || ("writer" in v && typeof v.writer !== "string") ||
+      ["generation", "spent", "revision"].some(k => k in v && !count(v[k])) || ("writer" in v && typeof v.writer !== "string") ||
       ("timer" in v && typeof v.timer !== "boolean") ||
       ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
   // Pending writes merge two parsed snapshots before either is unpacked.
@@ -706,6 +719,7 @@ function unpackSave(got, raw) {
   base.mem = cleanMem(base.mem);
   // Also handle direct imports before protectSpots archives unknown boards.
   dropRetiredSpots(base);
+  for (const key of ["spot", "dailySpot"]) moveSpot(base, key);
   const original = { spot: base.spot, dailySpot: base.dailySpot };
   for (const key of ["spot", "dailySpot"]) {
     if (base[key] && boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level)) base[key] = null;
@@ -816,24 +830,28 @@ function requestSaveLock(work) {
     }).catch(saveFailed);
   } catch (e) { return saveFailed(); }
 }
-const preferences = ["shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
+const preferences = ["player", "names", "shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
 const outfit = ["hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
-  // Apply the same migrations as Continue, including opaque boards. Sort
-  // object keys only. Array order matters for moves and undo history.
+  // Apply Continue migrations. Sort sets, never move lists or Undo history.
   const input = opaqueSpots.has(game) ? JSON.parse(saveBody(game)) : { ...game };
   const data = JSON.parse(saveBody(unpackSave(input, null)));
+  for (const list of [data.cats, data.hats, data.necks, data.room.own, data.twists]) list.sort();
+  for (const p of [data.spot, data.dailySpot]) if (p) {
+    if (Array.isArray(p.opened)) p.opened.sort();
+    if (Array.isArray(p.rescued)) p.rescued.sort();
+  }
   delete data.stats.time;
   delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
   for (const key of [...preferences, ...outfit, "revision", "writer"]) delete data[key];
-  return JSON.stringify(data, (key, value) => value && typeof value === "object" && !Array.isArray(value)
+  return JSON.stringify(data, (key, value) => key === "seed" ? undefined : value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value);
 }
 // A new tab can finish setup or visit Levels before it sees the real game.
 function emptyGame(g) {
-  if (Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
+  if (g.spent || Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
   const defaults = freshSave();
   return g.coins === defaults.coins && !g.purr && !g.daily?.last && !g.gift?.waiting &&
     !g.room?.own?.length && !g.hats?.length && !g.necks?.length && !g.cats?.length &&
@@ -849,7 +867,7 @@ function withPreferences(progress, base, local, remote) {
   out.track = fixTrack(out.track);
   out.quietMusic = out.quietMusic === true;
   out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
-  out.stats = { ...progress.stats, time: Math.max(local.stats.time, remote.stats.time),
+  out.stats = { ...progress.stats, time: Math.max(base.stats.time, local.stats.time, remote.stats.time),
     bestChain: Math.max(...[base, local, remote].map(g => cleanChain(g.stats.bestChain))) };
   const hero = choose(base.hero, local.hero, remote.hero);
   if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
@@ -872,37 +890,85 @@ function currentSave() {
   const game = unpackSave(readable && { ...readable }, raw);
   return { raw, stored, readable, game, body: saveBody(game) };
 }
+// Reserve room for the primary and .good. Never evict an undecided branch.
+// A full archive takes the same path as a quota error: keep the live game.
+const archiveLimit = 1500000;
+function archive(key, text) {
+  const keys = saveKeys(SAVE_KEY + ".").filter(k => k !== SAVE_KEY + ".good" && k !== key);
+  if (keys.length >= 12 || keys.reduce((n, k) => n + localStorage.getItem(k).length, text.length) > archiveLimit)
+    throw Error("Recovery space full");
+  verifiedWrite(key, text);
+}
+// If even the archive won't fit, leave both the live game and primary
+// untouched. The same comparison can export either without a write.
+let liveConflict = null;
 function keepConflict(local, remote) {
-  const pair = JSON.stringify({ local, remote });
+  const left = progressOf(local), right = progressOf(remote);
+  let replace;
   for (const key of saveKeys(conflictPrefix)) {
     try {
       const old = JSON.parse(localStorage.getItem(key));
-      if (old.local && progressOf(old.local) === progressOf(local) && progressOf(old.remote) === progressOf(remote)) return;
-    } catch (e) { /* an unreadable copy is never replaced */ }
+      if (!old.local || (old.local.generation || 0) !== local.generation) continue;
+      const a = progressOf(old.local), b = progressOf(old.remote);
+      if ((a === left && b === right) || (a === right && b === left)) return;
+      // Only supersede our own branch if it has advanced from the same base.
+      if (old.branch === saveWriter && old.local.revision === local.revision && b === right &&
+          covers(local, old.local) && a !== left) replace = key;
+    } catch (e) { /* offerConflict quarantines unreadable records */ }
   }
-  verifiedWrite(snapshotKey(conflictPrefix), pair);
+  const pair = JSON.stringify({ local, remote, branch: saveWriter });
+  try {
+    archive(replace || snapshotKey(conflictPrefix), pair);
+    liveConflict = null;
+  } catch (e) {
+    liveConflict = pair;
+    if (screen === "home" && !overlay && !press) offerConflict();
+    throw e;
+  }
   savePending = true;
 }
+// A purchase lowers the balance, but never the total earned or spent.
+// Revisions alone cannot order branches after a wipe or an older .good.
+function covers(a, b) {
+  const spent = g => g.spent || 0;
+  return spent(a) >= spent(b) && a.coins + spent(a) >= b.coins + spent(b) &&
+    Object.keys(b.stars).every(i => a.stars[i] >= b.stars[i]) &&
+    Object.keys(b.perfect || {}).every(i => a.perfect?.[i]) &&
+    ["cats", "hats", "necks", "notes", "chests"].every(k => (b[k] || []).every(id => a[k]?.includes(id))) &&
+    (b.room?.own || []).every(id => a.room?.own?.includes(id)) &&
+    (a.purr || 0) >= (b.purr || 0) && (!b.feather || a.feather);
+}
 function mergeGame(base, local, remote) {
-  // Cleared storage is not an incoming branch. A confirmed restore goes
-  // through publish directly, never through this automatic choice.
-  if (!remote) return { result: local, incoming: false };
+  if (!remote || (local.generation || 0) > (remote.generation || 0)) return { result: local, incoming: false };
+  if ((remote.generation || 0) > (local.generation || 0)) return { result: remote, incoming: true };
   const a = progressOf(base), b = progressOf(local), c = progressOf(remote);
-  if (a !== c && emptyGame(remote) && !emptyGame(local)) return { result: local, incoming: false };
-  const conflict = a !== b && a !== c && b !== c;
-  const incoming = b !== c && (a === b || conflict || (emptyGame(local) && !emptyGame(remote)));
-  const result = withPreferences(incoming ? remote : local, base, local, remote);
-  if (conflict) keepConflict(local, remote);
-  return { result, incoming };
+  // Equal play stays on disk as-is, even if these cats have different seeds.
+  if (b === c) return { result: withPreferences(remote, base, local, remote), incoming: false };
+  const localHasAll = covers(local, remote), remoteHasAll = covers(remote, local);
+  let incoming;
+  if (emptyGame(remote) && !emptyGame(local)) incoming = false;
+  else if (emptyGame(local) && !emptyGame(remote)) incoming = true;
+  else if (a === c && localHasAll) incoming = false;
+  else if (a === b && remoteHasAll && remote.revision >= local.revision) incoming = true;
+  else if (a === b && localHasAll && !remoteHasAll && remote.revision < local.revision) incoming = false;
+  else {
+    keepConflict(local, remote);
+    incoming = remoteHasAll || !localHasAll;
+  }
+  return { result: withPreferences(incoming ? remote : local, base, local, remote), incoming };
 }
 // Only called under the writer lock. A failed replacement leaves the old
 // primary in place. Keep a verified copy before the atomic setItem as well.
-function publish(head, body) {
-  const check = parseSave(body);
-  const revision = (head.game.revision || 0) + (!head.stored && head.game.revision ? 2 : 1);
+function publish(head, body, floor = 0, check = parseSave(body)) {
+  // Recreating a wiped, unchanged save must not manufacture a newer turn.
+  const base = saveOrigins.get(S)?.clean;
+  const unchanged = !head.readable && head.raw === null && floor && base &&
+    (body === base || progressOf(check) === progressOf(parseSave(base)));
+  const revision = unchanged ? floor : Math.max(floor || 0, head.game.revision || 0) + (!head.stored && head.game.revision ? 2 : 1);
   if (!Number.isSafeInteger(revision) || !check.pu || !POWERUPS.every(p => p.id in check.pu))
     throw new Error("Incomplete save");
-  const next = JSON.stringify({ ...check, revision, writer: saveWriter });
+  // body is already serialized and checked. Avoid encoding the Undo history twice.
+  const next = body.slice(0, -1) + ',"revision":' + revision + ',"writer":' + JSON.stringify(saveWriter) + '}';
   if (head.stored) verifiedWrite(SAVE_KEY + ".good", head.raw);
   else keepBroken(head.raw);
   verifiedWrite(SAVE_KEY, next);
@@ -913,7 +979,7 @@ function publish(head, body) {
   saveBlocked = saveWarned = false;
   if (saveNotice === saveWarning || saveNotice === openWarning) saveNotice = "";
   clearSaveWarning();
-  return { raw: next, clean: body, revision, writer: saveWriter };
+  return { raw: next, clean: body, revision, writer: saveWriter, verified: true };
 }
 let clearSaveWarning = () => {}; // installed when the toast queue is available
 function remember(game, origin) {
@@ -928,7 +994,7 @@ function reconcilePending() {
   const origin = saveOrigins.get(S);
   if (keys.length && origin?.raw && !emptyGame(S)) {
     const head = currentSave(), base = parseSave(origin.clean);
-    if (head.raw === null && !emptyGame(base)) remember(S, publish(head, origin.clean));
+    if (head.raw === null && !head.readable && !emptyGame(base)) remember(S, publish(head, origin.clean, origin.revision));
   }
   for (const key of keys) {
     let base, local;
@@ -936,6 +1002,7 @@ function reconcilePending() {
       const record = JSON.parse(localStorage.getItem(key));
       base = parseSave(record.base);
       local = parseSave(record.body);
+      local.revision = record.revision || 0;
       if (!base.stats || !local.stats || !local.pu) throw Error("Incomplete snapshot");
     } catch (e) {
       saveFailed();
@@ -943,19 +1010,24 @@ function reconcilePending() {
     }
     const head = currentSave();
     if (!head.stored && head.raw !== null && !head.game.revision) continue;
-    // .good is a fallback, not evidence that another tab made a newer save.
-    const compare = head.stored || (head.readable && emptyGame(local));
-    const { result } = mergeGame(base, local, compare ? parseSave(head.body) : null);
+    const remote = head.readable ? { ...parseSave(head.body), revision: head.game.revision || 0 } : null;
+    const { result } = mergeGame(base, local, remote);
     const merged = saveBody(result);
-    if (!head.stored || merged !== head.body) publish(head, merged);
+    if (!head.stored || merged !== head.body) publish(head, merged, local.revision);
     localStorage.removeItem(key); // immutable, and either committed or archived
   }
 }
-function save(restored = null, card = null, verify = false) {
+let checkpointNumber = 0;
+function changedChoices(card) {
+  return card?.records && (card.records.some(([key, raw]) => localStorage.getItem(key) !== raw) ||
+    saveKeys(conflictPrefix).some(key => !card.keys.includes(key)));
+}
+function save(restored = null, card = null, verify = false, checkpoint = false) {
   if (!levelsReady || (saveBlocked && !restored && !Object.keys(S.stars).length)) return false;
   const owner = S, epoch = saveEpoch, submitted = saveOrigins.get(S);
+  const point = checkpoint ? ++checkpointNumber : 0;
   // Save the requested point even if play continues before the lock arrives.
-  let body;
+  let body, data;
   try {
     const game = restored || S;
     // Only live attempts from saveProgress get the new marker. Never stamp
@@ -965,7 +1037,7 @@ function save(restored = null, card = null, verify = false) {
       if (p && refittedBoard(p.level)) p.layout = 1;
     }
     body = saveBody(game);
-    const data = parseSave(body);
+    data = parseSave(body);
     for (const key of ["spot", "dailySpot"]) {
       if (game[key] && !cleanSpot(data[key])) throw Error("Incomplete board");
     }
@@ -977,28 +1049,45 @@ function save(restored = null, card = null, verify = false) {
       const raw = localStorage.getItem(SAVE_KEY);
       const missing = raw === null || (raw !== submitted?.raw && emptyGame(storedSave(raw) || freshSave()));
       if (body !== base || (missing && !emptyGame(S))) {
-        const text = JSON.stringify({ base, body });
+        const text = JSON.stringify({ base, body, revision: submitted?.revision || 0 });
         if (localStorage.getItem(lastPending) !== text) {
-          lastPending = snapshotKey(pendingPrefix);
-          verifiedWrite(lastPending, text);
+          const previous = lastPending;
+          const key = snapshotKey(pendingPrefix);
+          archive(key, text);
+          lastPending = key;
+          if (previous && localStorage.getItem(previous) && JSON.parse(localStorage.getItem(previous)).base === base)
+            localStorage.removeItem(previous);
         }
       }
       return true;
     } catch (e) { return saveFailed(); }
   }
   return saveLock(() => {
-    if (owner !== S || epoch !== saveEpoch) return false;
+    if (owner !== S || epoch !== saveEpoch || (point && point !== checkpointNumber)) return false;
     reconcilePending();
-    const head = currentSave(), origin = saveOrigins.get(S);
+    const origin = saveOrigins.get(S);
+    // The usual drag has the same verified parent. No need to unpack it again.
+    if (!restored && !verify && origin === submitted && origin?.verified &&
+        localStorage.getItem(SAVE_KEY) === origin.raw) {
+      if (body !== origin.clean || saveWarned)
+        remember(S, publish({ raw: origin.raw, stored: true, game: origin }, body, 0, data));
+      return true;
+    }
+    const head = currentSave();
     if (restored) {
-      if (head.raw !== (submitted?.raw ?? null) || (card?.key && localStorage.getItem(card.key) !== card.pair)) {
+      if (head.raw !== (card?.head !== undefined ? card.head : submitted?.raw ?? null) ||
+          changedChoices(card)) {
         if (card) card.conflicted = true;
         savePending = true;
         return false;
       }
-      remember(restored, publish(head, body));
-      if (card?.key) {
-        try { localStorage.removeItem(card.key); } catch (e) { /* a duplicate prompt is safer than losing a copy */ }
+      if (card && card !== overlay) return false;
+      const generation = Math.max(S.generation, head.game.generation) + 1;
+      remember(restored, publish(head, saveBody({ ...data, generation }), S.revision));
+      restored.generation = generation;
+      liveConflict = null;
+      for (const [key] of card?.records || []) {
+        try { localStorage.removeItem(key); } catch (e) { /* stale generations cannot win */ }
       }
       return true;
     }
@@ -1021,16 +1110,17 @@ function save(restored = null, card = null, verify = false) {
 }
 function writeSave(head, body) {
   const origin = saveOrigins.get(S);
-  if (origin?.raw === head.raw || !head.readable || (!head.stored && !emptyGame(S))) {
-    if (body === origin?.clean && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
-    remember(S, publish(head, body));
+  if (origin?.raw === head.raw || !head.readable) {
+    if (body === origin?.clean && !origin.moved && head.stored?.revision && !head.stored.pu?.hammer && !saveWarned) return true;
+    remember(S, publish(head, body, origin?.revision));
     return true;
   }
   const base = parseSave(origin?.clean || saveBody(freshSave()));
-  const local = parseSave(body);
-  const { result, incoming } = mergeGame(base, local, parseSave(head.body));
+  const local = { ...parseSave(body), revision: origin?.revision || 0 };
+  const remote = { ...parseSave(head.body), revision: head.game.revision || 0 };
+  const { result, incoming } = mergeGame(base, local, remote);
   const merged = saveBody(result);
-  const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged);
+  const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged, origin?.revision);
   S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
   for (const key of [...preferences, ...outfit]) {
@@ -1038,7 +1128,9 @@ function writeSave(head, body) {
   }
   S.stats.time = Math.max(S.stats.time, result.stats.time);
   S.stats.bestChain = Math.max(S.stats.bestChain, result.stats.bestChain);
-  remember(S, next);
+  // Cosmetic seeds may differ between the verified disk and live boards.
+  for (const key of [...preferences, ...outfit, "stats", "legacyChapterStickers"]) local[key] = result[key];
+  remember(S, { ...next, clean: saveBody(local) });
   return true;
 }
 let lastPending = "";
@@ -1047,9 +1139,16 @@ function checkBootSpots(version) {
   const origin = saveOrigins.get(S);
   if (!origin) return;
   protectSpots(S, origin.bootSpots);
+  const old = storedSave(origin.raw)?.spot;
+  if (S.spot && old && old.level !== S.spot.level && !saveNotice)
+    saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
   delete origin.bootSpots;
   origin.clean = saveBody(S);
-  if (hammerRefunds.has(S)) save();
+  if (hammerRefunds.has(S) || (old && S.spot && old.level !== S.spot.level)) {
+    // Persist the validated move once, retaining the original in preservedSpots.
+    origin.moved = true;
+    save();
+  }
 }
 
 /* ---------- backup code ----------
@@ -1073,42 +1172,42 @@ function unpackBits(str, max) {
   return out;
 }
 
-function makeCode() {
+function makeCode(game = S) {
   let n = 0, np = 0;
-  for (const k in S.stars) n = Math.max(n, Number(k) + 1);
-  for (const k in S.perfect) np = Math.max(np, Number(k) + 1);
+  for (const k in game.stars) n = Math.max(n, Number(k) + 1);
+  for (const k in game.perfect) np = Math.max(np, Number(k) + 1);
   const stars = new Uint8Array(Math.ceil(n / 4));                    // two bits per level
-  for (let i = 0; i < n; i++) stars[i >> 2] |= (S.stars[i] || 0) << ((i & 3) * 2);
+  for (let i = 0; i < n; i++) stars[i >> 2] |= (game.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
-  for (let i = 0; i < np; i++) if (S.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: S.player || "", s: b64(stars), pf: b64(perfect), c: S.coins, u: [S.pu.hint, S.pu.snooze, S.pu.treat, 0, S.pu.peek, S.pu.swipe, S.pu.bell], pr: S.purr, pg: S.peekGift ? 1 : 0, hg: S.hammerGot ? 1 : 0,
-    h: S.hero, ck: S.cats, n: S.names, t: S.hat, o: S.hats, nk: S.neck, ns: S.necks, w: S.wear, d: [S.daily.last, S.daily.streak],
-    x: [S.sound ? 1 : 0, S.music ? 1 : 0, S.track, S.meow || 0, S.timer ? 1 : 0, S.shapes ? 1 : 0, S.calm ? 1 : 0, S.quietMusic ? 1 : 0] };
-  if (S.textSize) data.x.push(S.textSize);
-  if (S.shapesSeen || S.keepsakesSeen || S.firstPlay) data.intro = +S.shapesSeen + 2 * S.keepsakesSeen + 4 * S.firstPlay;
-  if (Number.isInteger(S.daily.zone)) data.d.push(S.daily.zone);
+  for (let i = 0; i < np; i++) if (game.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
+  const data = { v: 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
+    h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
+    x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
+  if (game.textSize) data.x.push(game.textSize);
+  if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
+  if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
   const own = new Uint8Array(ROOM_OWN_BYTES);
-  for (const id of S.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
+  for (const id of game.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
   data.rm = b64(own);
-  const spotNums = list => list.map(spot => { const it = roomItem(S.room.put[spot]); return it ? it.n : -1; });
+  const spotNums = list => list.map(spot => { const it = roomItem(game.room.put[spot]); return it ? it.n : -1; });
   data.rp = spotNums(ROOM_SPOTS);
   data.rk = spotNums(KITCHEN_SPOTS);                                 // the Kitchen and the Garden, the same way
   data.rg = spotNums(GARDEN_SPOTS);
-  data.nr = packBits(S.notes);                                       // love notes read, one bit per chapter
-  data.cs = packBits(S.chests);                                      // chapter chests opened
-  data.lc = S.legacyChapterStickers;                                 // include zero to prevent another migration
-  if (S.mem && Object.keys(S.mem).length) data.mem = cleanMem(S.mem);
-  data.gf = [S.gift.last, S.gift.day, S.gift.weeks];
-  if (S.gift.waiting) data.gf.push(S.gift.waiting);
-  if (S.xmasGift) data.xg = S.xmasGift;
-  data.st = [S.stats.cats, Math.floor(S.stats.time), S.stats.best, S.stats.gifts, S.stats.bestChain];
-  data.ro = [S.roll, S.rollBest];                                    // perfect levels in a row: now, and the best
-  data.tw = packBits(S.twists);                                      // twist cards seen
-  data.rx = S.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
-  if (S.favorites.length) data.fav = S.favorites;
-  data.shop = cleanShop(S.shop);
-  if (S.feather) data.ft = 1;
+  data.nr = packBits(game.notes);                                       // love notes read, one bit per chapter
+  data.cs = packBits(game.chests);                                      // chapter chests opened
+  data.lc = game.legacyChapterStickers;                                 // include zero to prevent another migration
+  if (game.mem && Object.keys(game.mem).length) data.mem = cleanMem(game.mem);
+  data.gf = [game.gift.last, game.gift.day, game.gift.weeks];
+  if (game.gift.waiting) data.gf.push(game.gift.waiting);
+  if (game.xmasGift) data.xg = game.xmasGift;
+  data.st = [game.stats.cats, Math.floor(game.stats.time), game.stats.best, game.stats.gifts, game.stats.bestChain];
+  data.ro = [game.roll, game.rollBest];                                    // perfect levels in a row: now, and the best
+  data.tw = packBits(game.twists);                                      // twist cards seen
+  data.rx = game.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
+  if (game.favorites.length) data.fav = game.favorites;
+  data.shop = cleanShop(game.shop);
+  if (game.feather) data.ft = 1;
   const body = b64(new TextEncoder().encode(JSON.stringify(data)));
   return "BEAN-" + body + "-" + codeSum(body);
 }
@@ -1153,10 +1252,11 @@ function readCode(text) {
     const perfect = unb64(String(d.pf || ""));
     for (let i = 0; i < perfect.length * 8 && i < limit; i++) if (out.stars[i] && (perfect[i >> 3] >> (i & 7)) & 1) out.perfect[i] = 1;
   } catch (e) { out.perfect = {}; }
-  out.coins = count(d.c, 999999);
+  out.coins = count(d.c, Number.MAX_SAFE_INTEGER);
   const u = Array.isArray(d.u) ? d.u : [];
   // The fourth slot and hg keep codes readable both ways, even on an older phone.
-  out.pu = { hint: count(u[0], 999), snooze: count(u[1], 999), treat: count(u[2], 999), hammer: count(u[3], 999), peek: count(u[4], 999), swipe: count(u[5], 999), bell: count(u[6], 999) };
+  out.pu = Object.fromEntries(["hint", "snooze", "treat", "hammer", "peek", "swipe", "bell"].map((id, i) =>
+    [id, count(u[i], id === "hammer" ? 999 : Number.MAX_SAFE_INTEGER)]));
   out.purr = cleanPurr(d.pr);                         // older codes have no jar yet: it starts empty
   out.peekGift = d.pg === 1;
   out.hammerGot = d.hg === 1;

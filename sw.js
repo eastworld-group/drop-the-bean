@@ -28,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "df6e832f5c65f54585cdc9f4d50df758064a97cec0ba626b177503f9fc944d7e";
+const MANIFEST_HASH = "e05e183bd45668e9065e9811879365558c181572a6ac038aff8fc6aa67a62888";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -199,16 +199,29 @@ async function repair() {
   }
 }
 self.addEventListener("message", e => {
+  if (e.data === "check-pages") { e.waitUntil(takeOver()); return; }
   if (e.data !== "repair-shell" || !e.ports[0]) return;
   e.waitUntil(repair().then(() => e.ports[0].postMessage(true), () => e.ports[0].postMessage(false)));
 });
-// A phone can keep a forgotten tab open for weeks, and a waiting release would
-// wait with it. Every byte is verified by now, so step in. Give a page that is
-// still opening a moment to finish loading its own, older set of files first.
+// v46 cannot acknowledge a save. Give it time to finish loading and
+// use a five-second Peek. A newer page can explicitly withhold consent.
+function ready(client) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    let legacy = true;
+    const done = ok => { clearTimeout(timer); channel.port1.close(); resolve(ok); };
+    const timer = setTimeout(() => done(legacy), 10000);
+    channel.port1.onmessage = e => {
+      legacy = false;
+      if (e.data === "ready and saved") done(true);
+    };
+    try { client.postMessage("prepare-update", [channel.port2]); }
+    catch (e) { /* closed or legacy client */ }
+  });
+}
 async function takeOver() {
   const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  if (open.length) await new Promise(resolve => setTimeout(resolve, WAIT));
-  await self.skipWaiting();
+  if ((await Promise.all(open.map(ready))).every(Boolean)) await self.skipWaiting();
 }
 self.addEventListener("install", e => { e.waitUntil(install().then(takeOver)); });
 // A new version clears out the old game files. Music found in an old store is moved into

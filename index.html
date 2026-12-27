@@ -72,12 +72,29 @@
 <script>
 (() => {
   const message = document.getElementById("startup");
+  // A missing script cannot be repaired by a successful Home paint.
+  const boot = window.beanStartup = { failed: false };
   const show = () => { message.hidden = false; };
-  const failed = e => { if (e.target?.tagName === "SCRIPT" || e.error) show(); };
-  const timer = setTimeout(show, 12000);
+  const failed = e => {
+    if (e.target?.tagName === "SCRIPT" || e.error) { boot.failed = true; show(); }
+  };
+  let timer, started, left = 12000;
+  function visible() {
+    clearTimeout(timer);
+    if (started !== undefined) left -= performance.now() - started;
+    started = undefined;
+    if (!document.hidden) {
+      started = performance.now();
+      timer = setTimeout(show, Math.max(0, left));
+    }
+  }
+  visible();
+  document.addEventListener?.("visibilitychange", visible);
   window.addEventListener("error", failed, true);
   window.beanDrawn = () => {
+    if (boot.failed) return;
     clearTimeout(timer);
+    document.removeEventListener?.("visibilitychange", visible);
     window.removeEventListener("error", failed, true);
     message.hidden = true;
     delete window.beanDrawn;

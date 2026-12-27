@@ -284,7 +284,7 @@ const PATTERNS = {
    Only the item number travels with a backup. The frame reads a small local
    JPEG, never a URL from a save. The original file is only used for decoding. */
 const PHOTO_KEY = "dropthebean.photo", PHOTO_LIMIT = 40000;
-let roomPhoto = null, photoInput = null, photoRequest = 0, realBean = null;
+let roomPhotoData = "", roomPhoto = null, photoInput = null, photoRequest = 0, realBean = null;
 function photoImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -299,7 +299,7 @@ async function loadRoomPhoto() {
     const data = localStorage.getItem(PHOTO_KEY);
     if (!data || data.length > PHOTO_LIMIT || !data.startsWith("data:image/jpeg;base64,")) return;
     const img = await photoImage(data);
-    if (request === photoRequest) roomPhoto = img;
+    if (request === photoRequest) { roomPhoto = img; roomPhotoData = data; }
   } catch (e) { /* A missing or unreadable picture leaves the frame empty. */ }
 }
 loadRoomPhoto();
@@ -336,8 +336,17 @@ async function setRoomPhoto(file) {
   if (request !== photoRequest || S !== target) return;
   try { localStorage.setItem(PHOTO_KEY, data); }
   catch (e) { toast(t("photo_full")); return; }
-  roomPhoto = thumbnail;
+  roomPhoto = thumbnail; roomPhotoData = data;
   placeThing("pic", "p_photo");
+}
+// Only the decoded thumbnail she chose for this frame, never the source
+// file or a photo from a backup. Progress gets the first claim on space.
+function recoverPhoto() {
+  if (!roomPhotoData || S.room.put.pic !== "p_photo" || saveWarned) return;
+  try {
+    if (localStorage.getItem(SAVE_KEY) && localStorage.getItem(PHOTO_KEY) === null)
+      verifiedWrite(PHOTO_KEY, roomPhotoData);
+  } catch (e) { toast(t("photo_full")); }
 }
 function pickRoomPhoto() {
   // Stay on the original pointer-up call stack for iPhone Safari.

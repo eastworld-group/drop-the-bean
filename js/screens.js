@@ -1737,6 +1737,10 @@ function openBackup() {
   codeBox.value = makeCode();
   restoreBox.value = "";
   restoreArmed = 0; showCode = false;
+  if (deferredGames.size || liveConflict) {
+    deferredGames.clear();
+    saveLock(() => { if (screen === "backup" && !overlay) offerConflict(); });
+  }
 }
 // "today", "yesterday", "3 days ago"
 function agoText(ms) {
@@ -1800,45 +1804,70 @@ function gotFile(file) {
 }
 // The record remains on disk until a choice is durable. If the primary
 // changed again, both original branches are still available to reopen.
+const deferredGames = new Map();
+function decideLater() {
+  for (const [key, raw] of overlay.records || []) deferredGames.set(key, raw);
+  if (liveConflict) deferredGames.set(null, liveConflict);
+  overlay = null;
+  buttons = [];
+}
 function offerConflict() {
-  for (const key of saveKeys(conflictPrefix)) {
-    const pair = localStorage.getItem(key);
+  const keys = saveKeys(conflictPrefix);
+  if (liveConflict) keys.push(null);
+  for (const key of deferredGames.keys()) if (!keys.includes(key)) deferredGames.delete(key);
+  // A new version reopens the whole comparison. Never discard a deferred
+  // choice the player did not see alongside the new one.
+  const read = key => key ? localStorage.getItem(key) : liveConflict;
+  if (keys.every(key => deferredGames.get(key) === read(key))) return;
+  const records = [], choices = [S], head = localStorage.getItem(SAVE_KEY);
+  const seen = new Set([progressOf(S)]);
+  let badges = S.legacyChapterStickers, best = S.stats.bestChain, played = S.stats.time;
+  for (const key of keys) {
+    const pair = read(key);
+    let copies;
     try {
       const record = JSON.parse(pair);
-      // Also recover single, writer-specific copies made by earlier releases.
-      const copies = record.local ? [record.local, record.remote] : [record];
-      const choices = [S], seen = new Set([progressOf(JSON.parse(saveBody(S)))]);
-      let badges = S.legacyChapterStickers, best = S.stats.bestChain, played = S.stats.time;
-      for (const copy of copies) {
-        const game = unpackSave(parseSave(JSON.stringify(copy)), null);
-        badges = Math.max(badges, game.legacyChapterStickers);
-        best = Math.max(best, game.stats.bestChain);
-        played = Math.max(played, game.stats.time);
-        const data = JSON.parse(saveBody(game)), id = progressOf(data);
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const merged = withPreferences(data, game, game, S);
-        choices.push(unpackSave(merged, null));
-      }
-      if (choices.length === 1) {
-        // Only retire a duplicate against a durable copy, under the writer lock.
-        const head = currentSave();
-        if (!head.stored || head.raw !== saveOrigins.get(S)?.raw || !seen.has(progressOf(parseSave(head.body)))) continue;
-        if (badges > head.game.legacyChapterStickers || best > head.game.stats.bestChain || played > head.game.stats.time) {
-          S.legacyChapterStickers = badges; S.stats.bestChain = best; S.stats.time = played;
-          try { if (!writeSave(head, saveBody(S))) continue; }
-          catch (e) { saveFailed(); continue; }
-        }
-        if (localStorage.getItem(key) === pair) localStorage.removeItem(key);
-        continue;
-      }
-      opening = null;
-      buttons = [];
-      introduced = S;
-      overlay = { kind: "loadsave", key, pair, choices, badges, t: 0, delay: 0, at: time };
-      return;
-    } catch (e) { /* leave an unreadable recovery record intact */ }
+      copies = (record.local ? [record.local, record.remote] : [record]).map(copy =>
+        unpackSave(parseSave(JSON.stringify(copy)), null));
+    } catch (e) {
+      // Keep the exact bytes, outside the update queue. If even a rename
+      // cannot fit, leave the only copy in place and stop retrying.
+      try {
+        verifiedWrite(snapshotKey(SAVE_KEY + ".damaged."), pair);
+        localStorage.removeItem(key);
+      } catch (err) { deferredGames.set(key, pair); }
+      saveNotice = "One spare save was damaged. Your game is still here.";
+      continue;
+    }
+    if (key) records.push([key, pair]);
+    for (const game of copies) {
+      if (game.generation < S.generation) continue;
+      badges = Math.max(badges, game.legacyChapterStickers);
+      best = Math.max(best, game.stats.bestChain);
+      played = Math.max(played, game.stats.time);
+      const id = progressOf(game);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const merged = withPreferences(JSON.parse(saveBody(game)), game, game, S);
+      choices.push(unpackSave({ ...merged, player: game.player, names: game.names, revision: game.revision || 0 }, null));
+    }
   }
+  if (choices.length === 1) {
+    liveConflict = null;
+    if (!records.length || !head || head !== saveOrigins.get(S)?.raw || !storedSave(head)) return;
+    if (badges > S.legacyChapterStickers || best > S.stats.bestChain || played > S.stats.time) {
+      S.legacyChapterStickers = badges; S.stats.bestChain = best; S.stats.time = played;
+      if (!writeSave(currentSave(), saveBody(S))) return;
+    }
+    if (progressOf(loadSave()) !== progressOf(S)) return;
+    for (const [key, pair] of records) if (localStorage.getItem(key) === pair) localStorage.removeItem(key);
+    return;
+  }
+  opening = null;
+  buttons = [];
+  introduced = S;
+  overlay = { kind: "loadsave", head, records, keys, key: records[0]?.[0] || "live", choices, badges, best, played,
+    t: 0, delay: 0, at: time };
 }
 async function useSave(got) {
   const card = overlay?.kind === "loadsave" ? overlay : null, epoch = saveEpoch;
@@ -1846,6 +1875,10 @@ async function useSave(got) {
   if (card) { buttons = []; card.saving = true; card.error = ""; card.conflicted = false; }
   // Even a discarded branch or a pre-migration backup can own a badge.
   got.legacyChapterStickers = Math.max(got.legacyChapterStickers, S.legacyChapterStickers, card?.badges ?? 0);
+  if (card?.choices) {
+    got.stats.bestChain = Math.max(got.stats.bestChain, card.best || 0);
+    got.stats.time = Math.max(got.stats.time, card.played || 0);
+  }
   if (!card?.key) {
     got.saved.at = Date.now();
     got.saved.levels = Object.keys(got.stars).length;
@@ -1859,7 +1892,7 @@ async function useSave(got) {
         card.conflicted || card !== overlay ? "Save changed. Please compare again." :
         "Couldn’t save. Free up space and retry.";
     }
-    if (savePending) adoptNewSave();
+    if (savePending && !saveWarned) adoptNewSave();
     return;
   }
   restoreArmed = 0;
@@ -1869,27 +1902,60 @@ async function useSave(got) {
   sfx.magic();
   if (card?.key) savePending = true; // offer any remaining recovery copies on Home
 }
+function gameDetail(game, choices) {
+  const differs = read => choices.some(g => read(g) !== read(game));
+  for (const spot of ALL_SPOTS) if (differs(g => g.room.put[spot]))
+    return t("rs_" + spot) + " · " + (game.room.put[spot] ? t("ri_" + game.room.put[spot]) : "Empty");
+  for (const k of HEROES) if (differs(g => g.names[k])) return game.names[k] || CATS[k].name;
+  for (const p of POWERUPS) if (differs(g => g.pu[p.id])) return t("pu_" + p.id) + " · " + game.pu[p.id];
+  for (const it of ROOM_ITEMS) if (differs(g => g.room.own.includes(it.id)))
+    return t("ri_" + it.id) + (game.room.own.includes(it.id) ? " · Owned" : " · Not owned");
+  for (let i = 0; i < LEVELS.length; i++) if (differs(g => g.stars[i]))
+    return "Level " + (i + 1) + " · " + counted(game.stars[i] || 0, "star");
+  for (const item of HATS) if (differs(g => g.hats.includes(item.id)))
+    return t("hat_" + item.id) + (game.hats.includes(item.id) ? " · Owned" : " · Not owned");
+  for (const item of NECKS) if (differs(g => g.necks.includes(item.id)))
+    return t("neck_" + item.id) + (game.necks.includes(item.id) ? " · Owned" : " · Not owned");
+  const p = game.spot || game.dailySpot;
+  return p ? counted(p.board.catsLeft || 0, "cat") + " left" : counted(game.purr, "purr");
+}
 function drawConflict(o) {
-  const w = Math.min(336, W - 24), h = 105 + 106 * o.choices.length;
-  const x = (W - w) / 2, y = Math.max(topY, (H - h) / 2);
-  const footer = y + h > H - safeArea().b - 8 ? 68 : 0;
-  scrollCard(x, y, w, h + footer, footer);
-  fitLabel("Which game should we keep?", W / 2, y + 27, 19, w - 20, INK, 900);
-  fitLabel("Only the game you choose will stay.", W / 2, y + 51, 14, w - 20, SOFT, 700);
-  const row = (h - 91) / o.choices.length;
+  const w = Math.min(336, W - 24), x = (W - w) / 2, half = (w - 42) / 2;
+  const setCode = i => {
+    o.exportIndex = i; o.copied = null; buttons = [];
+    codeBox.value = makeCode(i == null ? S : o.choices[i]);
+  };
+  if (o.exportIndex != null) {
+    const i = o.exportIndex, game = o.choices[i], y = Math.max(topY, (H - 272) / 2);
+    card(x, y, w, 272);
+    fitLabel("Game " + (i + 1) + " · " + (game.player || "My game"), W / 2, y + 25, 18, w - 24, INK, 900);
+    fitLabel(o.copied === i ? "Code copied." : "Press and hold to copy your code.", W / 2, y + 50, 14, w - 24);
+    o.codeBox = { x: x + 16, y: y + 65, w: w - 32, h: 64 };
+    backupLimits(y + 149, w - 20);
+    const third = (w - 48) / 3;
+    pillButton(x + 16, y + 201, third, 48, "Back", () => setCode(null), false);
+    pillButton(x + 24 + third, y + 201, third, 48, "Copy", copyCode, true);
+    pillButton(x + 32 + 2 * third, y + 201, third, 48, "Next code", () => setCode((i + 1) % o.choices.length), false);
+    return;
+  }
+  const row = 139, h = 156 + row * o.choices.length, y = Math.max(topY, (H - h) / 2);
+  scrollCard(x, y, w, h, 90);
+  fitLabel("Which game should we keep?", W / 2, y + 25, 19, w - 20, INK, 900);
+  fitLabel("Only the game you choose will stay.", W / 2, y + 48, 14, w - 20, SOFT, 700);
+  o.details ||= o.choices.map(g => gameDetail(g, o.choices));
   o.choices.forEach((game, i) => {
-    const p = game.spot || game.dailySpot;
+    const p = game.spot || game.dailySpot, top = y + 65 + i * row;
     const board = p ? (p.daily ? "Daily " : "Level ") + (p.level + 1) + " · " + counted(p.board.slides, "step") : "No open board";
-    const top = y + 64 + i * row;
-    fitLabel(counted(starSum(game), "star") + " · " + counted(game.coins, "coin"), W / 2, top + 9, 14, w - 18, INK, 800);
-    fitLabel(board, W / 2, top + 30, 14, w - 18, INK, 800);
-    pillButton(x + 24, top + 46, w - 48, Math.min(44, row - 24), i ? "Reopen game " + (i + 1) : "Keep current game",
-      () => useSave(game), i === 0, { label: (i ? "Reopen game " + (i + 1) : "Keep current game") + ", " + counted(starSum(game), "star") + ", " + counted(game.coins, "coin") + ", " + board });
+    const lines = [(game.player || "My game") + " · Save " + (game.revision || 0),
+      counted(starSum(game), "star") + " · " + counted(game.coins, "coin"), board, o.details[i]];
+    lines.forEach((line, j) => fitLabel(line, W / 2, top + 8 + j * 19, j ? 14 : 16, w - 22, INK, j ? 700 : 900));
+    const text = i ? "Reopen game " + (i + 1) : "Keep current game";
+    pillButton(x + 24, top + 79, w - 48, 48, text, () => useSave(game), !i, { label: [text, ...lines].join(", ") });
   });
-  if (o.error) fitLabel(o.error, W / 2, y + h - 17, 14, w - 16, INK, 800);
   const end = y + h - cardFoot();
-  // Closing a short comparison must leave every recovery copy on disk.
-  if (footer) pillButton(x + 24, end + 6, w - 48, 44, "Decide later", () => { overlay = null; }, false);
+  fitLabel(o.error || "You can compare again in Name and saving.", W / 2, end - 78, 14, w - 20, INK, 700);
+  pillButton(x + 16, end - 61, half, 48, "Decide later", decideLater, false);
+  pillButton(W / 2 + 5, end - 61, half, 48, "Export", () => setCode(0), false);
   if (o.saving || time - o.at < 0.3) buttons = [];
 }
 const cardWake = o => S.calm || o.skipped ? 1 : easeInOutSine(cardAge(o) / 0.26);
@@ -1914,18 +1980,20 @@ function drawLoadCard() {
 }
 
 async function copyCode() {
-  const code = makeCode(), owner = S, levels = Object.keys(S.stars).length;
+  const card = overlay?.exportIndex != null ? overlay : null;
+  const code = makeCode(card ? card.choices[card.exportIndex] : S), owner = S, levels = Object.keys(S.stars).length;
   codeBox.value = code;
   let copied = false;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(code); copied = true; }
   } catch (e) { /* try the older way below */ }
-  if (owner !== S) return;
+  if (owner !== S || (card && (card !== overlay || code !== codeBox.value))) return;
   if (!copied) {
-    codeBox.focus(); codeBox.select();
+    codeBox.focus(); codeBox.select?.();
     try { copied = document.execCommand("copy"); } catch (e) { /* she can still copy by hand */ }
     codeBox.blur();
   }
+  if (card) { card.copied = copied ? card.exportIndex : null; return; }
   if (!copied) { showCode = true; toast("Press and hold your code to copy it."); return; }
   markSaved(owner, levels); toast(t("saved_copy"));
 }
@@ -1940,9 +2008,10 @@ function backupLimits(y, w) {
   fitLabel(t("backup_skip"), W / 2, y, 14, w, SOFT, 700);
   fitLabel(t("backup_photo"), W / 2, y + 21, 14, w, SOFT, 700);
 }
+const backupCodesOnly = () => showCode && (H - safeArea().b - topY < 654 || shortWide());
 function drawBackup() {
   const s = safeArea(), height = H - s.b - topY;
-  const wide = shortWide(), codesOnly = showCode && (height < 654 || wide);
+  const wide = shortWide(), codesOnly = backupCodesOnly();
   roundButton(16, topY + 6, 44, "back", () => { if (codesOnly) showCode = false; else go(backupFrom); });
   fitLabel(t("backup"), W / 2, topY + 28, 24, W - 2 * 76, INK, 900);
   const bw = Math.min(320, W - 40), x = (W - bw) / 2;

@@ -2,20 +2,20 @@
   "release": "drop-the-bean-v47",
   "entries": {
     "./": {
-      "size": 5457,
-      "sha256": "933892268e0432125e52028a20e0eb932f9d10e22c1749680ce9322e063bcca9"
+      "size": 6038,
+      "sha256": "9df75d99d551c139f11172cbc65cdd6a1c5378fbf6b161ad5eb92a0ad88baa1c"
     },
     "index.html": {
-      "size": 5457,
-      "sha256": "933892268e0432125e52028a20e0eb932f9d10e22c1749680ce9322e063bcca9"
+      "size": 6038,
+      "sha256": "9df75d99d551c139f11172cbc65cdd6a1c5378fbf6b161ad5eb92a0ad88baa1c"
     },
     "levels-data.js": {
-      "size": 979981,
-      "sha256": "26c12c7f2fb59aff667903bc995850a6442bdec49c9af81ce7e5a0f24c93ea14"
+      "size": 980451,
+      "sha256": "fc8a9e7f23072a215ae773754c9b8315ae98d2bfa33c914510bc6b28f74dcc75"
     },
     "js/core.js": {
-      "size": 127068,
-      "sha256": "15006c93a2ff376fcbb6203d13f8ff6a19f9624d3a6a8af35d17e345c295f94f"
+      "size": 133324,
+      "sha256": "7d462d09e9c977341aa47b61b82eb40d5d356233b01236144afc348a3d1cf361"
     },
     "js/art.js": {
       "size": 148500,
@@ -26,20 +26,20 @@
       "sha256": "82a097276f53827f6a20f2bafe8a2ddbb36918eb39e1e29e6f827a6d874f8211"
     },
     "js/play.js": {
-      "size": 72837,
-      "sha256": "926f6b1a72db6fa379d1ee864d2032c8e2aa1a85c532e4c6e075762004fd83e2"
+      "size": 73607,
+      "sha256": "82980c771b2d0778aaaed6b4f85065c362e4c6d079517ae317e76434ed697448"
     },
     "js/screens.js": {
-      "size": 204148,
-      "sha256": "1d2c035855049d7350ef7b1e36ca80bb41318aacde738cd390b4618c0679c9e9"
+      "size": 207957,
+      "sha256": "e8bd531dc3de33f0d0edd003f7bddaaa8f82fa85783d474ac4d6a0a2a0fcb69f"
     },
     "js/fun.js": {
       "size": 18107,
       "sha256": "21e4291775c9201d503e4c911796b7652b31cf94aba2529bbcc111c3a29752e0"
     },
     "js/room.js": {
-      "size": 209338,
-      "sha256": "038b3ab4dda476371f09538eff6fcb9326fb2ed00629d76b9de9610527a11ae3"
+      "size": 209838,
+      "sha256": "e59d81efd1d38297266159a130f8b2f8213cccd4a3cfe12c85bb836bd1d3f1c1"
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -66,12 +66,12 @@
       "sha256": "d11994ec668dbf55d66cd78510f303653af92f38cbacf408445a296d749d2362"
     },
     "js/access.js": {
-      "size": 24166,
-      "sha256": "ed78b21574d84471ef4cbc888d9d08d896b3ae7611a8285bcec0c502f0814fae"
+      "size": 24423,
+      "sha256": "3f9481fb4d6929473e473d5b1a004f6fd132068872a700137e12442bd05ead44"
     },
     "js/main.js": {
-      "size": 30064,
-      "sha256": "a218efd892ff26a98b7185471f563a0a049b288ec6433b2b50e9987074859d8d"
+      "size": 33096,
+      "sha256": "f24d066499670d109234d9782d72adbcfa8e0c564bfbccc805b954fa7dfe53a1"
     },
     "manifest.webmanifest": {
       "size": 488,

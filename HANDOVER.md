@@ -10,6 +10,9 @@ An original cat bed-sliding puzzle: 1,800 levels, a cat to dress and rooms to de
 - **`main` is the live game.** Anything pushed to `main` reaches players within minutes.
 - **`v47-work` is unfinished work.** It is not live.
 
+## Before the v46 update
+Keep and check a BEAN- code first. Finish any Peek and return Home with room to save. The old game records the helper charge but no remaining Peek time. The new worker allows ten seconds for old pages. A v46 page cannot confirm a successful save before it reloads.
+
 ## Start on another computer
 1. Install Git and Node.js.
 2. `git clone https://github.com/eastworld-group/drop-the-bean.git`

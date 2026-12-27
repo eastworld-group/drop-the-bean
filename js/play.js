@@ -86,6 +86,7 @@ function layout() {
   if (confirmingAction()) { overlay.at = time; overlay.t = 0; }
   const s = safeArea();
   topY = s.t + 8;
+  checkpointDrag();
   // Hit boxes and pointer offsets belong to the old canvas.
   if (press && cv.hasPointerCapture?.(press.id)) cv.releasePointerCapture(press.id);
   buttons = [];
@@ -216,7 +217,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   }
   if (!resume) delete S[key];
   attemptTimer = S.timer;
-  assist = null; peekLeft = 0; recovery = null; pendingSteps = []; lastSafe = null;
+  dragChanged = false; assist = null; peekLeft = 0; recovery = null; pendingSteps = []; lastSafe = null;
   rescued = new Set(); avoid = null;
   finished = false;
   levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
@@ -363,7 +364,14 @@ for (const key of ["spot", "dailySpot"]) if (S[key] && (S[key].version ?? 0) !==
 
 // Save the board with each powerup spent, too. The spot never owns the inventory.
 // A resumed clock waits for the first successful slide. Settings apply to new attempts.
-function saveProgress() {
+// A bed can disappear before pointerup. Track the gesture independently.
+let dragChanged = false;
+function checkpointDrag() {
+  if (dragChanged && !finished && screen === "game" && !assist) saveProgress(true);
+  dragChanged = false;
+}
+function saveProgress(checkpoint = false) {
+  dragChanged = false;
   if (screen === "game" && !finished && catsLeft) {
     if (assist) cancelAssist();  // pagehide: never persist a half-played, half-paid gesture
     S[spotKey(isDaily)] = {
@@ -377,7 +385,7 @@ function saveProgress() {
       guideIdx, requestedGuide: freeGuideActive(), hint: guideRuns.length ? guideRuns : null, teaching: !hinting && guideRuns.length > 0,
     };
   }
-  save();
+  return save(null, null, false, checkpoint);
 }
 function resumeSpot() {
   const p = S.spot;
@@ -688,7 +696,14 @@ function jostle(bed, dx, dy, force) {
 }
 function playExtras(dt, ease) {
   if (!paused && !overlay && !beforeTurn && !document.hidden) {
-    if (peekLeft) peekLeft = Math.max(0, peekLeft - dt);
+    if (peekLeft) {
+      // Count only visible play. Checkpoint each consumed second and expiry,
+      // including a slow frame that steps over several seconds at once.
+      const before = Math.ceil(peekLeft);
+      peekLeft = Math.max(0, peekLeft - dt);
+      if (peekLeft < 1e-8) peekLeft = 0;
+      if (before !== Math.ceil(peekLeft) && !assist && !finished) saveProgress(true);
+    }
     if (avoid && !aim && (avoid.left -= dt) <= 0) avoid = null;
   }
   if (L?.picture && !overlay && !beforeTurn && !toastMsg && !seenCard("picture") && levelCats > catsLeft &&
@@ -1220,7 +1235,7 @@ function confirmRoute(plan) {
   assistStep();
 }
 function spendRoute(plan) {
-  if (plan.cost) S.coins -= plan.cost;
+  if (plan.cost) { S.coins -= plan.cost; S.spent += plan.cost; }
   else S.pu[plan.id]--;
   usedPowerup = true;
 }
@@ -1331,7 +1346,7 @@ function buyYes() {
   if (!o || o.kind !== "buy") return;
   overlay = o.prev || null;
   if (S.coins < o.item.price) return;
-  S.coins -= o.item.price;
+  S.coins -= o.item.price; S.spent += o.item.price;
   sfx.coin();
   startPurchase(o.item);
   o.onYes();
@@ -1454,6 +1469,7 @@ function dragTo(px, py) {
       for (const b of beds) b.keyUntil = 0;
       d.turnRow = tr; d.turnCol = tc;
       if (!d.saved) { pushUndo(d.snap); d.saved = true; }
+      dragChanged = !finished;
       continue;
     }
     if (L.gates?.length && d.axis && (d.axis === "x" ? x : y) > .55) {

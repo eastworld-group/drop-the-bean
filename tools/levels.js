@@ -2485,11 +2485,13 @@ if (require.main === module) {
     }
   } else if (arg === "merge") {
     // joins every chapter file there is (1, 2, 3, ... until one is missing)
-    const levels = [], solutions = [], moved = [], count = chaptersOnDisk();
+    const levels = [], solutions = [], moved = [], destinations = [], count = chaptersOnDisk();
     for (let n = 1; n <= count; n++) {
       const ch = JSON.parse(fs.readFileSync(path.join(__dirname, `chapter-${n}.json`), "utf8"));
-      originalSlots(n).forEach((slot, i) => {
-        if (slot !== i + 1) moved.push(levels.length + i + 1);
+      originalSlots(n, true).forEach((slot, i) => {
+        if (slot === i + 1) return;
+        moved.push(levels.length + i + 1);
+        destinations.push(String.fromCharCode(96 + slot));
       });
       levels.push(...ch.levels); solutions.push(...ch.solutions);
       process.stderr.write(`chapter ${n}: ${ch.levels.length} levels${ch.levels.length === PER_CHAPTER ? "" : "   !! should be " + PER_CHAPTER}\n`);
@@ -2497,6 +2499,7 @@ if (require.main === module) {
     fs.writeFileSync(path.join(__dirname, "..", "levels-data.js"),
       "// Made by tools/levels.js. Every level here was solved by the computer first.\n" +
       "window.REORDERED_LEVELS = new Set(" + JSON.stringify(moved) + ");\n" +
+      'window.V46_SLOTS = "' + destinations.join("") + '";\n' +
       "window.LEVELS = [\n" + levels.map(l => " " + JSON.stringify(l)).join(",\n") + "\n];\n");
     fs.writeFileSync(path.join(__dirname, "solutions.json"), JSON.stringify(solutions));
     process.stderr.write(`wrote ${levels.length} levels in ${count} chapters\n`);

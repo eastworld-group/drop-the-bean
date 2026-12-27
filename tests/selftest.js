@@ -49,12 +49,12 @@
       return res;
     }
     let network, calls = 0, expire;
-    let tabs = [], tookOver = 0;
+    let tabs = [], tookOver = 0, grace = false;
     const worker = { addEventListener: (kind, fn) => { events[kind] = fn; },
       clients: { matchAll: async () => tabs }, skipWaiting: async () => { tookOver++; } };
     const cacheName = Function("self", "caches", "fetch", "Request", "setTimeout", "clearTimeout", source + "\nreturn CACHE;")(
       worker, caches, async req => { calls++; return network(url(req)); }, SiteRequest,
-      (fn, ms, result) => { assert.equal(ms, 3000); expire = () => fn(result); }, () => {});
+      (fn, ms, result) => { assert.equal(ms, grace ? 10000 : 3000); expire = () => fn(result); }, () => {});
     function run(kind) {
       let promise;
       events[kind]({ waitUntil: work => { promise = work; } });
@@ -104,12 +104,27 @@
     await run("install");
     assert.equal(tookOver, 1, "a finished download never took over");
     // An open page gets time to finish loading, then the release still steps in.
-    tabs = [{}]; expire = null;
+    tabs = [{}]; grace = true; expire = null;
     const staged = run("install");
     while (!expire) await new Promise(resolve => setImmediate(resolve));
     assert.equal(tookOver, 1);
     expire(); await staged;
     assert.equal(tookOver, 2, "an open tab held back the update");
+    // A saving page can veto activation, then acknowledge without waiting.
+    let signal;
+    tabs = [{ postMessage(message, [port]) {
+      assert.equal(message, "prepare-update"); signal = port; port.postMessage("saving");
+    } }];
+    const busy = run("install");
+    while (!signal) await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expire(); await busy; assert.equal(tookOver, 2);
+    signal = null;
+    const ready = run("install");
+    while (!signal) await new Promise(resolve => setImmediate(resolve));
+    signal.postMessage("ready and saved");
+    await ready; assert.equal(tookOver, 3);
+    grace = false;
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
     assert(!stores.has("drop-the-bean-v1"));
@@ -179,18 +194,34 @@
     const html = read("index.html").toString();
     const watchdog = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     assert(watchdog && html.indexOf(watchdog) < html.indexOf("<script src="));
-    for (const reason of ["timeout", "script", "working"]) {
-      let timer, error;
+    for (const reason of ["timeout", "script", "working", "hidden"]) {
+      let timer, error, visibility;
       const message = { hidden: true };
       const win = { addEventListener: (k, fn) => { error = fn; }, removeEventListener: () => { error = null; } };
-      Function("window", "document", "setTimeout", "clearTimeout", watchdog)(win, { getElementById: () => message },
+      const doc = { getElementById: () => message, addEventListener: (k, fn) => { visibility = fn; } };
+      Function("window", "document", "setTimeout", "clearTimeout", watchdog)(win, doc,
         (fn, ms) => { assert(ms >= 5000 && ms <= 20000); timer = fn; }, () => { timer = null; });
+      if (reason === "hidden") {
+        doc.hidden = true; visibility(); assert(!timer && message.hidden);
+        doc.hidden = false; visibility(); assert(timer);
+        win.beanDrawn(); assert(!timer && message.hidden); continue;
+      }
       if (reason === "working") win.beanDrawn();
       if (reason === "timeout") timer(); else error?.({ target: { tagName: "SCRIPT" } });
       assert.equal(message.hidden, reason === "working");
       win.beanDrawn?.();
-      assert(message.hidden && !timer && !error);
+      if (reason === "script") assert(!message.hidden, "a paint hid a missing module");
+      else assert(message.hidden && !timer && !error);
     }
+    const check = read("js/main.js").toString().split("if (!checkRelease())")[0];
+    const location = { href: root, replace(url) { this.href = url; this.calls++; }, calls: 0 };
+    const start = Function("window", "location", "GAME_VERSION", "welcomePending", "ROOM_ITEMS", "isPiece", "THINGS",
+      check + "\nreturn checkRelease()");
+    assert(!start({}, location, 46)); assert.equal(location.calls, 1);
+    assert(!start({}, location, 46)); assert.equal(location.calls, 1);
+    const win = { beanStartup: {} };
+    assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
+    assert(start(win, location, 47, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
   }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
@@ -1400,18 +1431,13 @@
       S = idle; screen = "home"; overlay = null;
       window.dispatchEvent(new Event("pagehide"));
       S.player = "Other tab";
-      if (save() || localStorage.getItem(SAVE_KEY) !== win || localStorage.getItem(SAVE_KEY + ".good") !== good)
-        return "idle tab rewound progress or rotated the recovery copy";
-      // SAVEFIX2 — immutable versions stay available until an explicit decision.
-      const key = saveKeys(conflictPrefix)[0];
-      const { local, remote } = JSON.parse(localStorage.getItem(key));
-      if (remote.coins !== 85) return "lost winning version";
-      if (local.player !== "Other tab" || local.coins !== 60) return "lost local changes";
+      // A name is a preference. Merge it without displacing the win.
+      if (save() || loadSave().coins !== 85 || loadSave().stars[0] !== 3 ||
+          localStorage.getItem(SAVE_KEY + ".good") !== win || !good || saveKeys(conflictPrefix).length)
+        return "idle tab rewound progress or lost the winning copy";
       window.dispatchEvent(new Event("pageshow"));
-      if (S.coins !== 85 || S.stars[0] !== 3 || S.player || !save()) return "did not adopt the exact winning game";
-      if (overlay?.choices?.[1].player !== "Other tab") return "did not offer recovery";
-      useSave(overlay.choices[0]);
-      if (localStorage.getItem(key)) return "did not resolve the conflict";
+      if (S.coins !== 85 || S.stars[0] !== 3 || S.player !== "Other tab" || !save() || overlay)
+        return "name edit conflicted with the win";
       // end SAVEFIX2
     },
     storageAdoption() {
@@ -1430,7 +1456,8 @@
       const tied = JSON.stringify({ ...S, writer: "different", coins: 35 });
       localStorage.setItem(SAVE_KEY, tied);
       window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: incoming }));
-      if (S.coins !== 35 || S.writer !== "different") return "ignored a tied writer or trusted a delayed event";
+      if (S.coins !== 85 || loadSave().coins !== 85 || !overlay?.choices?.some(g => g.coins === 35))
+        return "a tied writer displaced progress or lost the competing version";
       if (localStorage.getItem(key) !== original || overlay?.choices?.length !== 3) return "an idle update replaced a conflict copy";
       useSave(overlay.choices[0]);
       // The primary changes after the card was drawn but before the tap.
@@ -2565,13 +2592,13 @@
         buyNo(); goHome(); this.frames(1);
         if (overlay?.choices?.length !== 2 || buttons.length) return "missing or prematurely armed choice";
         this.frames(1, .5);
-        if (buttons.length !== 2) return "missing deferred choice";
+        if (buttons.length !== 4) return "missing deferred choice or exits";
         const { x, y, w, h } = buttons[0];
         layout(); saveNotice = saveWarning; this.frames(1, .1);
         if (buttons.length) return "warning covered an unarmed choice";
         const tap = type => point(type, x + w / 2, y + h / 2);
         tap("pointerdown"); this.frames(1, .4); tap("pointerup");
-        if (!localStorage.getItem(key) || buttons.length !== 2) return "early press chose a game";
+        if (!localStorage.getItem(key) || buttons.length !== 4) return "early press chose a game";
         tap("pointerdown"); tap("pointerup");
         if (localStorage.getItem(key) || S.coins !== 60 || loadSave().legacyChapterStickers !== 10) return "lost choice or badge";
       } finally { [W, H] = size; layout(); }
@@ -2601,7 +2628,7 @@
       S.names.k = "Mochi"; save();
       if (!pair || localStorage.getItem(key) !== pair) return "later change overwrote a branch";
       S = loadSave(); adoptNewSave(); this.frames(1, 1);
-      if (overlay?.choices?.length !== 2 || buttons.length !== 2) return "no choice on reopen";
+      if (overlay?.choices?.length !== 2 || buttons.length !== 4) return "no choice on reopen";
       buttons[1].onTap();
       if (S.coins !== 73 || starSum(S) !== 2 || loadSave().coins !== 73 || localStorage.getItem(key)) return "lost or summed rewards";
       if (!S.quietMusic || loadSave().legacyChapterStickers !== 10) return "branch choice lost volume or badges";
@@ -2916,6 +2943,179 @@
       return this.trapCheck();
     },
   };
+  /* ----- v47 recovery: competing tabs, interrupted input and full storage ----- */
+  Object.assign(saveFixChecks, {
+    async recoveryOrder() {
+      S.setup = true; S.stars[0] = 3; S.coins = 85; save();
+      const stale = loadSave();
+      S.stars[1] = 3; S.coins += 25; save();
+      const winner = S, revision = S.revision;
+      localStorage.clear();
+      S = stale; S.shapes = true; save();
+      S = winner; adoptNewSave();
+      if (starSum(S) !== 6 || loadSave().coins !== 110 || S.revision < revision || !S.shapes) return "wipe lost win";
+      if (overlay) await useSave(overlay.choices[0]);
+      const other = loadSave(), before = saveBody(other);
+      await useSave({ ...freshSave(), setup: true });
+      const gen = S.generation;
+      S = other;
+      localStorage.setItem(pendingPrefix + "late", JSON.stringify({ base: before, body: before }));
+      window.dispatchEvent(new StorageEvent("storage", { key: SAVE_KEY, newValue: localStorage.getItem(SAVE_KEY) }));
+      if (!gen || S.generation !== gen || starSum(S) || starSum(loadSave()) || saveKeys(pendingPrefix).length)
+        return "stale tab or pending snapshot undid a restore";
+    },
+    async compareGames() {
+      S.setup = true; S.player = "Jo"; S.room.own = ["b_box"]; save();
+      const key = conflictPrefix + "room";
+      const copy = { ...S, player: "Alex", revision: 7, room: { own: ["b_box"], put: { bed: "b_box" } },
+        stats: { ...S.stats, bestChain: 8, time: 999 } };
+      localStorage.setItem(key, JSON.stringify(copy)); adoptNewSave(); this.frames(1, .5);
+      if (!buttons[1]?.label.includes("Alex") || !buttons[1].label.includes("Save 7") ||
+          !buttons[1].label.includes(t("ri_b_box"))) return "indistinguishable choices";
+      const write = localStorage.setItem;
+      try {
+        localStorage.setItem = () => { throw Error("full"); };
+        await useSave(overlay.choices[0]); render();
+        if (!overlay.error || !localStorage.getItem(key)) return "lost recovery after quota error";
+        buttons.find(b => b.label === "Export").onTap(); render();
+        if (readCode(codeBox.value)?.player !== "Jo") return "no current code";
+        buttons.find(b => b.label === "Next code").onTap(); render();
+        if (readCode(codeBox.value)?.room.put.bed !== "b_box") return "lost other code";
+        const original = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+        try {
+          let copied;
+          Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async v => { copied = v; } } });
+          await buttons.find(b => b.label === "Copy").onTap();
+          if (readCode(copied)?.player !== "Alex" || !localStorage.getItem(key)) return "copied wrong branch";
+        } finally {
+          if (original) Object.defineProperty(navigator, "clipboard", original); else delete navigator.clipboard;
+        }
+        buttons.find(b => b.label === "Back").onTap(); render();
+        buttons.find(b => b.label === "Decide later").onTap(); adoptNewSave();
+        if (overlay || !localStorage.getItem(key)) return "repeated or discarded decision";
+      } finally { localStorage.setItem = write; }
+      openBackup();
+      if (!overlay?.choices) return "cannot return to comparison";
+      await useSave(overlay.choices[0]);
+      if (localStorage.getItem(key) || loadSave().stats.bestChain !== 8 || loadSave().stats.time !== 999)
+        return "lost personal records";
+    },
+    async noArchiveSpace() {
+      S.setup = true; save();
+      const a = loadSave();
+      S.stars[0] = 3; S.coins = 85; save();
+      const head = localStorage.getItem(SAVE_KEY), write = localStorage.setItem;
+      S = a; S.stars[1] = 2; S.coins = 80;
+      try {
+        localStorage.setItem = () => { throw Error("full"); };
+        if (save() || localStorage.getItem(SAVE_KEY) !== head || overlay?.choices?.length !== 2 ||
+            overlay.choices[1].coins !== 85 || S.coins !== 80) return "could not compare without disk space";
+        decideLater(); offerConflict();
+        if (overlay) return "repeated live comparison";
+      } finally { localStorage.setItem = write; }
+      openBackup(); await useSave(overlay.choices[0]);
+      if (liveConflict || loadSave().coins !== 80) return "could not resolve after freeing storage";
+      for (let i = 0; i < 12; i++) archive(conflictPrefix + i, head);
+      let refused = false;
+      try { archive(conflictPrefix + "overflow", head); } catch (e) { refused = true; }
+      if (!refused || saveKeys(conflictPrefix).length !== 12 || localStorage.getItem(conflictPrefix + 0) !== head)
+        return "archive grew or evicted a branch";
+    },
+    namesAndSeeds() {
+      S.setup = true; save();
+      const second = loadSave();
+      S.coins += 25; S.stars[0] = 3; save();
+      S = second;
+      for (const c of "Alexandria") { playerInput.value = S.player + c; playerInput.dispatchEvent(new Event("input")); }
+      adoptNewSave();
+      if (S.player !== "Alexandria" || !S.stars[0] || saveKeys(conflictPrefix).length) return "name edits made branches";
+      const sameMove = () => { startLevel(1225); this.closeStartCard(); doStep(beds[0], -1, 0); saveProgress(); };
+      const idle = loadSave(); sameMove();
+      const first = progressOf(S);
+      S = idle; screen = "home"; sameMove();
+      if (slides !== 1 || first !== progressOf(S) || saveKeys(conflictPrefix).length) return "cosmetic conflict";
+      S.hats = ["bow", "crown"];
+      if (progressOf(S) !== progressOf({ ...S, hats: S.hats.slice().reverse() })) return "ownership order mattered";
+    },
+    interruptedDrag() {
+      S.setup = true; startLevel(1225); this.closeStartCard();
+      for (const [dr, dc] of [[-1, 0], [0, 1]]) {
+        const b = beds[0];
+        beginDrag(b, gx + b.c * cell, gy + b.r * cell);
+        dragTo(gx + (b.c + dc) * cell, gy + (b.r + dr) * cell);
+        if (dr) release();
+        else {
+          press = { id: 8, moved: true };
+          cv.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 8 }));
+        }
+        if (loadSave().spot?.board.slides !== (dr ? 1 : 2)) return "missed release or cancel";
+      }
+      localStorage.clear(); checkStorage();
+      if (!localStorage.getItem(SAVE_KEY) || loadSave().spot.undo.length !== 2) return "silent wipe lost Undo";
+      S = loadSave(); resumeSpot();
+      if (slides !== 2 || undoStack.length !== 2) return "kill lost progress";
+    },
+    moveOldBoard() {
+      for (const [from, to] of [[178, 179], [179, 178]]) {
+        startLevel(to, false, false, true); this.closeStartCard(); saveProgress();
+        const spot = { ...S.spot, level: from, version: 0, layout: refittedBoard(from) ? 1 : undefined };
+        const old = JSON.stringify({ ...freshSave(), spot, dailySpot: { ...spot, daily: true, day: todayKey() } });
+        this.reset(old);
+        if (S.spot?.level !== to || S.spot.version !== 2 || dailyIndex() !== to ||
+            !sameValue(S.preservedSpots?.[0], JSON.parse(old).spot)) return "wrong board or missing original";
+        resumeSpot(); saveProgress();
+        if (loadSave().spot?.level !== to) return "moved twice";
+      }
+    },
+    async restoreBack() {
+      S.setup = true; S.coins = 100; save(); this.loadsave();
+      let drain;
+      Object.defineProperty(navigator, "locks", { configurable: true, value: {
+        request: (k, run) => new Promise(resolve => { drain = () => resolve(run()); })
+      } });
+      const card = overlay, result = useSave(card.got);
+      goBack();
+      if (overlay !== card || !card.saving || loadSave().coins !== 100) return "dismissed during commit";
+      drain(); await result;
+      if (S !== card.got || overlay) return "restore failed";
+    },
+    async damagedCopy() {
+      S.setup = true; save();
+      const key = conflictPrefix + "bad", raw = localStorage.getItem(SAVE_KEY);
+      localStorage.setItem(key, "{bad"); adoptNewSave();
+      if (!saveNotice || localStorage.getItem(key) || localStorage.getItem(saveKeys(SAVE_KEY + ".damaged.")[0]) !== "{bad")
+        return "lost damaged original";
+      updateToast(.1); dismissToast();
+      if (!await savedForUpdate() || raw !== localStorage.getItem(SAVE_KEY)) return "damaged spare blocked update";
+    },
+    async localPhoto() {
+      S.setup = true; S.room.put.pic = "p_photo"; save();
+      const old = photoImage, thumb = "data:image/jpeg;base64,QQ==";
+      try {
+        photoImage = async () => ({});
+        localStorage.setItem(PHOTO_KEY, thumb);
+        await loadRoomPhoto(); localStorage.clear(); checkStorage();
+        if (localStorage.getItem(PHOTO_KEY) !== thumb || JSON.stringify(S).includes(thumb)) return "local thumbnail lost or exported";
+      } finally { photoImage = old; roomPhotoData = ""; roomPhoto = null; }
+    },
+    helpersAndResize() {
+      S.coins = 100; S.pu.hint = 999;
+      askBuy({ price: 30, name: "Hint", pic: ["pu", "hint"] }, () => S.pu.hint++); buyYes();
+      if (S.spent !== 30 || readCode(makeCode()).pu.hint !== 1000) return "lost helper or spending";
+      purchase = null;
+      startLevel(75); this.closeStartCard(); usePeek(); update(6);
+      S = loadSave(); resumeSpot();
+      if (peeking() || S.pu.peek !== 1) return "Peek replayed after kill";
+      goHome(); openBackup();
+      const dims = [W, H];
+      try {
+        W = 375; H = 640; layout(); showCode = true; restoreBox.value = "BEAN-"; goBack();
+        if (screen !== "backup" || showCode || restoreBox.value !== "BEAN-") return "Back lost paste";
+        for (let i = 0; i < 100; i++) { resize(); roomShade(i, H, "#fff", "#000"); }
+        if (roomPaint.size !== 1) return "unbounded gradient cache";
+      } finally { [W, H] = dims; layout(); }
+    },
+  });
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 
