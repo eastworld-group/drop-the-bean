@@ -46,7 +46,7 @@ function collectPurrs() {
 // The next jar starts only when collectPurrs pays out. Undo can still undo a tuck.
 const jarLevel = () => Math.min(JAR_SIZE, S.purr % JAR_SIZE + (finished ? 0 : attemptPurrs()));
 function jarTip() {
-  const level = jarLevel(), gift = t("pu_" + jarGift(Math.floor(S.purr / JAR_SIZE)));
+  const level = screen === "game" ? jarLevel() : S.purr % JAR_SIZE, gift = t("pu_" + jarGift(Math.floor(S.purr / JAR_SIZE)));
   toast(level === JAR_SIZE ? t("jar_wait", gift) : t("jar_tip", level, JAR_SIZE, gift));
 }
 
@@ -336,19 +336,9 @@ function introduceFun(i) {
   overlay = { kind: "twist", tw: cardOf(pic), t: 1, delay: 0, at: time, free: free && pic };
 }
 
-/* ---------- what comes next ----------
-   When a win has no other news, name the nearest treat. Always true, never a countdown. */
+// A replay must not promise a gift that was already paid.
 function nextGoal() {
-  if (isDaily) return "";
-  const next = nextUnsolved(), goals = [];
-  if (S.stars[next] || levelIndex + 1 !== next) return "";
-  const gift = 10 - next % 10, chapter = CHAPTER_SIZE - next % CHAPTER_SIZE;
-  goals.push([gift, gift === 1 ? t("goal_gift1") : t("goal_gift", gift)]);
-  goals.push([chapter - .5, t(chapter === 1 ? "goal_chapter1" : "goal_chapter", chapter, chapterName(pageOf(next)))]);
-  const cat = nextCat(), stars = cat ? CAT_STARS[cat] - totalStars() : 0;
-  if (cat && stars > 0) goals.push([Math.ceil(stars / 3) - .7, t("goal_cat", stars, CATS[cat].name)]);
-  const left = JAR_SIZE - S.purr % JAR_SIZE;
-  if (left <= 20) goals.push([1.2, t("goal_jar")]);
-  goals.sort((a, b) => a[0] - b[0]);
-  return goals[0][0] <= 10 ? goals[0][1] : "";
+  const next = levelIndex + 1;
+  return !isDaily && next < LEVELS.length && next % 10 === 9 && !S.stars[next] &&
+    next === nextUnsolved() ? t("goal_gift1") : "";
 }

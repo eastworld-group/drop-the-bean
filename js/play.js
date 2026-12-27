@@ -67,7 +67,7 @@ function go(where) {
 // A rotation is a temporary pause layered over the current card or attempt.
 let beforeTurn = null, controls = null, keyTools = false;
 const shortWide = () => W >= 500 && W > H && H - topY - safeArea().b < 510;
-const turnPrompt = () => beforeTurn && !["pause", "restart", "note", "choose"].includes(overlay?.kind);
+const turnPrompt = () => beforeTurn && !["pause", "restart", "note", "choose", "more"].includes(overlay?.kind);
 const confirmingAction = () => overlay?.kind === "buy" || overlay?.kind === "route" || overlay?.kind === "loadsave";
 const noticesPaused = () => turnPrompt() || (!!overlay && overlay.kind !== "roompick");
 // Home preparation and the actual board must agree down to the pixel.
@@ -116,7 +116,7 @@ function layout() {
   }
   gx = Math.round((W - (side ? column : 0) - cols * cell) / 2);
   gy = side ? s.t + Math.floor((height - rows * cell) / 2) - 2 :
-    Math.round(top + Math.max(0, (availH - rows * cell) * .45));
+    Math.round(top + Math.max(0, (availH - rows * cell) * .32));
   const w = side ? column : W, mid = W - w / 2;
   const y = topY + (side ? Math.max(0, (height - 288 - lesson) / 2) : 0);
   controls = { keys: keyTools, side, compact, w, mid, y, by: H - s.b - (keyTools && !side ? 54 : 0) - (compact ? 72 : 92) - (y - topY) };
@@ -150,7 +150,7 @@ function updateToast(dt) {
 const rugLesson = () => !!L && L.hint === "h_rug" && !S.stars[levelIndex];
 const BASIC_HINTS = ["h_drag", "h_block", "h_bunk"];
 const hintWordsShown = () => !!L && BASIC_HINTS.includes(L.hint);
-const lessonHeight = (hint = L.hint) => (hint === "h_drag" ? 84 : 60) + S.textSize * 12;
+const lessonHeight = () => 40 + S.textSize * 2;
 
 /* ---------- twists ----------
    Each twist has a card she sees once, the first time she opens the level that brings it in

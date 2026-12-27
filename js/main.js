@@ -94,7 +94,7 @@ cv.addEventListener("pointerdown", e => {
     return;
   }
   if (menuScroll?.owner === screen && press.y < menuScroll.end) { press.menu = menuScroll; press.menuStart = menuScroll.offset; }
-  if (screen === "shop" && shopBox) {
+  if (screen === "shop" && !shopSelection && shopBox) {
     shopVel = 0;
     const b = shopBox;
     if (press.x >= b.x && press.x <= b.x + b.w && press.y >= b.y - (press.menu?.offset || 0) && press.y <= b.y + b.h - (press.menu?.offset || 0))
@@ -460,10 +460,6 @@ function render() {
   } finally { endMenu(); }
   ctx.restore();
   if (hasTabs()) drawTabBar();
-  if (screen === "room") {
-    const step = Math.max(64, Math.min(110, (W - 48) / 3)) + 8;
-    chipIndicator("room", ROOMS.indexOf(curRoom()), W / 2 - step, topY + (shortWide() ? 51 : 98), step);
-  }
   if (!overlay) H += tools;
   if (opening) {
     topY -= noticeHeight;
@@ -550,6 +546,9 @@ function frame(now) {
 try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* older phones: nothing to set */ }
 function showSavedGame() {
   welcomePending = S;
+  // Storage opens after the scripts load. Only newly earned stickers should pop.
+  stickerAt.clear(); ownedStickers.clear();
+  for (const st of STICKERS) if (st.got()) ownedStickers.add(st);
   maker = night = null; catField();
   screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
   layout();
@@ -612,7 +611,6 @@ function openSavedGame() {
       levelsReady = true;
       S = loadSave();
       checkBootSpots(spotVersion);
-      roomHint = S.feather ? 0 : 1;
       showSavedGame();
       checkingSave = false;
       if (!ok) {
@@ -623,6 +621,7 @@ function openSavedGame() {
       const refund = refundMessage();
       if (refund) toast(refund);
       adoptNewSave();
+      offerLevelsHint();
       try {
         const best = localStorage.getItem(bestKey);
         if (best && best !== mirrorRaw) mirrorBest(best);
@@ -863,12 +862,18 @@ function takeUpdate() {
     window.location.reload();
   }, 1000);
 }
-try {
-  if (sessionStorage.getItem("dropthebean-updated")) {
+function offerLevelsHint() {
+  try {
+    if (!sessionStorage.getItem("dropthebean-updated")) return;
     sessionStorage.removeItem("dropthebean-updated");
-    setTimeout(() => { if (screen === "home" && !overlay && !toastMsg) toast("Game updated! Version " + GAME_VERSION); }, 700);
-  }
-} catch (e) { /* storage blocked */ }
+    const hint = "dropthebean-levels-hint";
+    if (S.setup && !localStorage.getItem(hint)) setTimeout(() => {
+      if (screen !== "home" || overlay || toastMsg || saveNotice || saveWarned || saveBlocked) return;
+      toast("Levels are now under Play");
+      try { localStorage.setItem(hint, "1"); } catch (e) { /* storage blocked */ }
+    }, 700);
+  } catch (e) { /* storage blocked */ }
+}
 
 // On a real https address, keep a copy on the phone so it opens with no internet.
 let registration;

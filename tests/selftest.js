@@ -534,10 +534,10 @@
       this.reset(this.emptySave());
       if (CAST.includes("f") || CAT_STARS.f !== 0 || !catOpen("f") || nextCat() !== "o") return "unlock order";
       go("mycat"); myCatFresh = true; render();
-      const row = myRows.cats;
-      const tiles = buttons.filter(b => b.y === row.y && b.x >= row.x && b.x < row.x + row.w);
-      tiles[2].onTap();
-      if (S.hero !== "f" || catName("f") !== "Frieda" || skin("k") !== "f" || loadSave().hero !== "f") return "third picker tile";
+      const tiles = buttons.filter(b => b.id === "make" || b.id?.startsWith("cat"));
+      if (tiles[0]?.id !== "make" || tiles[3]?.id !== "catf") return "Make a cat, then the three free cats";
+      tiles[3].onTap();
+      if (S.hero !== "f" || catName("f") !== "Frieda" || skin("k") !== "f" || loadSave().hero !== "f") return "third free cat";
       S.names.f = "Freckles";
       S.hats.push("bow"); pickHat("bow");
       S.mem[0] = ["f", catName("f"), S.hat, ""];
@@ -838,7 +838,7 @@
       check(!pinnedItem() && S.favorites.includes(fave.id), "favorite pinned itself");
       S.room.own.push("p_bean");
       check(shopOwned(pick("bedroom", "p_bean")), "owned secret missing");
-      this.frames(1); shopScroll(98); save();
+      this.frames(1); closePreview(); this.frames(1); shopScroll(98); save();
       for (const sv of [readCode(makeCode()), loadSave()]) {
         check(sv.favorites.join() === "flower" && sv.shop.filter === "bedroom" && sv.shop.scroll.bedroom === 98, "lost Shop memory");
       }
@@ -865,9 +865,9 @@
       for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
       for (const tab of ["home", "levels"]) {
         goTab(tab); this.frames(1);
-        const x = tab === "home" ? W - 58 : (W - 44) / 2;
-        const y = topY + (tab === "home" ? (H < 600 ? 98 : 110) : 18);
-        const chest = buttons.slice().reverse().find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+        if (tab === "home") { homeUI.today.onTap(); this.frames(1, .4); }
+        else { showLevel(0); this.frames(1); }
+        const chest = buttons.find(b => b.label === "Open chest for chapter 1");
         if (!chest || chest.w < 44 || chest.h < 44) throw new Error("missing chest on " + tab);
         const balance = S.coins;
         chest.onTap();
@@ -1728,7 +1728,7 @@
         label = (text, ...args) => { words.push(text); original(text, ...args); };
         render();
         if (!words.includes("Show me again") || words.includes("Hint") ||
-          !words.includes("Each square is a step. Undo reverses the drag.")) return "missing first lesson";
+          !words.includes(lessonWords()[0]) || !lessonWords().at(-1).includes("Undo reverses the drag.")) return "missing first lesson";
       } finally { label = original; }
       const bed = beds[0];
       drag = { bed, offX: 0, offY: 0, snap: snapshot(), saved: false };
@@ -1755,9 +1755,13 @@
       try {
         label = (text, ...args) => { words.push(text); original(text, ...args); };
         this.frames(1, 2);
-        if (!words.includes("+1 coin") || !words.includes("Play again") || words.includes("Try for 3 stars")) return "three-star retry or coins";
-        words.length = 0; overlay.stars = 2; render();
-        if (!words.includes("Try for 3 stars")) return "two-star retry missing";
+        if (!words.includes("+1 coin") || !words.includes("Play level 2") || !words.includes("Home") ||
+            buttons.length !== 2 || winSummary(overlay) || words.includes("Perfect!")) return "assisted win actions or coins";
+        words.length = 0; overlay.stars = 2; slides = starMarks(L.best)[0] + 2; render();
+        if (!words.includes("2 steps fewer for 3 stars") || buttons.length !== 2) return "two-star target";
+        goHome(); render(); homeUI.chapter.onTap(); render();
+        buttons.find(b => b.label.startsWith("Level 1,")).onTap();
+        if (levelIndex || slides || screen !== "game") return "missing replay via Levels";
       } finally { label = original; }
     },
     lockPairs() {
@@ -1797,7 +1801,7 @@
         turn(667, 375); buttons.find(b => b.onTap === goHome).onTap();
         if (screen !== "home" || S.spot?.board.slides !== 1) return "sideways Home lost the attempt";
         homeUI.settings.onTap(); render();
-        if (buttons.length !== 9 || !separate()) return "overlapping Settings";
+        if (buttons.length !== 5 || !separate()) return "overlapping Settings";
         buttons[1].onTap(); time += 1; render();
         if (!separate()) return "overlapping music choices";
       } finally { [W, H] = upright; layout(); }
@@ -1814,7 +1818,7 @@
     },
     dailyPillow() {
       S.gift.waiting = 2;
-      homeUI.daily.onTap();
+      homeUI.today.onTap(); render(); buttons.find(b => b.label === t("daily")).onTap();
       if (screen !== "home" || toastMsg?.text !== "Play your first level to meet Daily nap." || S.daily.day) return "early Daily";
       S.stars[24] = 1;
       if (dailyIndex() !== 24) return "unplayed Daily";
@@ -1834,7 +1838,7 @@
       this.replay(0, solutions[0], true);
       if (!overlay.party || chaptersDone() !== 1 || chestReady(0)) return "missing last gap or early chest";
       this.reset(this.fullSave()); render();
-      const album = buttons.find(b => b.onTap === openAlbum);
+      const album = buttons.find(b => b.id === "album");
       homeUI.play.box.onTap();
       if (overlay?.kind !== "complete" || !album) return "ending did not offer the finished page and Album";
       render(); buttons.find(b => b.label === "Choose a level").onTap();
@@ -1845,13 +1849,16 @@
     smallTargets() {
       const checkRow = key => {
         const row = myRows[key], targets = buttons.filter(b => b.y === row.y).sort((a, b) => a.x - b.x);
-        if (targets.length < 2 || targets.some((b, i) => b.w < 44 || b.h < 44 || i && targets[i - 1].x + targets[i - 1].w > b.x + .01))
+        if (targets.length < 2 || targets.some((b, i) => b.w < 48 || b.h < 48 || i && targets[i - 1].x + targets[i - 1].w > b.x + .01))
           throw new Error(key + " arrow overlap or small tile");
       };
       go("mycat"); myCatFresh = true; render(); checkRow("cats");
       if (myRows.outfits) return "outfits during setup";
-      S.setup = true; render(); checkRow("cats"); checkRow("outfits");
-      rowScroll.cats = 136; render(); checkRow("cats");
+      S.setup = true; render(); checkRow("cats");
+      buttons.find(b => b.label === t("outfits")).onTap(); render(); checkRow("outfits");
+      if (myRows.cats) return "cats under outfits";
+      buttons.find(b => b.label === t("tab_cats")).onTap(); render();
+      rowScroll.cats = myRows.cats.w; render(); checkRow("cats");
       go("room"); openPicker("bed"); time += 1; render(); checkRow("pick");
       buttons.at(-1).onTap(); render(); checkRow("pick");
       for (let n = 0; n < chapterCount(); n++) {
@@ -2201,8 +2208,8 @@
       try {
         pillButton = (...args) => { actions.set(args[4], args[5]); original(...args); };
         render();
-        if (homeUI.play.box.onTap !== resumeSpot || !actions.has("Choose a level")) return "lost replay choices";
-        actions.get("Choose a level")();
+        if (homeUI.play.box.onTap !== resumeSpot || !buttons.includes(homeUI.chapter) || !homeUI.chapter.label.includes("Levels")) return "lost replay choices";
+        homeUI.chapter.onTap();
         if (page !== pageOf(last)) return "lost chapter after reload";
         page = 2; openChapters(); render(); actions.get(t("where"))();
         if (page !== pageOf(last)) return "Where I am ignored spot";
@@ -2274,8 +2281,9 @@
       const words = [], original = label;
       try {
         label = (text, ...args) => { words.push(text); original(text, ...args); };
-        render(); buttons[2].onTap(); overlay = null; render();
-        if (!words.some(w => String(w).includes("Timer for new games")) || !words.includes("Continue level 3 · Timed")) return "timer labels";
+        render(); buttons.find(b => b.label === "More").onTap(); render();
+        buttons.find(b => b.id === "setting2").onTap(); overlay = null; render();
+        if (!words.includes("Timer for new games") || !words.includes("Continue") || !words.includes("Level 3 · Timed")) return "timer labels";
         homeUI.play.box.onTap();
         if (S.timer || !attemptTimer) return "changed an existing clock";
       } finally { label = original; }
@@ -2286,7 +2294,9 @@
       doStep(beds.find(b => b.id === id), dr, dc); this.frames(1, .5);
       const left = timeLeft, board = boardStamp();
       buttons[0].onTap(); this.frames(1, .5);
-      buttons[5].onTap(); this.frames(1, 1); buttons[6].onTap(); this.frames(1, 1);
+      buttons.find(b => b.label === "More").onTap(); this.frames(1, 1);
+      for (const id of ["setting3", "setting4"]) { buttons.find(b => b.id === id).onTap(); this.frames(1, 1); }
+      buttons.find(b => b.label === "Back").onTap(); this.frames(1, 1);
       if (!S.shapes || !S.calm || !paused || overlay.kind !== "pause" || left !== timeLeft || board !== boardStamp()) return "pause settings changed the attempt";
       buttons[0].onTap();
       if (paused || overlay || board !== boardStamp()) return "Resume lost board";
@@ -2428,7 +2438,7 @@
       closeTwist();
       if (noticeLayout()?.lines.length !== 1) return "heart explanation must fit on one line";
       if (overlay || newRules.join() !== "gate" || boardRules.join() !== "lock,gate") return "skipped gate";
-      render(); buttons[0].onTap(); render(); buttons.at(-1).onTap(); render();
+      render(); buttons[0].onTap(); render(); buttons.find(b => b.label === t("how_play")).onTap(); render();
       if (overlay?.kind !== "rules" || !paused) return "no help";
       const next = buttons.find(b => b.x > W / 2);
       if (next) { next.onTap(); render(); }
@@ -2533,7 +2543,7 @@
         check(!S.shapes && S.textSize === 0);
         card("settings");
         for (const size of [1, 2, 0]) {
-          buttons[6].onTap(); draw();
+          buttons.find(b => b.id === "setting6").onTap(); draw();
           check(loadSave().textSize === size && readCode(makeCode()).textSize === size);
         }
         const words = [], originalLabel = label;
@@ -2558,7 +2568,8 @@
             if (menuScroll) { menuScroll.offset = menuScroll.overflow; draw(); }
           }
           go("home"); card("settings");
-          if (!cardScroll) check(buttons.length === 9);
+          if (!cardScroll) check(buttons.length === 5);
+          card("more"); if (cardScroll) { overlay.scroll = cardScroll.overflow; draw(); }
           check(buttons.some(b => b.onTap === openBackup));
           for (const what of ["music", "meow", "shapes"]) card("choose", { what, checkedDownloads: true });
           if (H === 320) {
@@ -3136,8 +3147,8 @@
       S.mem[0] = [madeCat(k),catName(k),S.hat,S.neck];
       pickCat("k"); pickCat(k);
       check(S.hat === "bow" && S.neck === "scarf", "outfit");
-      for (const from of ["mycat","home","album"]) {
-        go(from); tap("Goodnight card"); tap("Next line"); draw();
+      for (const from of ["mycat","album"]) {
+        go("home"); tap(from === "mycat" ? "Cats" : "Album"); tap("Goodnight card"); tap("Next line"); draw();
         check(night.picture.width === 1080 && night.picture.height === 1350 && night.words === nightLines[1], "card");
         makerInput.value = "Sleep well"; makerTyping(); draw();
         check(night.words === "Sleep well" && homeScreenPhone({standalone:true,userAgent:"iPhone"}), "message or fallback");
@@ -3276,13 +3287,15 @@
           coatName(id) !== "Gray" || coatSpec(id).mark !== "cow") return "coat or goal lost";
       if (chapterTitle(24) !== "Window Seat" || chapterTitle(53) !== "Window Seat") return "repeated chapter number";
       go("mycat"); render();
+      buttons.find(b => b.label === "Outfits").onTap(); render();
       const action = word => buttons.find(b => b.label === word + " " + t("hat_bow"));
       if (!action("Take off")) return "missing outfit action";
       action("Take off").onTap(); render();
       if (S.hat || !action("Wear")) return "outfit toggle";
       go("home"); render();
-      if (!buttons.some(b => b.label.startsWith("Save up for ")) ||
-          !buttons.includes(moonButton) || buttons.includes(homeUI.week)) return "Home actions";
+      if (!buttons.includes(homeUI.today) || buttons.includes(homeUI.week)) return "Home actions";
+      homeUI.today.onTap(); render();
+      if (!buttons.some(b => b.label.includes("Wizard hat") && b.label.includes("more"))) return "pin missing from Today";
     },
   });
   /* ----- R2 PLAY: returning player, result controls and sound cues ----- */
@@ -3332,7 +3345,7 @@
             S.pu.treat !== left || slides) return "no preview before spending Paw";
         if (t("st_perfect") !== "Perfect levels" || STICKERS.some(s => s.how.includes("powerup"))) return "album wording";
         overlay = null; doStep(beds[0], -1, 0); goHome(); startLevel(1226); render();
-        if (!words.includes("Your saved steps will be cleared.")) return "replacement wording";
+        if (!words.includes("Clear your steps in level 1226?")) return "replacement wording";
       } finally { label = original; }
     },
     returningHome() {
@@ -3344,18 +3357,20 @@
         let space;
         catCaption = (name, w, weight) => { if (name === S.names.k) space = w; return original[3](name, w, weight); };
         size(390, 844);
-        if (!(space <= W - 232) || homeUI.cat.label !== "Pet " + S.names.k) return "name over Daily or lost spoken name";
+        if (space !== W - 40 || homeUI.cat.label !== "Pet " + S.names.k) return "name over Daily or lost spoken name";
         for (const width of [667, 750]) {
           size(width, 375);
+          homeUI.today.onTap(); render();
           const bow = buttons.find(b => b.label.includes("Bow")), chest = buttons.find(b => b.label.startsWith("Open chest"));
-          if (bow.x + bow.w > chest.x || homeUI.daily.x + homeUI.daily.w > bow.x) return "goal overlap";
+          if (chest.y + chest.h > bow.y || !buttons.some(b => b.label === t("daily"))) return "goal overlap";
+          overlay = null;
         }
         S.textSize = 0; size(390, 844);
         openKeepsakes(); render();
         if (!overlay.detail.includes("earned these by playing") || !overlay.detail.includes("Tap one")) return "unexplained keepsakes";
         overlay = null; openShop(); shopFilter("bedroom"); shopSelect(shopList("bedroom").find(q => q.id === "moonlight")); render();
         buttons.find(b => b.label === "Pin to Home").onTap(); leaveShop(); render();
-        buttons.find(b => b.label.includes("Moonlight")).onTap(); render();
+        homeUI.today.onTap(); render(); buttons.find(b => b.label.includes("Moonlight")).onTap(); render();
         if (S.shop.filter !== "bedroom" || shopSelection.id !== "moonlight") return "pin lost Bedroom";
         leaveShop(); size(844, 390); openComplete(); overlay.scroll = 999; this.frames(1, 1);
         const room = buttons.find(b => b.label === "Visit the room");
@@ -3444,6 +3459,197 @@
         S.calm = false; S.sound = false; roomSound("scratch"); strokePurr();
         if (starts.length !== 2) return "repeated, muted or Calm cue";
       } finally { [actx, sfxBuffers.purr, strokeVoice, strokeAtTime, roomSoundAt, wakeSound] = prev; }
+    },
+  });
+  /* ----- SIMPLE navigation, layout and companion regressions ----- */
+  Object.assign(playChecks, {
+    simpleRoutes() {
+      const prev = [W, H, safeArea, save];
+      try {
+        W = 390; H = 844; safeArea = () => ({ t: 47, b: 34 }); save = () => {};
+        this.reset(this.emptySave(), true);
+        S.setup = true; S.coins = 52000; S.shapesSeen = S.keepsakesSeen = true;
+        for (let i = 0; i < 1225; i++) S.stars[i] = 3;
+        rowScroll.decor = 0;
+        S.gift.waiting = 1; S.shop.goal = "cap";
+        const draw = () => {
+          fade = 0; exitFrame = null;
+          if (overlay) { overlay.t = 4; overlay.at = time - 4; }
+          render();
+        };
+        // Walk real controls from Home. Count the feature button itself,
+        // including filter choices, preview actions and the pause menu.
+        function route(path, names) {
+          goTab("home"); draw();
+          const find = name => {
+            const hit = buttons.find(b => b.label?.startsWith(name));
+            if (!hit?.onTap) throw Error([...path, name].join(" > ") + " missing in " + buttons.map(b => b.label));
+            return hit;
+          };
+          if (path.length + 1 > 3) throw Error("Too deep: " + path);
+          for (const step of path) { activateButton(find(step)); draw(); }
+          for (const name of names) find(name);
+        }
+        route([], ["Pet ", "Today · Open gift", "Play level 1226", "Levels · ", "Open shop", "Settings", "Cats", "Album", "Room"]);
+        route(["Today"], ["Open gift", "Open chest", "Daily nap", "Nightcap", "Gift week"]);
+        if (buttons.some(b => /keepsakes|Purr jar|Level 1300/.test(b.label))) return "empty or distant Today rows";
+        S.keepsakesSeen = false; S.purr = 1;
+        route(["Today"], ["Your keepsakes", "Purr jar · 1/100"]);
+        S.keepsakesSeen = true; S.purr = 0;
+        S.chests = Array.from({ length: 49 }, (_, n) => n);
+        S.gift.waiting = 0; S.daily.last = todayKey(); S.shop.goal = "";
+        route(["Today"], ["Level 1300"]);
+        S.chests = []; S.shop.goal = "cap"; S.daily.last = "";
+        route(["Cats"], ["Make a cat", "Bean", "More cats", "Goodnight card"]);
+        route(["Cats", "Outfits"], ["Try ", "More outfits"]);
+        route(["Room"], ["Bedroom", "Kitchen", "Garden", "Decorate", "Pet "]);
+        route(["Room", "Decorate"], ["Style", "Decorate Cat bed", "Shop"]);
+        route(["Album"], ["Notes", "Stickers", "Stats", "Goodnight card", "Your keepsakes", "Chapter ", "Open chest"]);
+        route(["Open shop"], ["Outfits", "Room", "Helpers", "Filter"]);
+        route(["Open shop", "Filter"], ["I can afford", "Favorites", "Hats", "Neckwear", "Collections", "Bedroom", "Kitchen", "Garden"]);
+        route(["Open shop", "Nightcap"], ["Buy and wear", "Favorite", "Unpin"]);
+        route(["Settings"], ["Sound", "Music", "Text size", "More", "Done"]);
+        route(["Settings", "More"], ["Timer", "Shapes on cats", "Calm motion", "Meow", "Name and saving"]);
+        saveWarned = true; route(["Settings"], ["Name and saving"]); saveWarned = false;
+        route(["Levels"], ["Choose chapter", "Level 1226", "Previous chapter", "Next chapter"]);
+        route(["Play"], ["Pause", "Restart", "Stars", "Hint", "Helping Paw", "Jingle Bell"]);
+        route(["Continue level 1226", "Pause"], ["Continue", "Restart", "Levels", "Home", "How to play", "Sound", "Music", "More"]);
+      } finally { [W, H, safeArea, save] = prev; saveWarned = false; layout(); }
+    },
+    simpleLayout() {
+      const prev = [W, H, safeArea, save, ctx.fillText, drawCardContents], paint = ctx.fillText, card = drawCardContents;
+      const copy = [];
+      const fail = msg => { throw Error([W, H, S.textSize, screen, overlay?.kind, msg].join(" ")); };
+      const scenery = b => screen === "room" && (b.visit || b.bean || b.spotTap);
+      const intersects = (a,b) => a.x + a.w > b.x + .01 && b.x + b.w > a.x + .01 &&
+        a.y + a.h > b.y + .01 && b.y + b.h > a.y + .01;
+      function draw() {
+        render();
+        copy.length = 0;
+        const all = buttons.slice();
+        if (!overlay && screen === "mycat" && nameBox) all.push(nameBox);
+        if (!overlay && screen === "home") {
+          const tabs = all.filter(b => tabButtons.includes(b));
+          if (tabs.map(b => b.label).join() !== "Home,Cats,Room,Album" || all.length - tabs.length > 7)
+            fail("Home actions or tab order");
+        }
+        all.forEach((b,i) => {
+          if (b.w < 47.99 || b.h < 47.99 || b.x < -.01 || b.y < -.01 || b.x+b.w > W+.01 || b.y+b.h > H+.01)
+            fail("bounds of " + b.label);
+          for (const a of all.slice(0,i)) if (!(scenery(a) && scenery(b)) && intersects(a,b))
+            fail(a.label + " overlaps " + b.label);
+        });
+      }
+      function sheet(kind) {
+        overlay = { kind, t: 4, delay: 0, at: time - 4, stars: 3, perfect: true, coins: 25, note: -1 };
+        draw();
+        if (cardScroll) { overlay.scroll = cardScroll.overflow; draw(); }
+        overlay = null;
+      }
+      try {
+        save = () => {};
+        drawCardContents = o => { copy.length = 0; return card(o); };
+        ctx.fillText = function (str, ...args) {
+          const size = Number(this.font.match(/([\d.]+)px/)?.[1]);
+          if (!S.textSize && !(size >= 14)) fail(str + " in " + this.font);
+          // Measure the ink on each layer. Exclude rotated decoration,
+          // a faded HUD and offscreen art from this menu layout check.
+          if (str && this.globalAlpha > .95 && this.textBaseline === "middle") {
+            const [x,y] = args, m = this.getTransform(), metrics = this.measureText(str);
+            const box = { x: (x - metrics.actualBoundingBoxLeft)*m.a + m.e,
+              y: (y - metrics.actualBoundingBoxAscent)*m.d + m.f,
+              w: (metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight)*m.a,
+              h: (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent)*m.d, str };
+            if (!m.b && !m.c && m.a > 0 && m.d > 0 && box.w > 0 && box.h > 0) {
+              for (const a of copy) if (intersects(a,box)) fail(a.str + " touches " + str);
+              copy.push(box);
+            }
+          }
+          return paint.call(this, str, ...args);
+        };
+        const sizes = [[320,568], [375,812,44,34], [390,844,47,34], [430,932,59,34], [820,1180,24,20], [844,390,0,21,47]];
+        for (const [w,h,t=0,b=0,l=0] of sizes) for (const textSize of [0,2]) {
+          W = w - l*2; H = h; safeArea = () => ({ t,b,l,r:l });
+          this.reset(this.emptySave(), !!textSize); S.textSize = textSize; draw(); go("mycat"); draw();
+          this.reset(this.fullSave(), !!textSize); S.textSize = textSize; S.coins = 52000;
+          S.names[S.hero] = "WWWWWWWWWWWW"; S.gift.waiting = 1;
+          if (totalStars() !== 5400) fail("finished fixture");
+          draw(); sheet("today"); sheet("settings"); sheet("more");
+          goTab("mycat"); draw(); catTab = "outfits"; draw();
+          openShop(); draw(); sheet("filter"); shopSelect(shopList("hat")[0]); draw();
+          openAlbum(); draw(); albumTab = "stickers"; draw(); albumTab = "stats"; draw();
+          goTab("room"); roomUpdate(0); draw(); decorating = true; draw();
+          goTab("levels"); draw();
+          startLevel(1225); overlay = null; introT = 9; draw(); sheet("pause"); finished = true; sheet("win");
+        }
+      } finally { [W, H, safeArea, save, ctx.fillText, drawCardContents] = prev; layout(); }
+    },
+    readableSideRoll() {
+      const before = time, p = newPet();
+      try {
+        petArrive(p, petSeat("sun")); p.rest = 0; p.life.next = Infinity;
+        let peak = 0;
+        for (let i = 0; i <= 300; i++) {
+          time = before + i / 60; p.clock = i / 60;
+          const m = petMotion(p), q = petRig(p,m);
+          peak = Math.max(peak, Math.abs(CatRig.anchors(q,m.view).hat.angle) * 180 / Math.PI);
+        }
+        if (!(peak > 60 && peak <= 80)) return "Head roll " + peak;
+      } finally { time = before; }
+    },
+  });
+  /* ----- Joined menus: the resting tab, cat choice and save shortcuts ----- */
+  Object.assign(playChecks, {
+    joinedMenus() {
+      const old = [W, H, safeArea, save, label, rr], words = [], markers = [];
+      const check = (ok, why) => { if (!ok) throw Error(W + " " + screen + ": " + why); };
+      try {
+        save = () => {};
+        label = (text, ...args) => { words.push(text); old[4](text, ...args); };
+        rr = (x, y, w, h, r) => {
+          if (y === tabTop() && w === 36 && h === 4) markers.push(x + w / 2);
+          old[5](x, y, w, h, r);
+        };
+        for (const [w, h, inset, b] of [[320, 568, 0, 0], [390, 844, 47, 34]]) {
+          W = w; H = h; safeArea = () => ({ t: inset + saveInset, b });
+          this.reset(this.emptySave()); S.setup = true; S.stars[0] = 3;
+          for (const calm of [false, true]) {
+            S.calm = calm;
+            for (const [id, index] of [["home", 0], ["mycat", 1], ["room", 2], ["album", 3], ["levels", 0]]) {
+              goTab(id); render(); markers.length = 0; this.frames(1, .25);
+              const selected = tabButtons.filter(button => button.state);
+              check(selected.length === 1 && selected[0] === tabButtons[index], "selected tab");
+              // Sample the actual draw position, including the end of the 200 ms slide.
+              check(markers.length === 1 && markers[0] === W * (index + .5) / 4, "resting marker");
+            }
+          }
+          goTab("mycat"); words.length = 0; render();
+          check(!words.includes(catBio()), "bio before selection");
+          buttons.find(b => b.id === "catg").onTap(); words.length = 0; render();
+          check(words.includes(catBio()), "missing selected bio");
+          buttons.find(b => b.label === t("outfits")).onTap(); words.length = 0; render();
+          check(!words.includes(catBio()), "bio on Outfits");
+          goTab("home"); S.purr = JAR_SIZE;
+          check(!todayItems(true).some(it => it.icon === "jar"), "empty jar after payout");
+          for (const msg of [openWarning, saveWarning]) {
+            saveBlocked = msg === openWarning; saveWarned = !saveBlocked;
+            saveNotice = msg; updateToast(.4); render();
+            check(noticeLayout()?.lines.length === 1 && buttons.includes(homeUI.settings), "warning or gear");
+            homeUI.settings.onTap(); render();
+            check(buttons.some(b => b.onTap === openBackup), "missing save shortcut");
+            overlay = null; dismissToast();
+          }
+          saveBlocked = saveWarned = false;
+          homeUI.settings.onTap(); render(); buttons.find(b => b.onTap === openMore).onTap(); render();
+          buttons.find(b => b.onTap === openBackup).onTap(); render();
+          const file = backupText(makeCode(), todayKey());
+          check(screen === "backup" && file.includes("Settings, More, Name and saving, then Load a saved file") &&
+            readCode(file)?.stars[0] === 3, "file directions or import");
+        }
+      } finally {
+        [W, H, safeArea, save, label, rr] = old;
+        saveWarned = saveBlocked = false; saveInset = 0; layout();
+      }
     },
   });
   Object.assign(LIB, playChecks);
@@ -4418,9 +4624,10 @@
     goalsAhead() {
       const at = (n, more) => { this.reset(this.emptySave()); for (let i = 0; i < n; i++) S.stars[i] = 3; S.purr = 0; Object.assign(S, more); isDaily = false; levelIndex = n - 1; return nextGoal(); };
       if (at(19) !== "Next level brings a gift!") return "gift " + at(19);
-      if (!at(74).includes("One more level finishes")) return "chapter " + at(74);
-      if (at(3, { purr: 85 }) !== t("goal_jar")) return "jar " + at(3, { purr: 85 });
-      if (!at(9).includes("3 more stars")) return "cat " + at(9);
+      if (at(74) || at(3, { purr: 85 }) || at(8)) return "early news";
+      if (at(9) !== t("goal_gift1")) return "cat forecast displaced next gift";
+      S.stars[9] = 3;
+      if (nextGoal()) return "already claimed gift";
       if (at(LEVELS.length)) return "goal after the last level";
       for (let n = 1; n < LEVELS.length; n += 7) { const words = at(n); if (/\{|undefined/.test(words)) return n + words; }
     },
@@ -4524,7 +4731,7 @@
       for (let i = 0; i < 1226; i++) S.stars[i] = 1;
       check(KEEPSAKES.filter(it => roomOwns(it.id)).length === 5, "returning player");
       this.frames(1);
-      homeUI.keepsakes.onTap(); this.frames(1, .4); overlay = null;
+      homeUI.today.onTap(); this.frames(1, .4); buttons.find(b => b.label === t("keepsakes")).onTap(); this.frames(1, .4); overlay = null;
       const coins = S.coins;
       let visits = 0;
       for (const [i, it] of KEEPSAKES.entries()) {
@@ -4892,7 +5099,7 @@
     const list = [], has = new Set();
     const add = (key, name, run) => { has.add(key); list.push({ name, run }); };
     add("home", "Home, every chapter page", g => g.lib.home());
-    for (const tab of ["cats", "hats", "neck"]) add("mycat", `My cat, ${tab} tab`, g => g.lib.mycat(tab));
+    for (const tab of ["cats", "outfits"]) add("mycat", `My cat, ${tab} tab`, g => g.lib.mycat(tab));
     add("maker", "Make a cat, every choice", g => {
       g.ev("openMaker()");
       for (const key of g.ev("makerPages()")) { g.ev("maker.tab = " + JSON.stringify(key)); g.lib.frames(1); }
@@ -4906,7 +5113,7 @@
       add("room", `My room, ${name}, gift opened`, g => g.lib.room(v, false));
     }
     add("chapters", "Chapters list, scrolled top to bottom", g => g.lib.chapters());
-    for (const tab of ["pics", "notes", "stickers", "stats"]) add("album", `Album, ${tab} tab, first and last page`, g => g.lib.album(tab));
+    for (const tab of ["chapters", "stickers", "stats"]) add("album", `Album, ${tab} tab, first and last page`, g => g.lib.album(tab));
     add("shop", "Shop", g => g.lib.shop());
     has.add("game");                                            // the game screen has its own tests (levels in every state)
     for (const s of screens) if (!has.has(s)) add(s, `Screen "${s}" (new: basic check only)`, g => g.lib.anyScreen(s));
@@ -4915,7 +5122,10 @@
     const card = (key, name, run) => { cards.add(key); list.push({ name, run }); };
     card("route", "Paw preview, restart, saved game warning and Go back", g => g.lib.gameChoices());
     card("twist", "Matching rugs card, search and undo", g => g.lib.rugLesson());
-    card("keepsakes", "Keepsakes", g => { g.ev("go('home'); homeUI.keepsakes.onTap()"); g.lib.frames(1, .4); });
+    card("today", "Today", g => { g.ev("go('home'); homeUI.today.onTap()"); g.lib.frames(1, .4); });
+    card("filter", "Shop filters", g => { g.ev("openShop(); render(); buttons.find(b => b.label === 'Filter').onTap()"); g.lib.frames(1, .4); });
+    card("more", "More settings", g => { g.ev("go('home'); homeUI.settings.onTap(); openMore()"); g.lib.frames(1, .4); });
+    card("keepsakes", "Keepsakes", g => { g.ev("go('home'); openKeepsakes()"); g.lib.frames(1, .4); });
     card("choose", "Color shapes preview", g => g.lib.choose("shapes"));
     for (const kind of ["rules", "stars"]) card(kind, kind === "rules" ? "How to play" : "Star goals", g => {
       g.ev("startLevel(1225, false, false, true); paused = true; overlay = { kind: '" + kind + "', t: 1, delay: 0 }");

@@ -14,7 +14,7 @@ function studio(){
     Object.assign(S,{setup:true,firstPlay:false,hero:key,roomView:view,feather:true,calm:false,music:false,sound:false,
       hat:dress?"santa":"",neck:dress?"sweater":""});
     S.stars[249]=S.stars[699]=3; S.room.put={};
-    screen="room"; time=menuElapsed=screenAt=fade=roomFit=roomHint=xmasYear=0;
+    screen="room"; time=menuElapsed=screenAt=fade=roomFit=xmasYear=0;
     opening=overlay=press=beanPointer=pet=roomPaused=tryOn=previousLook=portraitLife=null;
     myCatFresh=true; wiggleT=-9; decorating=false; roomFx.length=homeCat.fx.length=0;
     homeCat.squishT=-9;homeCat.neck={};homeCat.life=beanLife("home");homeCat.enter=0;

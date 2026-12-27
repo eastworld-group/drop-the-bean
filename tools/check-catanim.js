@@ -1633,7 +1633,7 @@ function floorGuard() {
     S.ownCats["cat-sample"]=cleanCoat({...makerStart,pattern:"Siamese",eyes:"One of each"});
     S.stars[249]=S.stars[699]=3; S.room.put=put;
     Object.assign(window,{innerWidth:390,innerHeight:844,devicePixelRatio:1}); resize();
-    time=menuElapsed=fade=screenAt=roomHint=roomFit=xmasYear=0;
+    time=menuElapsed=fade=screenAt=roomFit=xmasYear=0;
     screen="room"; opening=overlay=press=beanPointer=roomPaused=null; decorating=false; roomFx.length=0;
     pet=newPet(); pet.until=4; roomAt=roomLayout(0);
   }
@@ -1805,8 +1805,11 @@ function companionChecks() {
       dispatch("pointercancel",x,y); assert(!b.held && !press);
     }
     const b = init("home"); S.gift.waiting = 1; render(); tap(b,"head");
-    assert(overlay && !b.reaction,"gift took priority");
-    init("mycat");
+    assert(!overlay && b.reaction && S.gift.waiting===1,"pet with a gift waiting");
+    homeUI.today.onTap(); render();
+    buttons.find(b=>b.label==="Open gift").onTap();
+    assert(overlay.kind==="gift" && !S.gift.waiting,"gift in Today");
+    init("mycat"); catTab="outfits"; render();
     const row = myRows.outfits;
     dispatch("pointerdown",row.x+100,row.y+10); dispatch("pointermove",row.x+30,row.y+10);
     assert(rowDrag && !portraitLife.reaction); dispatch("pointerup",row.x+30,row.y+10);
@@ -2357,7 +2360,7 @@ function companionChecks() {
       Object.assign(pet,{x:reverse ? 280 : 80, fy:395, k:150/236, face});
       petGo(pet,{x:360-pet.x, feet:395, k:pet.k, face});
     } else if (id === "N3") {
-      S.hats = ["santa","wizard"]; rowScroll.outfits = 408;
+      S.hats = ["santa","wizard"]; catTab = "outfits";
     } else if (id === "N5" || id === "N5b") {
       S.room.put.post = "o_rope"; petArrive(pet,petSeat("post")); pet.rest = 0;
     } else if (["N5c","N6","N7b"].includes(id)) {
@@ -2370,7 +2373,16 @@ function companionChecks() {
     S.calm = id === "N9";
     render();
     if (id === "N2") tap(b,"head");
-    if (id === "N3") click(153,530);
+    let wizard;
+    if (id === "N3") {
+      while (!buttons.some(r => r.id === "hatwizard")) {
+        const next = buttons.find(r => r.label === "More outfits");
+        assert(next, "Wizard hat page"); next.onTap(); render();
+      }
+      const tile = buttons.find(r => r.id === "hatwizard");
+      wizard = [tile.x + tile.w / 2, tile.y + tile.h / 2];
+      click(...wizard);
+    }
     if (id === "N9") petGo(pet,petSeat("shelf"));
     if (id === "B14") {
       // Cross an exposed sunbeam with the cat while the same finger
@@ -2379,7 +2391,7 @@ function companionChecks() {
       petGo(pet,{x:260,feet:390,k:pet.k,face:1});
     }
     if (picker) {
-      const decorate = buttons.find(r=>r.w===200 && r.h===51);
+      const decorate = buttons.find(r=>r.label===t("decorate"));
       click(decorate.x+100,decorate.y+23); assert(decorating);
       step(.8); openPicker("bed"); step(1.1); render();
       click(myRows.pick.x + 1.5*sheetSize().tw + 8, myRows.pick.y + 28);
@@ -2398,7 +2410,7 @@ function companionChecks() {
     for (let i=0; i<=frames.at(-1); i++) {
       if (i) { time=start+i/hz; update(1/hz); }
       const touch = id === "N1" && i === .45*hz ? [133.14,398.89] :
-        id === "N3" && i === .1*hz ? [153,530] :
+        id === "N3" && i === .1*hz ? wizard :
         id === "N5" && i === 28 ? [111,354] : id === "N5b" && i === 48 ? [120,331] :
         id === "N5c" && i === 68 ? [84,255] : id === "N7" && i === 2*hz ? [214.92,426.90] : null;
       if (!touch && !frames.includes(i)) continue;
@@ -2484,7 +2496,7 @@ function companionChecks() {
   // A phone-sized stage, including the real foreground and support layers.
   function travelGuard(hash) {
     init("room",375,812);
-    S.stars[249]=S.stars[699]=3; S.feather=true; roomHint=roomFit=xmasYear=0;
+    S.stars[249]=S.stars[699]=3; S.feather=true; roomFit=xmasYear=0;
     function stage(view) {
       time=0; S.roomView=view;
       S.room.put=[{bed:"b_basket",shelf:"s_books",sill:"l_fishbowl",post:"o_rope",
@@ -3397,7 +3409,7 @@ function roomBFixture() {
     ][view];
     xmasYear=dress?2026:0;
     Object.assign(window,{innerWidth:375,innerHeight:812,devicePixelRatio:1});
-    resize(); roomHint = roomFit = time = screenAt = 0;
+    resize(); roomFit = time = screenAt = 0;
     screen="room"; opening=overlay=press=beanPointer=roomPaused=null; roomFx.length=0;
     Math.random=seededRandom(seed);
     pet=newPet();

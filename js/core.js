@@ -710,7 +710,7 @@ function cleanSpot(p, nested = false) {
   return p;
 }
 let saveBlocked = false, saveWarned = false, saveNotice = "";
-const openWarning = "Could not open your save. Restore in Name and saving.";
+const openWarning = "Can’t open save. Restore in Settings.";
 // Give back what each Hammer cost. Keep the message with the save she is looking at,
 // so opening a backup and then tapping Cancel never shows a refund.
 const hammerRefunds = new WeakMap();
@@ -908,7 +908,7 @@ function storedSave(raw) {
 }
 const pendingPrefix = SAVE_KEY + ".pending.", conflictPrefix = SAVE_KEY + ".conflict.";
 const unsavedLabel = "Not saved yet";
-const saveWarning = "Could not save on this phone. Save a backup in Name and saving.";
+const saveWarning = "Can’t save. Back up in Settings.";
 let hiding = false, saveEpoch = 0, snapshotNumber = 0;
 function saveFailed() {
   if (!saveWarned) saveNotice = saveWarning;
@@ -1470,7 +1470,7 @@ function quarantine(key, raw) {
   // Never remove the only copy if the rename itself fails.
   verifiedWrite(snapshotKey(SAVE_KEY + ".damaged."), raw);
   localStorage.removeItem(key);
-  saveNotice = "One spare save was damaged. Your game is still here.";
+  saveNotice = "Spare damaged. Your game is safe.";
 }
 function reconcilePending() {
   const keys = saveKeys(pendingPrefix).filter(k => k !== activeJournal);
@@ -1696,11 +1696,11 @@ function checkBootSpots(version) {
   if (changed.length && !saveNotice) {
     const key = changed[0], p = S[key], n = p.level + 1;
     if (LEVELS[p.level].refit && !p.original)
-      saveNotice = "Level " + n + " has a fresh board. Your stars and coins are safe.";
+      saveNotice = "Level " + n + " · fresh board, rewards kept";
     else if (p.daily) {
       if (!p.day || p.day === todayKey()) saveNotice = "You can finish your Daily nap.";
     } else if (before[key].level !== p.level) saveNotice = "Your board moved to level " + n + ".";
-    else saveNotice = "You can finish your board on level " + n + ".";
+    else saveNotice = "Finish your board on level " + n + ".";
   }
   delete origin.bootSpots;
   origin.clean = saveBody(S);
@@ -2124,12 +2124,12 @@ const WORDS = {
     note_title: "A note for you", note_from: "Chapter {0}: {1}", note_where: "Read it again any time in the Album.",
     notes_none: "Finish a chapter to unlock your first note.", notes_count: "{0} of {1} notes unlocked",
     save_now: "Back up to Files", save_file_note: "Keep the file in Files or Notes.",
-    backup_skip: "Backups leave out unfinished boards", backup_photo: "and your custom room photo.",
+    backup_skip: "Skips open boards", backup_photo: "and your room photo.",
     load_file: "Load a saved file", or_code: "Or use a code", last_saved: "Last backup: {0}", never_saved: "No backup made",
-    saved_ok: "Saved! Keep that file somewhere safe.", saved_copy: "Saved as a code. Paste it somewhere safe.",
+    saved_ok: "Keep your backup file safe.", saved_copy: "Code copied. Paste it somewhere safe.",
     load_sure: "Replace this phone's progress?",
     load_current: "On this phone · {0}", load_incoming: "In this backup · {0}", load_yes: "Yes, load it", load_no: "Not now",
-    bad_file: "That file doesn't have a save in it", save_remind: "It has been a while. Save your progress in Settings.",
+    bad_file: "No save found in that file.", save_remind: "Time to back up in Settings › More.",
     today: "today", yesterday: "yesterday", days_ago: "{0} days ago",
     album: "Album", tab_chapters: "Notes", tab_stats: "Stats", tab_stickers: "Stickers",
     page_of: "{0} of {1}", pic_locked: "Finish chapter {0} to paint this one",

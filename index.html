@@ -24,7 +24,7 @@
   /* the cat's name: a real text box, so the phone keyboard works */
   #nameInput, #makerInput {
     position: fixed; display: none; box-sizing: border-box;
-    border: 3px solid #B34A05; border-radius: 21px; outline: none;
+    border: 3px solid transparent; border-radius: 21px; outline: none;
     background: #FFFFFF; color: #252A5C; text-align: center;
     font: 800 20px ui-rounded, "SF Pro Rounded", -apple-system, "Helvetica Neue", system-ui, sans-serif;
     -webkit-user-select: text; user-select: text;
@@ -40,7 +40,7 @@
   }
   #playerInput { text-align: center; font: 800 20px ui-rounded, "SF Pro Rounded", -apple-system, "Helvetica Neue", system-ui, sans-serif; }
   #codeBox, #restoreBox { padding: 8px 12px; resize: none; overflow: auto; word-break: break-all; font: 16px/1.25 ui-monospace, Menlo, monospace; }
-  #playerInput:focus, #restoreBox:focus { border-color: #B34A05; }
+  #nameInput:focus, #makerInput:focus, #playerInput:focus, #restoreBox:focus { border-color: #B34A05; }
   #playerInput::placeholder, #restoreBox::placeholder { color: #323B69; }
   #startup { position: fixed; inset: 0; z-index: 1; background: #BFE6FF; color: #252A5C;
     text-align: center; font: 600 16px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }

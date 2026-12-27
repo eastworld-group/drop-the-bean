@@ -24,7 +24,6 @@ Object.assign(WORDS.en, {
   found_bean_away: "You found the real Bean! Hang her up in your Bedroom.", photo_add: "Tap to add a photo", photo_local: "Saved on this phone",
   photo_error: "Could not open this photo. Try another.",
   photo_full: "No space to save this photo.",
-  feather_tip: "Drag your finger to play",
   rs_wall: "Wallpaper", rs_floor: "Floor", rs_view: "Window view", rs_pic: "Picture", rs_shelf: "Shelf",
   rs_hang: "Hanging", rs_sill: "Window sill", rs_lamp: "Lamp", rs_plant: "Plant", rs_tree: "Cat tree",
   rs_rug: "Rug", rs_post: "Scratch post", rs_bed: "Cat bed", rs_cush: "Cushion", rs_toy: "Toy", rs_bowl: "Food bowl",
@@ -2112,9 +2111,7 @@ function roomUpdate(dt) {
     else if (p.at && !p.at.ground && petFoot(p.at.sp)) petGo(p, p.at);
     p.paw = p.energy = p.hop = 0;
     roomFit = decorating ? 1 : 0;
-    roomHint = S.feather ? 0 : 1;
   } else roomFit = clamp01(roomFit + (decorating ? dt : -dt) / 0.4);
-  if (!press && !S.calm) roomHint = clamp01(roomHint + (S.feather ? -dt : dt) / 0.45);
   p.clock += dt;
   stepFeather(p, dt);
   const toy = p.feather;
@@ -3907,13 +3904,16 @@ function drawPresent(x, y, s, big) {
 }
 // The row of rooms at the top of My room. A room not open yet says when it opens.
 function drawRoomTabs(y) {
-  const tw = Math.max(64, Math.min(110, (W - 32 - 16) / 3));
+  const width = Math.min(408, W - (decorating && shortWide() ? 152 : 40)), tw = width / 3;
+  const left = decorating && shortWide() ? W - 20 - width : (W - width) / 2;
+  chipIndicator("room", ROOMS.indexOf(curRoom()), left + tw / 2, y + 42, tw);
   ROOMS.forEach((R, i) => {
-    const x = W / 2 + (i - (ROOMS.length - 1) / 2) * (tw + 8) - tw / 2, open = roomOpen(i);
-    pillButton(x, y, tw, 40, t("room_" + i), () => {
-      if (!open) { toast(t("room_locked", t("room_" + i), ROOM_OPEN_AT[i])); sfx.no(); return; }
+    const x = left + i * tw, open = roomOpen(i), name = t("room_" + i), on = curRoom() === R;
+    fitLabel(name, x + tw / 2 - (open ? 0 : 7), y + 22, 16, tw - (open ? 4 : 24), on ? INK : SOFT, on ? 900 : 700);
+    buttons.push({ x, y, w: tw, h: 48, label: open ? name : t("room_locked", name, ROOM_OPEN_AT[i]), state: on, onTap: () => {
+      if (!open) { toast(t("room_locked", name, ROOM_OPEN_AT[i])); sfx.no(); return; }
       if (S.roomView !== i) { S.roomView = i; save(); }
-    }, open && curRoom() === R, { inset: open ? 0 : 14, state: open && curRoom() === R, label: open ? t("room_" + i) : t("room_locked", t("room_" + i), ROOM_OPEN_AT[i]), fill: open ? "#FFFFFF" : "rgba(255, 255, 255, 0.5)", text: 0.34 });
+    } });
     if (!open) {                                              // a small padlock
       const lx = x + tw - 13, ly = y + 20;
       ctx.strokeStyle = SOFT; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(lx, ly - 2, 3.2, Math.PI, 0); ctx.stroke();
@@ -3930,7 +3930,6 @@ function sheetSize() {
 }
 // Fit the room between navigation and the sheet. On very short screens
 // Preview gives the whole height to the room until she returns to the items.
-let roomHint = S.feather ? 0 : 1;
 let roomFit = 0;                                  // 0: the room as it opens, 1: room made for the picker sheet
 // Use the full height beside the picker on a sideways phone.
 function roomPreviewWidth() {
@@ -3941,7 +3940,7 @@ function roomLayout(side = 0) {
     const k = (side - 32) / RW;
     return { k, ox: 16, oy: (H + topY - safeArea().b - RH*k) / 2 };
   }
-  const top = topY + (shortWide() ? 58 : 104), full = tabTop() - 66 - 22 * roomHint;
+  const top = topY + (decorating && !shortWide() ? 112 : 64), full = tabTop() - 80;
   if (roomPreviewWidth() && H < 560) {
     // Keep the navigation tabs in place, with the controls alongside the
     // room instead of taking another row out of its height.
@@ -3958,7 +3957,8 @@ function roomLayout(side = 0) {
   }
   const bottom = lerp(full, Math.min(full, Math.max(top + 88, sheetTop)), petEase(roomFit));
   const availH = Math.max(60, bottom - top);
-  const k = Math.max(0.2, Math.min((W - 20) / RW, availH / RH));
+  // Leave just the white frame and a small gutter around the open room.
+  const k = Math.max(0.2, Math.min((W - 16) / RW, availH / RH));
   return { k, ox: (W - RW * k) / 2, oy: top + Math.max(0, (availH - RH * k) * 0.5) };
 }
 // The part of a thing to outline or light up: most fill their spot's box; a few are much smaller.
@@ -4020,18 +4020,18 @@ function roomOrder(R) {
 function drawRoomScreen() {
   const R = curRoom();
   if (overlay?.kind === "roompick" && (roomLayout().solo || roomPreviewWidth() && cardAge(overlay) >= CARD_IN)) return;
-  coinPill(16, topY + 11);
-  buttons.push({ x: 16, y: topY + 2, w: 86, h: 48, label: t("shop"), onTap: () => openShop("room") });
-  if (!shortWide()) fitLabel(t("room"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
-  drawRoomTabs(topY + (shortWide() ? 5 : 52));
+  if (decorating) {
+    coinPill(20, topY + 7);
+    buttons.push({ x: 20, y: topY, w: 86, h: 48, label: t("shop"), onTap: () => openShop("room") });
+  }
+  drawRoomTabs(topY + (decorating && !shortWide() ? 48 : 0));
   const tb = tabTop();
   drawRoomView(R);
   const panel = roomAt.panel || 0, cx = (W + panel) / 2;
-  const by = panel ? (topY + 58 + tb) / 2 - 15 : tb - 56;
+  const by = panel ? (topY + 58 + tb) / 2 - 24 : tb - 64;
   if (!decorating) {
-    if (!S.feather && (panel || tb > topY + 275)) label(t("feather_tip"), cx, by - 12, 14, INK, 700);
-    const bw = Math.min(200, W - panel - 64);
-    pillButton(cx - bw / 2, by, bw, 46, t("decorate"), () => { decorating = true; roomFocus = null; }, false);
+    const bw = Math.min(280, W - panel - 40);
+    pillButton(cx - bw / 2, by, bw, 50, t("decorate"), () => { decorating = true; roomFocus = null; }, true);
   } else drawDecorChips(R, by, panel);
 }
 function drawRoomView(R, side = 0) {
@@ -4128,8 +4128,8 @@ function drawRoomView(R, side = 0) {
   }
   petButtons(p, petBounds);
   // The scenery has depth, but its tap areas stop at the navigation.
-  const top = side ? topY : topY + (shortWide() ? 54 : 102);
-  const bottom = side ? H - safeArea().b : overlay?.kind === "roompick" ? H - sheetSize().h - 8 : tabTop() - (roomAt.panel ? 0 : 58);
+  const top = side ? topY : topY + (decorating && !shortWide() ? 104 : 56);
+  const bottom = side ? H - safeArea().b : overlay?.kind === "roompick" ? H - sheetSize().h - 8 : tabTop() - (roomAt.panel ? 0 : 72);
   for (const b of buttons) if (b.spotTap || b.visit || b.bean) {
     b.w = Math.max(MIN_TAP, b.w); b.h = Math.max(MIN_TAP, Math.min(b.h, bottom - top));
     b.x = Math.max(0, Math.min(b.x, (side || roomAt.panel || W) - b.w));
