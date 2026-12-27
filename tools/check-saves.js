@@ -572,6 +572,57 @@ async function upgradeChecks() {
     assert(run("levelsReady && totalStars()===3600 && localStorage.getItem(SAVE_KEY)"));
     w.dispose();
   });
+  await check("bounded startup, verified export and stale replies", async () => {
+    const original = storage(), base = tab(original);
+    base(setup);
+    const key = base("SAVE_KEY"), best = key + ".best", text = original.getItem(key);
+    base("S.stars[1225]=3; S.coins+=25; save()");
+    const newer = original.getItem(key);
+    async function boot({db, lock, empty, single = true} = {}) {
+      const data = new Map(empty ? [] : [[key, text], [best, newer]]);
+      const w = page({style:{width:320,height:568}},load), timers = [], frames = [], queue = [];
+      const run = code => vm.runInContext(code, w);
+      Object.assign(w, {localStorage:storage(data), indexedDB:db, requestAnimationFrame:fn => frames.push(fn),
+        setInterval(){}, setTimeout(fn,ms){timers.push({fn,ms});} });
+      if (lock) w.navigator.locks = {
+        request: (name,fn) => new Promise(resolve => queue.push(() => resolve(fn()))),
+        query: async () => ({held:lock === "held" ? [{name:run("legacyKey")}] : [], pending:[]})
+      };
+      let reloads = 0;
+      w.location.reload = () => reloads++;
+      w.runTags(load("index.html"));
+      run(`const parseOriginal = parseSave; let reads = 0; parseSave = text => { reads++; return parseOriginal(text); }`);
+      frames.shift()(0); frames.shift()(16);
+      if (!single) run("singleGame = false");
+      for (const timer of timers.slice().sort((a,b) => a.ms-b.ms)) if (timer.ms <= 3000) {
+        timer.fn(); await Promise.resolve();
+      }
+      return {run, data, queue, reloads:()=>reloads};
+    }
+    const normal = await boot();
+    assert(normal.run("levelsReady && totalStars()===3603 && reads<=10"), "repeated startup parsing");
+    for (const lock of ["free", null]) {
+      const db = database(), {run, queue} = await boot({lock, db});
+      assert(run("levelsReady && totalStars()===3603 && S.coins===5025"), "stuck on verified spare");
+      run("opening=null; startLevel(1226); S.stars[1227]=2; saveProgress()");
+      for (const grant of queue) grant();
+      db.drain(); await Promise.resolve();
+      assert(run("screen==='game' && levelIndex===1226 && S.stars[1227]===2"), "late startup replaced play");
+    }
+    for (const options of [{lock:"held"}, {lock:"free",single:false}, {db:database(),empty:true}]) {
+      const {run, queue, data, reloads} = await boot(options);
+      const before = options.empty ? [] : [[key,text],[best,newer]];
+      assert(run('!levelsReady && !save() && buttons.map(b=>b.label).join()==="Try again,Copy backup code"'));
+      await run("buttons[1].onTap()");
+      if (!options.empty) assert.equal(base("starSum(readCode("+JSON.stringify(run("codeBox.value"))+"))"),3603);
+      else assert.equal(run("codeBox.value"), "");
+      for (const grant of queue) grant();
+      options.db?.drain(); await Promise.resolve();
+      run("saveOnHide(); resize(); buttons[0].onTap()");
+      assert.equal(reloads(),1);
+      assert.deepEqual([...data],before);
+    }
+  });
   await check("2. independent writers", () => {
     const s = storage(), old = legacy(s);
     old(setup);
@@ -862,7 +913,67 @@ async function upgradeChecks() {
   if(failures.length) throw Error("Failed: "+failures.join(", "));
 }
 
+// --damage [first last]. Unsealed device saves can have a sound wallet
+// and campaign but corrupt preferences, purchases or board snapshots.
+// Drive all eleven screens through the real loader and canvas renderer.
+function damageChecks(first = 1, last = 2000) {
+  const data = new Map(), run = tab(storage(data));
+  const key = run("SAVE_KEY");
+  const fixture = run(`S.setup = S.shapesSeen = S.keepsakesSeen = true;
+    S.coins = 5736; S.stars = {0:3, 249:2, 699:3, 799:1, 1224:2}; S.perfect[0] = 1;
+    S.names.k = "Bean"; S.hats = ["bow"]; S.necks = ["scarf"]; S.wear.g = ["bow","scarf"];
+    S.ownCats["cat-custom"] = cleanCoat(makerStart); S.mem[0] = ["k","Bean","bow","scarf"];
+    S.room = { own:["b_box"], put:{bed:"b_box"} }; S.shop.scroll.hat = 2;
+    S.notes = [0]; S.chests = [0]; S.twists = [1]; S.favorites = ["bow"];
+    S.daily = {day:todayKey(), pick:2, last:"", paid:[[19700,19701]], borrowed:true, zone:0, streak:2};
+    startLevel(2,true); saveProgress(); startLevel(1225); saveProgress();
+    JSON.stringify({...S, preservedSpots:[], lastChapter:49})`);
+  const paths = [];
+  function fields(value, path = []) {
+    if (path.length) paths.push(path);
+    if (!value || typeof value !== "object") return;
+    for (const k of Object.keys(value)) if (!["coins","stars"].includes(k)) fields(value[k], [...path, k]);
+  }
+  fields(JSON.parse(fixture));
+  const bad = [null, false, true, -1, .1, 0, 1e60, [], [null], {}, {toString:0}, "0", "constructor", "x".repeat(2048)];
+  run(`window.tryScreens = () => {
+    overlay = opening = toastMsg = null; screen = "home"; S = loadSave();
+    const verify = game => {
+      if (game.coins !== 5736 || game.stars[0] !== 3 || game.stars[249] !== 2 ||
+          game.stars[699] !== 3 || game.stars[799] !== 1 || game.stars[1224] !== 2) throw Error("lost earnings");
+    };
+    const draw = () => { fade = 0; update(.02); render(); verify(S); };
+    verify(S); showSavedGame(); go("home"); draw();
+    homeUI.today.onTap(); draw(); overlay = null; playDaily(); draw();
+    go("levels"); draw(); openChapters(); draw(); openShop(); draw();
+    go("room"); draw(); go("mycat"); draw(); openMaker(); draw();
+    openAlbum(); draw(); openGoodnight(); draw(); makerBack(); openBackup(); draw();
+    verify(readCode(makeCode())); if (S.spot) { resumeSpot(); draw(); }
+    if (!saveProgress()) throw Error("could not resave");
+    verify(loadSave());
+  }`);
+  for (let seed = first; seed <= last; seed++) {
+    let state = seed;
+    const pick = n => Math.floor(((state = Math.imul(state,1664525) + 1013904223 >>> 0) / 4294967296) * n);
+    const game = JSON.parse(fixture), changes = [];
+    for (let i = 0; i < 6; i++) {
+      const path = paths[i ? pick(paths.length) : (seed - 1) % paths.length];
+      const obj = path.slice(0,-1).reduce((v,k) => v?.[k],game);
+      if (!obj || typeof obj !== "object") continue;
+      const j = pick(bad.length);
+      obj[path.at(-1)] = structuredClone(bad[j]);
+      changes.push(path.join(".") + "=" + j);
+    }
+    game.stars.bad = bad[pick(bad.length)];
+    data.clear(); data.set(key, JSON.stringify(game));
+    try { run("tryScreens()"); }
+    catch (e) { console.error("Damage seed", seed, changes); throw e; }
+  }
+  console.log("Damaged saves", first, "through", last, "passed on all 11 screens");
+}
+
 (async () => {
+  if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];

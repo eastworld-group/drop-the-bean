@@ -27,7 +27,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "327f86943a7ddb6be26353cd9facb08e890645325efded565f125c5f5b4b3587";
+const MANIFEST_HASH = "993155e0e102e4bc38d298add2e290bc94325121ee10ad809ffec9a4800b6780";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
@@ -201,7 +201,10 @@ self.addEventListener("message", e => {
   if (e.data === "open-save" && e.ports[0]) {
     // An uncontrolled first visit can outlive the installation. Check
     // the other game windows too, including hidden and frozen ones.
-    e.waitUntil(gameWindows().then(open => Promise.all(open.filter(c => c.id !== e.source?.id).map(identify)))
+    e.waitUntil(gameWindows().then(open => {
+      e.ports[1]?.postMessage(open.length === 1 && open[0].id === e.source?.id);
+      return Promise.all(open.filter(c => c.id !== e.source?.id).map(identify));
+    })
       .then(replies => e.ports[0].postMessage(replies.every(Boolean) ? CACHE : "busy")));
     return;
   }

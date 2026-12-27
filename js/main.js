@@ -66,7 +66,7 @@ function beginDrag(b, x, y) {
   b.popT = time; sfx.pick();                      // the bed lifts with a little pop
 }
 cv.addEventListener("pointerdown", e => {
-  if (checkingSave) return;
+  if (checkingSave && !recoveryText) return;
   if (press && e.pointerId !== press.id && !e.isPrimary) return;      // a second finger: not now
   if (typeof strokeAt !== "undefined") strokeAt = null;
   if (opening) { finishOpening(); wakeSound(); return; }
@@ -434,7 +434,7 @@ function render() {
   const tools = typeof gameAccess !== "undefined" && gameAccess.space?.() || 0;
   cardScroll = null;
   if (opening && typeof gameAccess !== "undefined") gameAccess.sync();
-  if (screen !== "mycat") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
+  if (screen !== "mycat" && screen !== "goodnight") myCatFresh = true;          // next time My cat opens, its rows show her cat and her outfit
   if (screen !== "room") roomLeave();                 // the room opens clean, not in decorate mode, her cat in the middle
   particlesDrawn = 0;
   if (opening && (S.calm || opening.t < 1.9)) { drawOpening(opening.t); window.beanDrawn?.(); return; }
@@ -565,16 +565,11 @@ function drawCheckingSave(message = checkMessage) {
   checkMessage = message;
   ctx.fillStyle = roomShade(0, H, "#FFF9EA", "#FFE2D9");
   ctx.fillRect(0, 0, W, H);
+  if (recoveryText) return drawRecovery();
+  logo("Drop the Bean", W / 2, H / 2 - 20, Math.min(46, W / 9.4));
   if (!message) return;
   const status = document.getElementById("spoken");
   if (status && status.textContent !== message) status.textContent = message;
-  // If storage takes long enough to trigger Retry, explain what is waiting.
-  const retry = document.getElementById("startup");
-  if (retry?.querySelector) {
-    retry.querySelector("strong").textContent = message;
-    retry.querySelector("p").textContent = "We’ll wait for your save.";
-  }
-  logo("Drop the Bean", W / 2, H / 2 - 20, Math.min(46, W / 9.4));
   fitLabel(message, W / 2, H / 2 + 40, 16, W - 28, SOFT, 700);
 }
 // The worker pins and stores the archive in both offline copies. Load
@@ -582,81 +577,185 @@ function drawCheckingSave(message = checkMessage) {
 function loadBoards46(done) {
   const script = document.createElement("script");
   script.src = "js/boards-46.js";
-  script.onerror = failLevels;
-  script.onload = () => usableBoards46() ? done() : failLevels();
+  script.onerror = () => { if (!recoveryText) failLevels(); };
+  script.onload = () => { if (!recoveryText) usableBoards46() ? done() : failLevels(); };
   document.body.appendChild(script);
 }
+// The deadline also covers a silent worker, an archive fetch and a lock
+// whose callback never runs. Once the card is up no late reply can publish.
+let singleGame = false, recoveryText = "";
+const waitingForSave = () => checkingSave && !recoveryText;
+function recoveryCard(message) {
+  if (!checkingSave) return;
+  if (!recoveryText) codeBox.value = "";
+  recoveryText = message || "Your progress hasn’t been changed.";
+  opening = press = null;
+  screen = "loadError";
+  drawCheckingSave();
+  window.beanDrawn?.();
+}
+function drawRecovery() {
+  buttons = [];
+  const w = Math.min(344, W - 32), x = (W - w) / 2, y = (H - 284) / 2;
+  card(x, y, w, 284);
+  fitLabel("Let’s try again", W / 2, y + 35, 23, w - 32, INK, 900);
+  fitLabel(recoveryText, W / 2, y + 66, 15, w - 24, SOFT, 700);
+  placeBox(codeBox, codeBox.value && { x: x + 18, y: y + 82, w: w - 36, h: 56 });
+  if (!codeBox.value) drawCat(W / 2, y + 112, 56, "k", { still: true });
+  pillButton(x + 22, y + 150, w - 44, 46, "Try again", () => location.reload(), true);
+  pillButton(x + 22, y + 212, w - 44, 46, "Copy backup code", copyRecovery, false);
+  gameAccess.invalidate(); gameAccess.sync();
+}
+// No save(), reminder or repair while exporting from a blocked launch.
+async function copyRecovery() {
+  const head = recoveryHead();
+  if (!head?.readable) return recoveryCard("No readable copy yet. Please retry.");
+  codeBox.value = encodeBackup(head.game);
+  recoveryCard("Hold the code to copy it.");
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(codeBox.value);
+      recoveryCard("Backup code copied.");
+    } else { codeBox.focus(); codeBox.select?.(); }
+  } catch (e) { /* keep the selectable code visible */ }
+}
+function recoveryHead() {
+  try {
+    readOnlyTurn();
+    return currentSave();
+  } catch (e) {
+    const readable = storedSave(mirrorRaw);
+    if (readable) return { readable, game: unpackSave(readable, null, true) };
+  }
+}
 function openSavedGame() {
+  if (!waitingForSave()) return;
   if (checkMessage) drawCheckingSave("Checking your save…");
-  // Read before writing even the spare. A full phone can have its
-  // newest win only in IndexedDB. Don't briefly export the older game.
-  mirrorBest(null, readTurn);
+  let checkingMirror = true, reading = false, free = false, waitingLock = false;
+  mirrorBest(null, () => {
+    checkingMirror = false;
+    if (levelsReady && mirrorRaw) recoverMirror();
+    else if (!reading) readTurn();
+  });
+  // Prefer the mirror first: a full phone may have its newest win only
+  // there. A stalled mirror may be bypassed only for a verified local turn.
+  if (checkingSave) setTimeout(() => {
+    if (!waitingForSave() || !singleGame) return;
+    if (!reading) readTurn();
+    if (!waitingLock) return;
+    const locks = navigator.locks;
+    if (locks?.query) {
+      locks.query().then(state => {
+        free = !state.held.some(l => l.name === legacyKey) && state.pending.filter(l => l.name === legacyKey).length <= 1;
+      }).catch(() => {});
+    } else free = !window.Storage; // isolated in-memory writer
+  }, 1200);
+  if (checkingSave) setTimeout(() => {
+    if (!waitingForSave() || !singleGame || !waitingLock || !free) return;
+    const head = recoveryHead();
+    if (!head?.readable || head.branches?.length || liveConflict) return;
+    try {
+      if (!window.BOARDS46 && needsArchive(legacyTurn()) || saveKeys(conflictPrefix).length) return;
+    } catch (e) { return; }
+    start(head, true);
+  }, 2000);
   function readTurn() {
-    const ready = saveLock(() => {
+    if (!waitingForSave()) return;
+    reading = waitingLock = true;
+    const ready = requestSaveLock(() => {
+      if (!waitingForSave()) return;
+      waitingLock = false;
       const turn = legacyTurn();
       if (!window.BOARDS46 && needsArchive(turn)) return "archive";
-      import46(turn);
+      if (checkingMirror && !currentSave().readable && !storedSave(turn?.raw) && !storedSave(turn?.good)) return "wait";
+      const prior = import46(turn);
+      if (prior && !saveKeys(pendingPrefix).length) return prior;
       reconcilePending();
-      return true;
+      return currentSave();
     });
-    function start(ok) {
-      if (ok === "archive") return loadBoards46(readTurn);
-      if (!ok && !window.BOARDS46) {
-        // A rejected writer lock can still leave a readable old turn.
-        let needed = needsBoards46(mirrorRaw);
-        try { needed ||= needsArchive(legacyTurn()); } catch (e) { /* denied local storage */ }
-        if (needed) return loadBoards46(readTurn);
+    function finish(head) {
+      if (!waitingForSave()) return;
+      waitingLock = false;
+      if (head === "archive") return loadBoards46(readTurn);
+      if (head === "wait") {
+        reading = false;
+        if (!checkingMirror) readTurn();
+        return;
       }
-      if (!ok) readOnlyTurn();
-      levelsReady = true;
-      S = loadSave();
-      checkBootSpots(spotVersion);
-      showSavedGame();
-      checkingSave = false;
-      if (!ok) {
-        saveFailed();
-        if (liveConflict) offerConflict();
+      if (!head) {
+        if (!window.BOARDS46) {
+          let needed = needsBoards46(mirrorRaw);
+          try { needed ||= needsArchive(legacyTurn()); } catch (e) { /* denied local storage */ }
+          if (needed) return loadBoards46(readTurn);
+        }
+        const copy = recoveryHead();
+        if (!copy?.readable) return recoveryCard();
+        return start(copy, true);
       }
-      if (saveOrigins.get(S)?.moved) save();
-      const refund = refundMessage();
-      if (refund) toast(refund);
-      adoptNewSave();
-      offerLevelsHint();
-      try {
-        const best = localStorage.getItem(bestKey);
-        if (best && best !== mirrorRaw) mirrorBest(best);
-      } catch (e) { /* unavailable */ }
-      setInterval(checkStorage, 5000);
-      setTimeout(maybeRemindSave, refund ? 3000 : 1500);
-      requestAnimationFrame(frame);
+      if (!head.readable && (head.damaged || saveNotice === openWarning)) return recoveryCard();
+      start(head, false);
     }
-    if (ready?.then) ready.then(start); else start(ready);
+    if (ready?.then) ready.then(finish); else finish(ready);
+  }
+  function start(head, readOnly) {
+    levelsReady = true;
+    S = head.game;
+    if (head.damaged && !readOnly) saveNotice = "Opened your last good save.";
+    checkBootSpots(spotVersion);
+    showSavedGame();
+    checkingSave = false;
+    if (readOnly) {
+      saveFailed();
+      if (liveConflict) offerConflict();
+    }
+    if (saveOrigins.get(S)?.moved) save();
+    const refund = refundMessage();
+    if (refund) toast(refund);
+    adoptNewSave();
+    offerLevelsHint();
+    try {
+      const best = localStorage.getItem(bestKey);
+      if (best && best !== mirrorRaw) mirrorBest(best);
+    } catch (e) { /* unavailable */ }
+    setInterval(checkStorage, 5000);
+    setTimeout(maybeRemindSave, refund ? 3000 : 1500);
+    // The wait already served as the opening. Make the first verified
+    // screen usable immediately, even before the next animation tick.
+    if (checkMessage) { finishOpening(); render(); }
+    requestAnimationFrame(frame);
   }
 }
 // A network page can be opened outside the old worker's control. Require
 // the active release to check its other clients before opening storage.
 function checkWindows() {
+  if (!waitingForSave()) return;
   const shell = navigator.serviceWorker;
-  if (!shell?.getRegistration || location.protocol !== "https:") return openSavedGame();
+  if (!shell?.getRegistration || location.protocol !== "https:") {
+    singleGame = !window.Storage;
+    return openSavedGame();
+  }
   function wait(busy) {
+    if (!waitingForSave()) return;
     drawCheckingSave(busy === true ? "Please close the other game." : "Checking your save…");
     setTimeout(checkWindows, 2500);
   }
   function ask(worker) {
+    if (!waitingForSave()) return;
     if (!worker) {
       // A first installation can still be staging, with no other game.
       setTimeout(checkWindows, 500);
       return;
     }
-    const channel = new MessageChannel();
-    const timer = setTimeout(() => { channel.port1.close(); wait(); }, 3000);
+    const channel = new MessageChannel(), count = new MessageChannel();
+    count.port1.onmessage = e => { singleGame = e.data === true; count.port1.close(); };
+    const timer = setTimeout(() => { channel.port1.close(); count.port1.close(); wait(); }, 3000);
     channel.port1.onmessage = e => {
       clearTimeout(timer);
       channel.port1.close();
       if (e.data === "drop-the-bean-v" + GAME_VERSION) openSavedGame();
       else wait(e.data === "busy");
     };
-    try { worker.postMessage("open-save", [channel.port2]); }
+    try { worker.postMessage("open-save", [channel.port2, count.port2]); }
     catch (e) { clearTimeout(timer); channel.port1.close(); wait(); }
   }
   if (shell.controller) return ask(shell.controller);
@@ -679,8 +778,12 @@ setTimeout(() => {
 }, 450);
 // Paint before inspecting all 1,800 maps. No minimum wait for the check.
 requestAnimationFrame(() => requestAnimationFrame(() => {
-  if (usableLevels(LEVELS)) checkWindows();
-  else failLevels();
+  if (usableLevels(LEVELS)) {
+    setTimeout(() => {
+      if (waitingForSave()) recoveryCard(checkMessage.startsWith("Please close") ? checkMessage : "");
+    }, 2600);
+    checkWindows();
+  } else failLevels();
 }));
 function saveOnHide() {
   if (!levelsReady) return;
@@ -792,7 +895,7 @@ window.addEventListener("storage", e => {
       (e.key === SAVE_KEY && storedSave(e.newValue)?.generation > S.generation))) adoptNewSave();
 });
 function resumeSaves() {
-  if (saveWarned) checkStorage();
+  if (levelsReady && saveWarned) checkStorage();
   adoptNewSave();
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else resumeSaves(); });

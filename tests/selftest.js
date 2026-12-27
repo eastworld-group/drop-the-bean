@@ -145,11 +145,13 @@
     // A fresh network page must ask the active worker before opening
     // storage. A different app on the same origin isn't a Bean page.
     async function permission(other) {
-      let reply, job;
+      let reply, job, single;
       tabs = [{ id: "here", url: root }, { id: "news", url: root + "news/" }, ...other];
-      events.message({ data: "open-save", source: tabs[0], ports: [{ postMessage: r => { reply = r; } }],
+      events.message({ data: "open-save", source: tabs[0], ports: [{ postMessage: r => { reply = r; } },
+        { postMessage: result => { single = result; } }],
         waitUntil: p => { job = p; } });
       await job;
+      assert.equal(single, other.length === 0);
       return reply;
     }
     assert.equal(await permission([]), cacheName);
@@ -2067,13 +2069,15 @@
           if(pale(a.LF)||!pale(a.RF))return "wrists folded together "+clip;
           // Follow the wool across the last mitten. The middle of
           // the chest should bow below the chord between the edges.
-          const p=wrists(.95).RF;
+          const p=wrists(.83).RF;
           const edge=x=>{
             for(let y=-12;y<18;y++)if(pale(p,x,y))return y;
             return Infinity;
           };
           const left=edge(-15),middle=edge(0),right=edge(15);
           if(!Number.isFinite(middle)||middle<.5*(left+right)+1)return "straight cuff cut "+clip;
+          const tucked=wrists(.95).RF;
+          for(let x=-18;x<=18;x++)for(let y=0;y<18;y++)if(pale(tucked,x,y))return "white crescent "+clip;
         }
         for([W,H] of [[320,568],[390,844]])for(const room of ROOMS){
           rowScroll.decor=0;
@@ -2486,7 +2490,7 @@
     },
     boardLessons(solutions) {
       S.twists = []; startLevel(1225);
-      if (slides || toastMsg?.text !== "Pink hearts show where cats slept. Any bed can cross them.") return "late heart explanation";
+      if (slides || toastMsg?.text !== "Beds can cross pink hearts.") return "late heart explanation";
       if (TWISTS[overlay?.tw]?.[1] !== "lock") return "jar before lock";
       closeTwist();
       if (noticeLayout()?.lines.length !== 1) return "heart explanation must fit on one line";
@@ -3544,8 +3548,8 @@
           for (const name of names) find(name);
         }
         route([], ["Pet ", "Today · Open gift", "Play level 1226", "Levels · ", "Open shop", "Settings", "Cats", "Album", "Room"]);
-        route(["Today"], ["Open gift", "Open chest", "Daily nap", "Nightcap", "Gift week"]);
-        if (buttons.some(b => /keepsakes|Purr jar|Level 1300/.test(b.label))) return "empty or distant Today rows";
+        route(["Today"], ["Open gift", "Open chest", "Daily nap", "Nightcap", "Your keepsakes", "Level 1300", "Gift week"]);
+        if (buttons.some(b => /Purr jar/.test(b.label))) return "empty jar in Today";
         S.keepsakesSeen = false; S.purr = 1;
         route(["Today"], ["Your keepsakes", "Purr jar · 1/100"]);
         S.keepsakesSeen = true; S.purr = 0;
@@ -3703,6 +3707,63 @@
         [W, H, safeArea, save, label, rr] = old;
         saveWarned = saveBlocked = false; saveInset = 0; layout();
       }
+    },
+  });
+  /* ----- Release gate: a press, a draft and a selection stay put ----- */
+  Object.assign(playChecks, {
+    returnToOutfits() {
+      S.setup = true;
+      go("mycat"); catTab = "outfits"; render();
+      const tap = label => { buttons.find(b => b.label === label).onTap(); render(); };
+      tap("More outfits");
+      const page = rowScroll.outfits;
+      tap("Goodnight card");
+      makerInput.value = "Sleep tight 🐈"; makerTyping();
+      tap("Next line");
+      makerInput.value = "Dream of fish"; makerTyping();
+      tap("Previous line");
+      if (makerInput.value !== "Sleep tight 🐈" || nightWords() !== makerInput.value) return "lost first draft";
+      tap("Next line");
+      if (nightWords() !== "Dream of fish") return "lost second draft";
+      makerBack(); render();
+      if (!page || rowScroll.outfits !== page || catTab !== "outfits") return "lost outfit page";
+    },
+    heldSticker() {
+      const old = [W, H, safeArea];
+      try {
+        W = 390; H = 844; safeArea = () => ({ t:47, b:34 }); layout();
+        S.setup = true; S.twists = TWISTS.map((_, i) => i);
+        openAlbum(); albumTab = "stickers"; render();
+        buttons.find(b => b.label.startsWith("100 levels")).onTap();
+        updateToast(1.9); render();
+        const touch = type => cv.dispatchEvent(new PointerEvent(type, { pointerId:1, isPrimary:true, clientX:241, clientY:412 }));
+        touch("pointerdown"); updateToast(.15); render(); touch("pointerup");
+        updateToast(.15); render();
+        if (toastMsg?.text !== "Win 500 levels") return "wrong caption: " + toastMsg?.text;
+      } finally { [W, H, safeArea] = old; press = null; layout(); }
+    },
+    roomAndSoundChoices() {
+      S.setup = true; S.stars[249] = S.stars[699] = 3; S.roomView = 1;
+      go("room"); decorating = true; render();
+      for (let i=0; i<8; i++) { buttons.find(b => b.label === "More spots")?.onTap(); render(); }
+      if (!rowScroll.decor) return "could not scroll Kitchen";
+      buttons.find(b => b.label === "Garden").onTap(); render();
+      if (rowScroll.decor || S.roomView !== 2) return "Garden started scrolled";
+      const draw = pillButton;
+      try {
+        for (const mode of ["meow", "off", 0, CALM_MIX]) {
+          const selected = [], primary = [];
+          pillButton = (...args) => {
+            if (args[6]) primary.push(args[4]);
+            if (args[7]?.choice && args[7].state) selected.push(args[4]);
+            draw(...args);
+          };
+          S.music = mode !== "off"; S.track = typeof mode === "number" ? mode : 0;
+          overlay = { kind:"choose", what:mode === "meow" ? mode : "music", at:time-1, t:1, delay:0 };
+          drawChoose();
+          if (primary.join() !== t("done") || selected.length !== 1) return "missing selection or extra primary: " + mode;
+        }
+      } finally { pillButton = draw; S.music = false; }
     },
   });
   Object.assign(LIB, playChecks);
@@ -4579,6 +4640,30 @@
       resumeSpot(); finish("win", 0);
       if (!overlay.allDone || overlay.next != null || winNews(overlay).join(" ").includes("next"))
         return "offered a nonexistent gap";
+    },
+  });
+  /* ----- Release gate: damaged optional fields must not cost a win ----- */
+  Object.assign(saveFixChecks, {
+    partialDaily() {
+      for (const paid of [0, false, "", {}, [[1, 2, 3], null]]) {
+        const game = { setup:true, stars:{0:3}, coins:60, daily:{paid, day:todayKey(), pick:null} };
+        this.reset(JSON.stringify(game)); render();
+        S = loadSave(); render();
+        if (dailyDone() || existingDaily(todayKey()) !== -1) return "bad Daily accepted";
+        playDaily(); render();
+        if (!L || !isDaily || !Number.isInteger(levelIndex) || S.stars[0] !== 3 || S.coins !== 60) return "broken Daily";
+      }
+    },
+    damagedFields() {
+      const bad = {toString:0};
+      this.reset(JSON.stringify({ setup:true, stars:{0:3, 1224:2, bad:0}, coins:5736, player:bad, names:{k:bad},
+        spot:{level:bad}, saved:{at:1e50}, perfect:{"999999999":1}, stats:{cats:bad}, gift:{day:-1},
+        pu:{hint:bad, bell:4}, timer:0, room:{own:bad}, hats:1, twists:[bad], shop:{scroll:{hat:bad}} }));
+      render();
+      if (S.spot || S.player || S.names.k || S.saved.at || S.gift.day || S.stats.cats || S.pu.bell !== 4 ||
+          Object.keys(S.perfect).length || S.hats.length || S.twists.length || !save()) return "unsafe field";
+      for (const game of [S, loadSave(), readCode(makeCode())])
+        if (game.stars[0] !== 3 || game.stars[1224] !== 2 || game.coins !== 5736) return "lost earnings";
     },
   });
   Object.assign(LIB, saveFixChecks);

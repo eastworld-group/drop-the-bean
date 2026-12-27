@@ -1721,9 +1721,9 @@ function todayItems(expanded = false) {
       action: () => { openShop(); S.shop.affordable = false; shopFilter(goal.filter); shopSelect(goal); } });
   }
   const unseen = roomOpen(2) && (newKeepsakes.has(S) || !S.keepsakesSeen && KEEPSAKES.some(it => S.stars[it.level - 1]));
-  if (unseen) items.push({ text: t("keepsakes"), icon: "keepsakes", action: openKeepsakes, ready: true });
-  // A distant gift is the Home fallback, not a second link to the same list.
-  if (next && roomOpen(2) && !unseen && (!items.some(it => it.ready) || next.level === nextUnsolved() + 1))
+  if (unseen || (expanded && roomOpen(2))) items.push({ text: t("keepsakes"), icon: "keepsakes", action: openKeepsakes, ready: true });
+  // Keep the Home preview short. The full list always leads back to her gifts.
+  if (next && roomOpen(2) && (expanded || !unseen && (!items.some(it => it.ready) || next.level === nextUnsolved() + 1)))
     items.push({ text: t("keep_next", next.level, t("ri_" + next.id)), icon: "next", next, action: openKeepsakes });
   items.push({ text: homeUI.ready ? t("cal_title") : "Daily nap done · Gift week", icon: "week", action: homeUI.week.onTap });
   const purr = S.purr % JAR_SIZE;
@@ -4512,7 +4512,7 @@ function drawMusicPicker(o) {
   const center = left + headerW / 2, tabs = y + extra;
   fitLabel(musicLabel(), center, y + 26, 21, headerW, INK, 900);
   pillButton(wide ? left + headerW + 6 : left, y + (wide ? 3 : 52), wide ? width - headerW - 6 : width, 40,
-    t("m_17"), () => chooseTrack(CALM_MIX), mix, { state: mix, fill: "#FFF3DF" });
+    t("m_17"), () => chooseTrack(CALM_MIX), false, { choice: true, state: mix, fill: "#FFF3DF" });
   rr(left, tabs + 54, width, 44, 22); fs("#FFF3DF");
   MUSIC_GROUPS.forEach((group, i) => {
     const tx = left + i * tabW, active = group === o.group;
@@ -4528,11 +4528,11 @@ function drawMusicPicker(o) {
   o.group.ids.forEach((id, i) => {
     const bx = left + (i % cols) * (bw + 8), by = tabs + 108 + space + Math.floor(i / cols) * rowH;
     pillButton(bx, by, bw, Math.max(40, rowH - 31), t("m_" + id), () => chooseTrack(id),
-      S.music && S.track === id, { fill: "#FFFFFF", text: .35, wrap: true, id: "track" + id, label: t("m_" + id) + ", " + trackLength(id) + (TRACK_FILES[id] && !downloadedMusic.has(id) ? ", needs first download" : ""), state: S.music && S.track === id, download: TRACK_FILES[id] && !downloadedMusic.has(id) });
+      false, { choice: true, fill: "#FFFFFF", text: .35, wrap: true, id: "track" + id, label: t("m_" + id) + ", " + trackLength(id) + (TRACK_FILES[id] && !downloadedMusic.has(id) ? ", needs first download" : ""), state: S.music && S.track === id, download: TRACK_FILES[id] && !downloadedMusic.has(id) });
     label(trackLength(id), bx + bw / 2, by + rowH - 12, 13, SOFT, 700, "center", bw);
   });
   const side = Math.floor((width - 16) * .26), footer = y + ch - 63 - cardFoot();
-  pillButton(left, footer, side, 44, t("off"), () => chooseTrack(-1), !S.music, { state: !S.music });
+  pillButton(left, footer, side, 44, t("off"), () => chooseTrack(-1), false, { choice: true, state: !S.music });
   pillButton(left + side + 8, footer, width - 2 * side - 16, 44,
     S.quietMusic ? "Volume: Quiet" : "Volume: Normal", toggleMusicLevel, false, { id: "volume", text: .34 });
   pillButton(left + width - side, footer, side, 44, t("done"), () => { overlay = o.prev || null; }, true);
@@ -4563,7 +4563,7 @@ function drawChoose() {
     const bx = x + 20 + (i % colsN) * (bw + 8), by = y + head + Math.floor(i / colsN) * rowH;
     pillButton(bx, by, bw, rowH - 8, t("w_" + id), () => {
       S.meow = id; save(); meow(0, 1);
-    }, (S.meow || 0) === id, { state: (S.meow || 0) === id, fill: "#FFFFFF", text: 0.42 });
+    }, false, { choice: true, state: (S.meow || 0) === id, fill: "#FFFFFF", text: 0.42 });
   });
   pillButton(x + 24, y + ch - 64 - cardFoot(), cw - 48, 48, t("done"), () => { overlay = o.prev || null; }, true);
   if (time - o.at < 0.25) buttons = [];                                 // the tap that opened it can't also choose

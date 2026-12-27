@@ -136,6 +136,7 @@ function toast(text) {
 }
 function dismissToast() { toastMsg = toastMsg?.next || null; }
 function updateToast(dt) {
+  if (press) return; // Moving a menu row now could change which button receives the lift.
   if (saveNotice) { toast(saveNotice); saveNotice = ""; }
   if (finished && screen === "game" && toastMsg && !toastMsg.sticky) dismissToast();
   if (toastMsg?.homeOnly && (screen !== "home" || overlay)) dismissToast();

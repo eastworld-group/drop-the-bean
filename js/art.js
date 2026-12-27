@@ -208,6 +208,7 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
     const top = y + Math.min(0, (h + 5 - MIN_TAP) / 2), end = top + Math.max(MIN_TAP, h + 5);
     if (top - area.offset < area.top - .01 || end - area.offset > area.end + .01) ctx.globalAlpha = 0;
   }
+  const selected = o.choice && o.state;
   const held = primary && !o.dim && !press?.skip && press?.overlay === overlay && pressedIn(x, y, w, h);
   const pulse = o.dim ? 0 : pressFeedback(x, y, w, h);
   const down = held && !S.calm ? 4 : pulse;
@@ -215,16 +216,21 @@ function pillButton(x, y, w, h, text, onTap, primary, o) {
   const size = Math.round(h * (o.text || 0.38)), small = size < 19;
   if (!o.quiet) {
     rr(x, y + 5, w, h, h / 2); ctx.fillStyle = primary ? (small ? "#903704" : "#B94D08") : "#E2C9A2"; ctx.fill();
-    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? (small ? smallPrimary : "#E5660A") : (o.fill || "#FFF8EC"); ctx.fill();
+    rr(x, y + down, w, h, h / 2); ctx.fillStyle = primary ? (small ? smallPrimary : "#E5660A") : selected ? "#DAF7EC" : (o.fill || "#FFF8EC"); ctx.fill();
     if (primary) primaryLight(x, y + down, w, h, held || pulse > 1);
-    else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
+    else { rr(x + 1, y + 1 + down, w - 2, h - 2, h / 2 - 1); ctx.strokeStyle = selected ? "#389378" : "#E9D3B0"; ctx.lineWidth = 2; ctx.stroke(); }
   }
   const inset = o.download || o.next ? 18 : o.inset || 0;
   if (o.next) drawIcon("fwd", x + w - 17, y + h / 2 + down, .57, secondaryInk);
   if (o.download) downloadMark(x + w - 16, y + h / 2 + down, primary ? "#FFFFFF" : INK);
-  const room = w - (o.quiet ? 8 : 16) - inset;
+  const mark = selected ? 17 : 0;
+  if (selected) {
+    const mid = y + h / 2 + down;
+    line([[x + 9, mid], [x + 13, mid + 4], [x + 20, mid - 5]], "#16654E", 2.8);
+  }
+  const room = w - (o.quiet ? 8 : 16) - inset - mark;
   const lines = h >= 40 && (o.wrap || S.textSize) ? wrapLines(text, room, Math.min(16, size), 800) : null;
-  const cx = x + (w - inset) / 2, cy = y + h / 2 + 1 + down, ink = primary ? "#FFFFFF" : o.quiet ? SOFT : INK;
+  const cx = x + (w - inset + mark) / 2, cy = y + h / 2 + 1 + down, ink = primary ? "#FFFFFF" : o.quiet ? SOFT : INK;
   if (o.subtitle) {
     label(text, cx, cy - 11 - S.textSize, 24, ink, 900, "center", room);
     label(o.subtitle, cx, cy + 12 + S.textSize, 16, ink, 800, "center", room);

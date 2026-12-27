@@ -391,9 +391,9 @@ function bedLayers(level) {
   return layers;
 }
 function layoutHash(value) {
-  const json = JSON.stringify(value);
+  const json = JSON.stringify(value), multiply = Math.imul;
   let hash = 2166136261;
-  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
+  for (let i = 0; i < json.length; i++) hash = multiply(hash ^ json.charCodeAt(i), 16777619);
   return hash;
 }
 // Validate once, before even trying to recover a save. A partial release can't
@@ -457,7 +457,7 @@ function cleanShop(shop = {}) {
   const picks = {}, scroll = {};
   for (const key of SHOP_FILTERS) {
     if (shopId(shop?.picks?.[key])) picks[key] = shop.picks[key];
-    if (shop?.scroll?.[key] > 0) scroll[key] = Math.min(10000, Math.round(shop.scroll[key]));
+    if (Number.isFinite(shop?.scroll?.[key]) && shop.scroll[key] > 0) scroll[key] = Math.min(10000, Math.round(shop.scroll[key]));
   }
   const outfits = ["hat", "neck", "sets"].includes(shop?.outfits) ? shop.outfits : "hat";
   const room = ["bedroom", "kitchen", "garden"].includes(shop?.room) ? shop.room : "bedroom";
@@ -502,7 +502,7 @@ function chapterBadges(value, stars) {
 // Older meows fall back to Mrow.
 const fixMeow = v => (Number.isInteger(v) && v >= 0 && v < MEOW_COUNT ? v : 0);
 // A list of chapter numbers: whole numbers, each once, in order.
-const chapList = list => (Array.isArray(list) ? list : []).map(Number).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < MAX_CHAPTERS && all.indexOf(n) === i).sort((a, b) => a - b);
+const chapList = list => (Array.isArray(list) ? list : []).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < MAX_CHAPTERS && all.indexOf(n) === i).sort((a, b) => a - b);
 const starSum = sv => Object.values(sv.stars).reduce((a, b) => a + b, 0);
 // "cats" lists cats that stay hers whatever her star count: the cat she already had
 // as her own before cats needed stars is never taken away.
@@ -512,7 +512,7 @@ function cleanWear(w, s) {
   const out = {};
   if (w && typeof w === "object") for (const k of Object.keys(w)) {
     if (!(HEROES.includes(k) || madeCat(k, s)) || !Array.isArray(w[k])) continue;
-    const hat = s.hats.includes(w[k][0]) ? w[k][0] : "", neck = s.necks.includes(w[k][1]) ? w[k][1] : "";
+    const hat = s.hats?.includes(w[k][0]) ? w[k][0] : "", neck = s.necks?.includes(w[k][1]) ? w[k][1] : "";
     if (hat || neck) out[k] = [hat, neck];
   }
   return out;
@@ -575,7 +575,8 @@ function freshSpot(p, level, l) {
 // Store the exact map with the attempt (including its Restart). Never
 // trust an arbitrary map from storage as executable puzzle data.
 function spotMap(p) {
-  if (!p?.original) return LEVELS[p?.level];
+  if (!Number.isInteger(p?.level) || !LEVELS[p.level]) return null;
+  if (!p.original) return LEVELS[p.level];
   const map = window.BOARDS46?.[p.level + 1];
   return map && sameValue(p.original, map) ? map : null;
 }
@@ -583,6 +584,7 @@ function spotMap(p) {
 // the destination, including early saves with layout 1.
 function spotDestination(p) {
   const version = p.version ?? 0;
+  if (!Number.isInteger(p.level)) return {};
   const moved = version === oldSpotVersion(p.level) && movedSpots.has(p.level);
   const level = moved ? movedSpots.get(p.level) : p.level;
   const fresh = LEVELS[level]?.refit && (version === 0 || (version === 2 && movedSpots.has(level))) &&
@@ -639,13 +641,20 @@ function cleanSpot(p, nested = false) {
   if (!p || !Number.isInteger(p.level) || !l || typeof p.daily !== "boolean" ||
       (LEVELS[p.level].refit && p.layout !== (layoutHash(l) >>> 0)) ||
       (refittedBoard(p.level) && p.layout !== 1) ||
-      !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
+      !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || p.timeLeft > l.time + 30 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
+  if (p.day !== undefined && !saveDay(p.day)) return null;
+  if (p.version !== undefined && !saveCount(p.version, 255)) return null;
+  if (p.layout !== undefined && !saveCount(p.layout, 0xffffffff)) return null;
+  for (const key of ["requestedGuide", "teaching"]) if (typeof p[key] !== "boolean") delete p[key];
+  if (Array.isArray(p.rescued)) p.rescued = p.rescued.slice(-SPOT_UNDO).filter(k => typeof k === "string" && k.length <= 4096);
+  else delete p.rescued;
   const layers = bedLayers(l), yarn = l.map.join("").split("y").length - 1;
   const grid = a => Array.isArray(a) && a.length === l.rows && a.every(row => Array.isArray(row) && row.length === l.cols);
   const inside = (r, c) => Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < l.rows && c >= 0 && c < l.cols;
   // Blocks she knocked away with Paw Swipe are floor for the rest of the attempt.
   const opened = Array.isArray(p.opened) ? p.opened : [], gone = new Set();
+  if (opened.length > l.rows * l.cols) return null;
   for (const a of opened) {
     if (!Array.isArray(a) || a.length !== 2 || !inside(a[0], a[1]) || l.map[a[0]][a[1]] !== "#") return null;
     gone.add(a[0] * l.cols + a[1]);
@@ -656,13 +665,14 @@ function cleanSpot(p, nested = false) {
     if (!s || !Number.isSafeInteger(s.slides) || s.slides < 0 || !grid(s.cats) || !grid(s.boards) ||
         !Array.isArray(s.beds) || !s.beds.length || s.beds.length > l.beds.length ||
         !Array.isArray(s.balls) || s.balls.length !== yarn) return false;
+    if (!saveCount(s.purrs, 999)) delete s.purrs;
     const left = {}, taken = new Set();
     let count = 0;
     for (let r = 0; r < l.rows; r++) for (let c = 0; c < l.cols; c++) {
       const ch = l.map[r][c], cat = s.cats[r][c], board = s.boards[r][c];
       if (ch === "c" ? board !== 1 && board !== 2 : board !== 0) return false;
       if (cat === null) continue;
-      if (!cat || !CAST.includes(ch) || cat.color !== ch || !Number.isFinite(cat.seed) ||
+      if (!cat || !CAST.includes(ch) || cat.color !== ch || !Number.isFinite(cat.seed) || Math.abs(cat.seed) > 1e6 ||
           typeof cat.hidden !== "boolean" || cat.peek !== 1 || !(cat.gate === null || CAST.includes(cat.gate))) return false;
       left[ch] = (left[ch] || 0) + 1;
       count++;
@@ -706,7 +716,7 @@ function cleanSpot(p, nested = false) {
     g && Number.isInteger(g.bed) && layers[g.bed] && point(g.start) && point(g.end) &&
     Array.isArray(g.path) && g.path.length && g.path.length <= 256 && g.path.every(d =>
       Array.isArray(d) && d.length === 2 && d.every(Number.isInteger) && Math.abs(d[0]) + Math.abs(d[1]) === 1))) p.hint = null;
-  if (!Number.isSafeInteger(p.guideIdx) || p.guideIdx < 0) p.guideIdx = 0;
+  if (!saveCount(p.guideIdx, p.hint?.length || 0)) p.guideIdx = 0;
   return p;
 }
 let saveBlocked = false, saveWarned = false, saveNotice = "";
@@ -749,24 +759,87 @@ function readRecord(raw) {
   }
   return v;
 }
+const saveObject = v => !!v && typeof v === "object" && !Array.isArray(v);
+const saveCount = (v, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(v) && v >= 0 && v <= max;
+const saveDay = v => Number.isFinite(dayNumber(v)) ? v : "";
+const saveLevel = k => /^(0|[1-9]\d{0,3})$/.test(k) && +k < 5000;
+function cleanDaily(d) {
+  const daily = { last: saveDay(d?.last), streak: saveCount(d?.streak, 99999) ? d.streak : 0, borrowed: d?.borrowed === true };
+  if (Array.isArray(d?.paid)) daily.paid = paidDays(d.paid);
+  if (Number.isInteger(d?.zone) && Math.abs(d.zone) <= 840) daily.zone = d.zone;
+  if (saveDay(d?.day) && Number.isInteger(d.pick) && LEVELS[d.pick]) {
+    daily.day = d.day; daily.pick = d.pick;
+  }
+  return daily;
+}
+// Clean optional fields independently before comparing copies. Leave missing
+// fields absent until unpacking (in particular v46 had no spent counter).
+function cleanProgress(v) {
+  delete v.__proto__;
+  const count = (n, max) => saveCount(n, max) ? n : 0;
+  for (const key of ["generation", "spent", "revision"]) if (key in v && !saveCount(v[key])) delete v[key];
+  if (typeof v.writer !== "string" || v.writer.length > 128) delete v.writer;
+  for (const key of ["setup", "firstPlay", "shapesSeen", "keepsakesSeen", "peekGift", "hammerGot", "relaxSeen",
+    "feather", "music", "sound", "timer", "shapes", "calm", "quietMusic"]) if (typeof v[key] !== "boolean") delete v[key];
+  if ("player" in v) v.player = catText(v.player, 16).slice(0, 16);
+  if ("names" in v) v.names = Object.fromEntries(HEROES.filter(k => typeof v.names?.[k] === "string" && v.names[k])
+    .map(k => [k, catText(v.names[k]).slice(0, 12)]));
+  if ("perfect" in v) v.perfect = Object.fromEntries(Object.entries(saveObject(v.perfect) ? v.perfect : {})
+    .filter(([i, n]) => saveLevel(i) && v.stars[i] && (n === 1 || n === true)));
+  if ("daily" in v) v.daily = cleanDaily(v.daily);
+  if ("pu" in v) {
+    const pu = {};
+    for (const key of ["hint", "snooze", "treat", "hammer", "peek", "swipe", "bell"])
+      if (v.pu?.[key] !== undefined) pu[key] = count(v.pu[key], key === "hammer" ? 999 : Number.MAX_SAFE_INTEGER);
+    v.pu = pu;
+  }
+  if ("stats" in v) {
+    const s = v.stats || {};
+    v.stats = { cats: count(s.cats, 1e9), time: Number.isFinite(s.time) && s.time >= 0 && s.time <= 1e9 ? s.time : 0,
+      best: count(s.best, 99999), gifts: count(s.gifts, 1e9), bestChain: cleanChain(s.bestChain) };
+  }
+  if ("gift" in v) {
+    const g = v.gift || {};
+    v.gift = { last: saveDay(g.last), day: count(g.day, 7), weeks: count(g.weeks, 99999), waiting: count(g.waiting, 99999) };
+  }
+  if ("saved" in v) {
+    const s = v.saved || {};
+    v.saved = { at: count(s.at, 8640000000000000), levels: count(s.levels, 5000), reminded: saveDay(s.reminded) };
+  }
+  if (!saveCount(v.lastChapter, MAX_CHAPTERS - 1)) delete v.lastChapter;
+  if ("roomView" in v) v.roomView = count(v.roomView, 2);
+  if ("roll" in v) v.roll = count(v.roll, 99999);
+  if ("rollBest" in v) v.rollBest = count(v.rollBest, 99999);
+  if ("purr" in v) v.purr = cleanPurr(v.purr);
+  if ("textSize" in v) v.textSize = fixTextSize(v.textSize);
+  if ("track" in v) v.track = fixTrack(v.track);
+  if ("meow" in v) v.meow = fixMeow(v.meow);
+  if ("xmasGift" in v) v.xmasGift = cleanXmasYear(v.xmasGift);
+  if ("favorites" in v) v.favorites = cleanFavorites(v.favorites);
+  if ("shop" in v) v.shop = cleanShop(v.shop);
+  if ("notes" in v) v.notes = chapList(v.notes);
+  if ("chests" in v) v.chests = chapList(v.chests);
+  if ("mem" in v) v.mem = cleanMem(v.mem);
+  if ("pawHelp" in v) v.pawHelp = cleanPawHelp(v.pawHelp);
+  if ("room" in v) v.room = cleanRoom(v.room, v.stars);
+  if ("ownCats" in v || "catGone" in v) cleanOwn(v);
+  const known = (list, ok) => [...new Set(Array.isArray(list) ? list.filter(ok) : [])];
+  if ("twists" in v) v.twists = known(v.twists, n => saveCount(n, 31));
+  if ("cats" in v) v.cats = known(v.cats, id => HEROES.includes(id));
+  if ("hats" in v) v.hats = known(v.hats, id => HATS.some(h => h.id === id));
+  if ("necks" in v) v.necks = known(v.necks, id => NECKS.some(h => h.id === id));
+  if ("hero" in v && !HEROES.includes(v.hero) && !madeCat(v.hero, v)) v.hero = "k";
+  if ("hat" in v && !HATS.some(h => h.id === v.hat)) v.hat = "";
+  if ("neck" in v && !NECKS.some(h => h.id === v.neck)) v.neck = "";
+  if ("wear" in v) v.wear = cleanWear(v.wear, v);
+  if (!Array.isArray(v.preservedSpots)) delete v.preservedSpots;
+  return dropRetiredSpots(v);
+}
 function parseSave(raw) {
   const v = readRecord(raw);
-  const record = x => !!x && typeof x === "object" && !Array.isArray(x);
-  const count = n => Number.isSafeInteger(n) && n >= 0;
-  if (!record(v) || !record(v.stars) || !count(v.coins) ||
-      !Object.entries(v.stars).every(([k, n]) => /^(0|[1-9]\d*)$/.test(k) && +k < 5000 && [1, 2, 3].includes(n)) ||
-      ["generation", "spent", "revision"].some(k => k in v && !count(v[k])) || ("writer" in v && typeof v.writer !== "string") ||
-      ["cats", "hats", "necks", "notes", "chests"].some(k => v[k] != null && !Array.isArray(v[k])) ||
-      (v.room?.own != null && !Array.isArray(v.room.own)) ||
-      ("timer" in v && typeof v.timer !== "boolean") ||
-      ("pu" in v && (!record(v.pu) || !Object.values(v.pu).every(count)))) throw new Error("Invalid progress");
-  // Compare only usable entries. A malformed legacy item would otherwise
-  // make its cleaned successor look like it had lost progress forever.
-  if ("ownCats" in v || "catGone" in v) cleanOwn(v);
-  if (v.mem) v.mem = cleanMem(v.mem);
-  if (v.pawHelp) v.pawHelp = cleanPawHelp(v.pawHelp);
-  if (v.room) v.room = cleanRoom(v.room, v.stars);
-  return dropRetiredSpots(v);
+  if (!saveObject(v) || !saveObject(v.stars) || !saveCount(v.coins)) throw Error("Invalid progress");
+  for (const k of Object.keys(v.stars)) if (!saveLevel(k) || ![1, 2, 3].includes(v.stars[k])) delete v.stars[k];
+  return cleanProgress(v);
 }
 function keepBroken(raw) {
   if (raw === null) return;
@@ -830,7 +903,8 @@ function loadSave() {
 }
 const cleanPurr = n => Number.isSafeInteger(n) && n > 0 && n <= 1e8 ? n : 0;
 const cleanChain = n => Number.isSafeInteger(n) && n > 0 && n <= 999 ? n : 0;
-function unpackSave(got, raw) {
+function unpackSave(got, raw, checked = false) {
+  if (got && !checked) got = cleanProgress({ ...got });
   const base = got ? freshSave(false) : freshSave();  // old saves keep their original motion default
   if (got) {
     for (const key of ["pu", "daily", "gift", "stats", "saved"]) got[key] = { ...base[key], ...got[key] };
@@ -839,25 +913,10 @@ function unpackSave(got, raw) {
     base.quietMusic = got.quietMusic === true;
     base.legacyChapterStickers = chapterBadges(got.legacyChapterStickers, got.stars);
   }
-  if (base.daily.paid) base.daily.paid = paidDays(base.daily.paid);
-  base.shapesSeen = base.shapesSeen === true;
-  base.keepsakesSeen = base.keepsakesSeen === true;
-  base.peekGift = base.peekGift === true;
-  base.purr = cleanPurr(base.purr);
-  base.favorites = cleanFavorites(base.favorites);
-  base.shop = cleanShop(base.shop);
-  base.textSize = fixTextSize(base.textSize);
-  base.track = fixTrack(base.track);
-  base.meow = fixMeow(base.meow);
-  base.xmasGift = cleanXmasYear(base.xmasGift);
-  base.notes = chapList(base.notes); base.chests = chapList(base.chests);
-  base.mem = cleanMem(base.mem);
-  // Also handle direct imports before protectSpots archives unknown boards.
-  dropRetiredSpots(base);
   for (const key of ["spot", "dailySpot"]) moveSpot(base, key);
   const original = { spot: base.spot, dailySpot: base.dailySpot };
   for (const key of ["spot", "dailySpot"]) {
-    if (base[key] && boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level)) base[key] = null;
+    if (base[key] && (!Number.isInteger(base[key].level) || boardVersion && (base[key].version ?? 0) !== boardVersion(base[key].level))) base[key] = null;
     else base[key] = base[key] ? cleanSpot(JSON.parse(JSON.stringify(base[key]))) : null;
   }
   if (base.spot?.daily && !original.dailySpot) {
@@ -868,33 +927,11 @@ function unpackSave(got, raw) {
   } else if (base.spot?.daily) base.spot = null;
   if (base.dailySpot && !base.dailySpot.daily) base.dailySpot = null;
   protectSpots(base, original);
-  for (const k of ["cats", "time", "best", "gifts"]) base.stats[k] = Math.max(0, Number(base.stats[k]) || 0);
-  base.stats.bestChain = cleanChain(base.stats.bestChain);
-  base.stats.best = Math.max(base.stats.best, base.daily.streak || 0);    // saves from before stats: the streak she has now
-  base.gift = { last: String(base.gift.last || ""), day: Math.max(0, Math.min(7, Math.floor(Number(base.gift.day) || 0))), weeks: Math.max(0, Math.floor(Number(base.gift.weeks) || 0)),
-    waiting: Math.max(0, Math.min(99999, Math.floor(Number(base.gift.waiting) || 0))) };
-  base.roomView = [0, 1, 2].includes(base.roomView) ? base.roomView : 0;
-  base.roll = Math.max(0, Math.floor(Number(base.roll) || 0));          // saves from before the perfect streak: 0
-  base.rollBest = Math.max(base.roll, Math.floor(Number(base.rollBest) || 0));
-  base.twists = (Array.isArray(base.twists) ? base.twists : []).map(Number).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < 32 && all.indexOf(n) === i);
-  base.pawHelp = cleanPawHelp(base.pawHelp);
-  base.relaxSeen = !!base.relaxSeen;
-  base.feather = base.feather === true;
-  base.saved = { at: Math.max(0, Number(base.saved.at) || 0), levels: Math.max(0, Math.floor(Number(base.saved.levels) || 0)), reminded: String(base.saved.reminded || "") };
-  delete base.theme;                                  // boards used to be chosen by hand: now each chapter has its own look
-  for (const k of ["cats", "hats", "necks"]) if (!Array.isArray(base[k])) base[k] = [];
-  for (const k of ["stars", "perfect"]) if (!base[k] || typeof base[k] !== "object") base[k] = {};
-  if (!base.names || typeof base.names !== "object") base.names = {};
-  base.firstPlay = base.firstPlay === true && !Object.keys(base.stars).length;
-  cleanOwn(base);
-  base.wear = cleanWear(base.wear, base);             // saves from before each cat had her own outfit: the others wear nothing
-  for (const p of POWERUPS) base.pu[p.id] = Math.max(0, Math.floor(Number(base.pu[p.id]) || 0));
-  base.hammerGot = !!base.hammerGot;
+  base.stats.best = Math.max(base.stats.best, base.daily.streak);
+  base.rollBest = Math.max(base.roll, base.rollBest);
+  delete base.theme;
+  base.firstPlay = base.firstPlay && !Object.keys(base.stars).length;
   refundHammers(base);
-  if (!HEROES.includes(base.hero) && !madeCat(base.hero, base)) base.hero = "k";
-  if (!HATS.some(h => h.id === base.hat)) base.hat = "";
-  if (!NECKS.some(q => q.id === base.neck)) base.neck = "";
-  base.room = cleanRoom(base.room, base.stars);                    // saves from before the room get an empty one
   keepHero(base);
   // The normalized game can differ from the stored JSON even when she
   // hasn't played. Don't let that evict .good or a previous conflict.
@@ -1115,21 +1152,24 @@ function legacyTurn() {
 function needsArchive(turn) {
   if (needsBoards46(mirrorRaw)) return true;
   const raw = localStorage.getItem(SAVE_KEY);
-  if (turn && (turn.previous !== turn.stamp || !storedSave(raw)) &&
-      (needsBoards46(turn.raw) || needsBoards46(turn.good) || turn.records.some(([, text]) => needsBoards46(text)))) return true;
+  if (turn && (needsBoards46(turn.raw) || needsBoards46(turn.good) || turn.records.some(([, text]) => needsBoards46(text))) &&
+      (turn.previous !== turn.stamp || !storedSave(raw))) return true;
   return needsBoards46(raw) || [SAVE_KEY + ".good", bestKey, ...saveKeys(pendingPrefix), ...saveKeys(conflictPrefix)]
     .some(key => needsBoards46(localStorage.getItem(key)));
 }
 function import46(turn = legacyTurn()) {
   if (!turn) return;
   const { raw, good, pending, records, receipt, stamp, previous } = turn, head = currentSave();
-  if (previous === stamp && head.readable) return;
+  if (previous === stamp && head.readable) return head;
   // Under quota the comparison can be memory-only. A later verified
   // choice covers this exact pair, never unseen journals or newer writes.
   if (!records.length) receiptAfterChoice = stamp;
   const primary = storedSave(raw), spare = storedSave(good);
   const old = primary || spare;
-  if (!old && !head.readable && (raw || good)) saveNotice = openWarning;
+  if (!old && !head.readable && (raw || good)) {
+    saveNotice = openWarning;
+    if (!records.length) return head; // no verified turn to acknowledge
+  }
   const game = head.readable ? head.game : old && unpackSave({ ...old }, null);
   if (!head.readable && old) {
     const text = seal(JSON.stringify(old), old);
@@ -1199,14 +1239,14 @@ function currentSave() {
   }
   // A tied writer may have spent coins in a different tab before the
   // spent counter existed. Preserve that branch if the wins are equal.
-  const branches = copies.filter(g => progressOrder(g, readable) === null ||
+  const branches = copies.filter(g => g !== readable && (progressOrder(g, readable) === null ||
     (g.writer && g.writer !== readable.writer && g.revision === readable.revision &&
       (g.generation || 0) === (readable.generation || 0) && g.coins !== readable.coins &&
-      starSum(g) === starSum(readable)));
-  const game = unpackSave(readable && { ...readable }, raw);
+      starSum(g) === starSum(readable))));
+  const game = unpackSave(readable && { ...readable }, raw, true);
   saveOrigins.get(game).source = source;
   const damaged = source !== raw || (!readable && (good !== null || best !== null));
-  return { raw, good, best, source, damaged, branches, stored: !damaged && readable, readable, game, body: saveBody(game) };
+  return { raw, good, best, source, damaged, branches, stored: !damaged && readable, readable, game, body: saveOrigins.get(game).clean };
 }
 function protectBranches(head) {
   for (const game of head.branches) keepConflict(unpackSave({ ...game }, null), head.game);
@@ -1544,6 +1584,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
     }
     body = saveBody(game);
     data = parseSave(body);
+    if (Object.keys(data.stars).length !== Object.keys(game.stars).length) throw Error("Invalid stars");
     for (const key of ["spot", "dailySpot"]) {
       if (game[key] && !cleanSpot(data[key])) throw Error("Incomplete board");
     }
@@ -1690,7 +1731,7 @@ function checkBootSpots(version) {
   const origin = saveOrigins.get(S);
   if (!origin) return;
   if (origin.bootSpots) protectSpots(S, origin.bootSpots);
-  const before = storedSave(origin.source);
+  const before = (S.spot || S.dailySpot) && storedSave(origin.source);
   const changed = ["spot", "dailySpot"].filter(k => before?.[k] && S[k] &&
     (before[k].level !== S[k].level || (LEVELS[S[k].level].refit && before[k].layout !== S[k].layout)));
   if (changed.length && !saveNotice) {
@@ -1738,7 +1779,9 @@ function unpackBits(str, max) {
 }
 
 function makeCode(game = S) {
-  if (checkingSave) return "";
+  return checkingSave ? "" : encodeBackup(game);
+}
+function encodeBackup(game) {
   let n = 0, np = 0;
   for (const k in game.stars) n = Math.max(n, Number(k) + 1);
   for (const k in game.perfect) np = Math.max(np, Number(k) + 1);
@@ -1902,7 +1945,7 @@ function decodeSave(d) {
   out.favorites = cleanFavorites(d.fav);
   out.shop = cleanShop(d.shop);
   out.feather = d.ft === 1;
-  return out;
+  return cleanProgress(out);
 }
 
 const totalStars = () => starSum(S);
@@ -1929,7 +1972,7 @@ const todayKey = d => { d = d || new Date(); return d.getFullYear() + "-" + Stri
 function existingDaily(day) {
   const spot = S.dailySpot;
   if (spot && (!spot.day || spot.day === day)) return spot.level;
-  if (S.daily.day === day && S.daily.pick >= 0 && S.daily.pick < LEVELS.length) return S.daily.pick;
+  if (S.daily.day === day && Number.isInteger(S.daily.pick) && S.daily.pick >= 0 && S.daily.pick < LEVELS.length) return S.daily.pick;
   return -1;
 }
 function dailyIndex() {
@@ -1961,11 +2004,13 @@ function dailyIndex() {
 // travel (practice only). A larger correction can start a new streak,
 // but jumping back and forth never pays for the same date twice.
 function dayNumber(key) {
-  return /^\d{4}-\d\d-\d\d$/.test(key) ? Date.parse(key + "T00:00:00Z") / 86400000 : NaN;
+  if (typeof key !== "string" || !/^\d{4}-\d\d-\d\d$/.test(key)) return NaN;
+  const ms = Date.parse(key + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(key) ? ms / 86400000 : NaN;
 }
 function paidDays(list) {
   const runs = Array.isArray(list) ? list.filter(r => Array.isArray(r) && r.length === 2 &&
-    r.every(Number.isSafeInteger) && r[0] <= r[1]).sort((a, b) => a[0] - b[0]) : [];
+    r.every(Number.isSafeInteger) && r[0] >= -719528 && r[1] <= 2932896 && r[0] <= r[1]).sort((a, b) => a[0] - b[0]) : [];
   const out = [];
   for (const [start, end] of runs) {
     const last = out[out.length - 1];
@@ -2042,7 +2087,7 @@ const WORDS = {
     jar_wait: "Jar full! Finish this level to get your {0}.",
     open_gate: "Fill this bed to open the gate.", open_lower: "Fill both bunks to open the gate.",
     h_picture: ["A hidden picture", "Beds slide over the prints as usual."],
-    picture_tip: "Pink hearts show where cats slept. Any bed can cross them.",
+    picture_tip: "Beds can cross pink hearts.",
     how_play: "How to play", free_step: "Show one free step", free_paw: "Paw can tuck one in for free",
     bed_count: "The number shows how many cats still fit.",
     teal_bed: "Drag the teal bed to {0}.",

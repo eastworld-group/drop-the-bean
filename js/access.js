@@ -186,6 +186,7 @@ const gameAccess = (() => {
     return [entries[0], entries.at(-1)].filter(Boolean).map(b => b.label.split(",")[0]).join(" to ");
   }
   function pageText(o) {
+    if (recoveryText) return ["Let’s try again", recoveryText];
     if (!levelsReady) return ["Couldn't load the levels.", "Your progress hasn’t been changed."];
     if (opening) return ["Drop the Bean"];
     if (turnPrompt()) return [t("upright")];
@@ -357,7 +358,7 @@ const gameAccess = (() => {
     }
     if (reserved && !overlay && (screen === "shop" || screen === "chapters")) paging(tools);
     if (tools.length) list.push(...toolbar(tools));
-    if (overlay?.exportIndex != null) list.unshift({ field: codeBox });
+    if (overlay?.exportIndex != null || recoveryText && codeBox.value) list.unshift({ field: codeBox });
     if (!overlay) {
       const insert = (field, box, before) => {
         if (!box) return;

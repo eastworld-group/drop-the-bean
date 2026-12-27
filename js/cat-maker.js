@@ -478,7 +478,7 @@ function nightButton(x, y, w) {
   buttons.push({ x, y, w, h: 48, label: "Goodnight card", onTap: openGoodnight });
 }
 function openGoodnight() {
-  night = { from:screen, index:0, line:"", hold:false };
+  night = { from:screen, index:0, line:"", drafts:[], hold:false };
   setupMakerField("Your goodnight message","","Write your own line","sentences");
   go("goodnight");
 }
@@ -631,8 +631,9 @@ function drawGoodnight() {
   if (n.hold) return fitLabel(holdWords,x+w/2,wide?cy:bottom-19,15,w,INK,800);
   const y = wide ? cy-90 : b.y+b.h+Math.max(12,(bottom-b.y-b.h-166)/2);
   const step = d => {
+    n.drafts[n.index] = n.line;
     n.index = (n.index+d+nightLines.length)%nightLines.length;
-    makerInput.value = n.line = "";
+    makerInput.value = n.line = n.drafts[n.index] || "";
   };
   roundButton(x+4,y+2,40,"back",()=>step(-1),{label:"Previous line"});
   roundButton(x+w-44,y+2,40,"fwd",()=>step(1),{label:"Next line"});

@@ -3907,7 +3907,7 @@ function drawRoomTabs(y) {
     fitLabel(name, x + tw / 2 - (open ? 0 : 7), y + 22, 16, tw - (open ? 4 : 24), on ? INK : SOFT, on ? 900 : 700);
     buttons.push({ x, y, w: tw, h: 48, label: open ? name : t("room_locked", name, ROOM_OPEN_AT[i]), state: on, onTap: () => {
       if (!open) { toast(t("room_locked", name, ROOM_OPEN_AT[i])); sfx.no(); return; }
-      if (S.roomView !== i) { S.roomView = i; save(); }
+      if (S.roomView !== i) { S.roomView = i; rowScroll.decor = rowScroll.pick = 0; save(); }
     } });
     if (!open) {                                              // a small padlock
       const lx = x + tw - 13, ly = y + 20;

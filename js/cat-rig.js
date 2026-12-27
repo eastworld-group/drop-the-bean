@@ -949,7 +949,9 @@ const CatRig = (() => {
       coat(q,body,C,garment);ctx.restore();
       for(const i of [2,3,0,1]){
         const p=q.legs[i];if(!p.visible)continue;
-        const show=p.front?(1-ease(q.loaf+q.curl,p.far?.08:.48,p.far?.52:.99))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
+        // The sweater hem covers the near mitten earlier than the bare chest.
+        const hem=garment&&q.loaf? .77 : .99;
+        const show=p.front?(1-ease(q.loaf+q.curl,p.far?.08:.48,p.far?.52:hem))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
           p.far?ease(q.stand,.1,.68):ease(max(q.gait,q.stand,q.sideLie),.12,.72);
         if(show<=0)continue;
         ctx.save();
