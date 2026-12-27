@@ -814,14 +814,14 @@ function catPaint(C, key) {
   };
 }
 
-function catBodyPath(x, y, shoulder) {
-  ctx.beginPath();
-  ctx.moveTo(0, -y);
-  ctx.bezierCurveTo(shoulder, -y, x, 0, x, y * 0.32);
-  ctx.bezierCurveTo(x, y * 0.93, x * 0.65, y, 0, y);
-  ctx.bezierCurveTo(-x * 0.65, y, -x, y * 0.93, -x, y * 0.32);
-  ctx.bezierCurveTo(-x, 0, -shoulder, -y, 0, -y);
-  ctx.closePath();
+function catBodyPath(x, y, shoulder, target = ctx) {
+  target.beginPath();
+  target.moveTo(0, -y);
+  target.bezierCurveTo(shoulder, -y, x, 0, x, y * 0.32);
+  target.bezierCurveTo(x, y * 0.93, x * 0.65, y, 0, y);
+  target.bezierCurveTo(-x * 0.65, y, -x, y * 0.93, -x, y * 0.32);
+  target.bezierCurveTo(-x, 0, -shoulder, -y, 0, -y);
+  target.closePath();
 }
 
 function catBody(C, x, w, breathe, lw, detail, chest = 0, mirrored = false) {
@@ -898,15 +898,19 @@ function catBody(C, x, w, breathe, lw, detail, chest = 0, mirrored = false) {
   ctx.restore();
 }
 
-// One continuous contour for tiny curled cats. Move the end of the curl
-// and its white sock together, keeping the join at the hip still.
-function catNap(C, hip, breathe, lw, tip, paint) {
-  const x = 6 + hip * breathe;
+function catNapPath(ctx, x, breathe, tip) {
   ctx.beginPath(); ctx.moveTo(-25, 1);
   ctx.bezierCurveTo(-6, -32, x, -25 * breathe, x, 14);
   ctx.bezierCurveTo(x, 40, 4, 43, -25, 33.6 + tip);
   ctx.bezierCurveTo(-32, 31 + tip, -28, 19.8 + tip, -21, 22.4 + tip);
   ctx.lineTo(-19, 3); ctx.closePath();
+}
+
+// One continuous contour for tiny curled cats. Move the end of the curl
+// and its white sock together, keeping the join at the hip still.
+function catNap(C, hip, breathe, lw, tip, paint) {
+  const x = 6 + hip * breathe;
+  catNapPath(ctx, x, breathe, tip);
   ctx.fillStyle = paint.small; ctx.fill();
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
   if (C.tip) {
@@ -1362,6 +1366,7 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     ctx.save();
     ctx.transform(1, -.032 * twist, -.18 * twist, 1, 4.86 * twist, 0);
   }
+  const torso = ctx.getTransform();
   catBody(C, hip, w, breathe, lw, detail, dir * (6 * walk * (o.side || 0) + 6 * stand) + 3 * twist, o.mirrored);
   if (CAT_ATTACH[o.neck]?.layer === "torso") catSweater(shape, w, detail, o, breathe);
   if (twist) ctx.restore();
@@ -1375,6 +1380,7 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
       ctx.restore();
     }
   }
+  return torso;
 }
 
 // Rounded shoulder, curved elbow and a narrow wrist tucked inside the mitten.
@@ -2023,10 +2029,11 @@ function drawCat(cx, cy, s, key, o) {
   const hip = lerp(35 + (shape.hip - 25) * 0.45, shape.hip, w);
   const trim = CAT_ATTACH[o.neck];
   pawCount = trim?.mask === "paws" ? 0 : -1;
+  let torso;
   if (!w && !detail && o.neck !== "sweater" && C.mark !== "calico") {
     catNap(C, hip, breathe, lw, tip, paint);
   } else {
-    catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o);
+    torso = catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o);
   }
 
   const cached = !flipped && o.nap && !w && !detail && !flick && o.scale === 1 && !o.tilt && !sad && Number.isInteger(cv.width / W);
@@ -2065,11 +2072,12 @@ function drawCat(cx, cy, s, key, o) {
     drawNapHead(C, shape, paint, s, lw, cx, cy);
     if (o.hat) catHeadPose(ctx, shape, 0, 0);
   } else {
+    torso ||= ctx.getTransform();
     if (hx || hy) ctx.translate(hx, hy);
     if (o.muzzle) ctx.translate(o.muzzle.x, o.muzzle.y);
     catHeadPose(ctx, shape, w, tilt);
     if (o.stand) ctx.scale(1 - .09 * o.stand, 1);
-    paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick);
+    paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick, torso, breathe);
     if (o.expression) o.expression(o);
   }
   const hat = CAT_ATTACH[o.hat];
@@ -2148,7 +2156,7 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     } else catHindLegs(C, paint, o, lw, detail);
     if (move) { ctx.save(); catSpine(shift, lift, stretch, dir, o.stride); }
   }
-  catTorso(C, shape, hip, paint, w, breathe, lw, detail, o);
+  const torso = catTorso(C, shape, hip, paint, w, breathe, lw, detail, o);
   if (!flat && unfold < 1) {
     ctx.globalAlpha = napAlpha;
     catTail(C, hip, paint, 0, 0, breathe, lw, detail, tip);
@@ -2168,6 +2176,7 @@ function catCoat(C, shape, hip, paint, w, wag, breathe, lw, detail, tip, o) {
     catPlume(C, paint, lw, o, w, detail, true);
     ctx.restore();
   }
+  return torso;
 }
 
 function catHeadPose(ctx, shape, w, tilt) {
@@ -2177,7 +2186,45 @@ function catHeadPose(ctx, shape, w, tilt) {
   ctx.scale(k, k);
 }
 
-function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
+// Leave the bottom of a wide muzzle free of dark underpaint. Otherwise
+// the antialiased edge leaves a hairline through a matching pale bib.
+function catHeadFill(ctx, C, fur, yaw) {
+  ctx.fillStyle = fur;
+  if (C.mark === "tux" || C.mark === "tabbytux" || C.mark === "points" && !C.custom) {
+    const mask = new window.Path2D();
+    mask.rect(-50, -55, 100, 90); mask.rect(5 * yaw - 13, 19, 26, 10);
+    ctx.save(); ctx.clip(mask, "evenodd"); ctx.fill(); ctx.restore();
+  } else ctx.fill();
+}
+
+// One cheek folds over the back in profile. Leave the throat open.
+function catCheek(ctx, C, r, side, lw) {
+  if (!side) return;
+  ctx.save(); ctx.scale(Math.sign(side), 1);
+  ctx.globalAlpha *= Math.min(1, Math.abs(side)) * .55;
+  ctx.fillStyle = C.fur === makerFur.Black || C.mark === "tux" ? "#89869D" : C.dark;
+  const tuft = C.mark === "patch" ? 3 : 0;
+  ctx.beginPath(); ctx.moveTo(r - 2, -7);
+  ctx.bezierCurveTo(r + 1, 1, r + 1 + tuft, 16, r - 12, 21);
+  ctx.bezierCurveTo(r + 1 + tuft - lw, 16, r + 1 - lw * .35, 1, r - 2, -7);
+  ctx.fill(); ctx.restore();
+}
+
+// A sliver of shadow, pointed at both ends. Keep it on the skull so
+// that the crease follows even a rolled head or a cached board nap.
+function catChin(ctx, C, r, lw) {
+  const x = r / 3;
+  ctx.save();
+  const pale = C.chin || C.mark === "tux" || C.mark === "tabbytux" || C.mark === "calico";
+  ctx.globalAlpha *= pale ? .23 : .46;
+  ctx.fillStyle = C.dark;
+  ctx.beginPath(); ctx.moveTo(-x, 23.5);
+  ctx.quadraticCurveTo(0, 25, x, 23.5);
+  ctx.quadraticCurveTo(0, 25 + lw, -x, 23.5);
+  ctx.fill(); ctx.restore();
+}
+
+function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick, torso, breathe = 1) {
   // Short, soft ears: each cat keeps a little of her own ear height, but none stand tall.
   const r = shape.cheek, x = shape.spread + 1 + 2 * (1 - w), h = 27 + (shape.ear - 27) * 0.55 - 4 * (1 - w);
   const fluffy = C.mark === "patch";
@@ -2208,7 +2255,7 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
     }
   }
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
-  ctx.fillStyle = detail ? C.fur : paint.small; ctx.fill();
+  catHeadFill(ctx, C, detail ? C.fur : paint.small, yaw);
   ctx.save(); ctx.clip();
   const reverse = (C.custom || C.mark === "calico") && o.mirrored;
   if (yaw || reverse) {
@@ -2220,8 +2267,30 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
   if (yaw || reverse) ctx.restore();
   catEars(ctx, C, lx, lh, r, sad, rx, rh);
   ctx.restore();
-  catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
-  ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+  // Only the exposed cheek gets an outline. Use the same shoulder
+  // transform as the coat, independent of the head's tilt and nod.
+  const head = ctx.getTransform(), hip = lerp(35 + (shape.hip - 25) * .45, shape.hip, w);
+  // Match catCoat's dissolve so the little edge above the tail recedes
+  // with the sleeping silhouette instead of snapping off mid-wake.
+  const unfold = !detail && w < .12 && o.neck !== "sweater" && C.mark !== "calico" ? catEase(w, .12) : 1;
+  for (let nap = 1; nap >= 0; nap--) {
+    const amount = nap ? 1 - unfold : unfold;
+    if (!amount) continue;
+    ctx.save(); ctx.globalAlpha *= Math.min(1, 2 * amount);
+    ctx.setTransform(torso.a, torso.b, torso.c, torso.d, torso.e, torso.f);
+    if (nap) catNapPath(ctx, 6 + hip, 1, 0);
+    else {
+      ctx.translate(6 * (1 - w), lerp(6, 17, w));
+      ctx.scale(breathe, breathe);
+      catBodyPath(hip, lerp(27, 21, w), hip * lerp(1.05, .72, w), ctx);
+    }
+    ctx.rect(-120, -120, 240, 240); ctx.clip("evenodd");
+    ctx.setTransform(head.a, head.b, head.c, head.d, head.e, head.f);
+    catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
+    ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke(); ctx.restore();
+  }
+  catCheek(ctx, C, r, 1 - w, lw);
+  catChin(ctx, C, r, lw);
   if (yaw) { ctx.save(); ctx.translate(7.5 * yaw, 0); ctx.scale(1 - 0.15 * Math.abs(yaw) - .09 * (o.stand || 0), 1); }
   catFace(ctx, C, paint, r, w, o, sad, lw, detail);
   if (yaw) ctx.restore();
@@ -2240,8 +2309,9 @@ function drawNapHead(C, shape, paint, s, lw, cx, cy) {
     const g = frame.getContext("2d");
     g.setTransform(unit, 0, 0, unit, x, y);
     g.lineJoin = g.lineCap = "round";
+    const torso = g.getTransform();
     catHeadPose(g, shape, 0, 0);
-    paintHead(g, C, shape, paint, lw, false, 0, {}, false, 0);
+    paintHead(g, C, shape, paint, lw, false, 0, {}, false, 0, torso);
     stamp = shape.nap = { frame, unit, dx, dy, lw, x, y };
   }
   ctx.drawImage(stamp.frame, -stamp.x / unit, -stamp.y / unit, stamp.frame.width / unit, stamp.frame.height / unit);

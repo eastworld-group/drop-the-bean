@@ -2124,6 +2124,29 @@
         for (const id of Object.keys(PET_BEDS)) THINGS[id](1);
       } finally { ctx.createLinearGradient = linear; ctx.createRadialGradient = radial; }
     },
+    // A plain coat exposes any stray outline across the neck.
+    softChin() {
+      const coat = cleanCoat({fur:"Cream", pattern:"Plain"});
+      for (const rig of [false, true]) {
+        ctx.save();
+        try {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, 320, 320);
+          // In both painters the skull centre is (160,160) at 3 px per unit.
+          if (rig) CatRig.draw(ctx, CatRig.reset(), {x:160, y:313, scale:3, coat});
+          else drawCat(160, 190, 300, coat, {wake:1, still:true, noShadow:true});
+        } finally { ctx.restore(); }
+        const pixels = ctx.getImageData(106, 226, 108, 13).data;
+        let width = 0;
+        for (let x=0; x<108; x++) {
+          let red = 255;
+          for (let y=0; y<13; y++) red = Math.min(red, pixels[4*(108*y+x)]);
+          if (red < 240) width++;
+          if (red < 150 || (Math.abs(x-54)>37 && red < 240)) return "dark or full neck " + rig;
+        }
+        if (width < 54 || width > 72) return "chin width " + width;
+      }
+    },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */
   Object.assign(playChecks, {

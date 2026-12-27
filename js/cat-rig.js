@@ -729,7 +729,7 @@ const CatRig = (() => {
       if(under){
         ctx.lineWidth=2.7;ctx.strokeStyle=C.dark;ctx.stroke();ctx.restore();return;
       }
-      ctx.fillStyle=C.fur;ctx.fill();
+      catHeadFill(ctx,C,C.fur,q.yaw);
       ctx.save();ctx.clip();ctx.save();ctx.translate(5*q.yaw,0);
       if(q.mirrored)ctx.scale(-1,1);
       markings(C,r);ctx.restore();
@@ -738,8 +738,6 @@ const CatRig = (() => {
       }else catEars(ctx,C,x,h,r,false,rx,rh);
       ctx.restore();
       catHead(ctx,x,h,r,false,C.mark==="patch",rx,rh);
-      // A fine fold under the chin. Only the outer silhouette gets the full pen.
-      ctx.strokeStyle=paint.black?"#77738A":C.dark;ctx.lineWidth=1.45;ctx.stroke();
       // Exclude the neck from the inside half of the exact head stroke.
       // Work in cat space for the overlap mask, then resume skull space.
       ctx.save();
@@ -748,9 +746,10 @@ const CatRig = (() => {
       ctx.clip(outside,"evenodd");
       ctx.translate(q.head.x,q.head.y);ctx.rotate(q.roll);
       ctx.lineWidth=2.7;ctx.strokeStyle=C.dark;ctx.stroke();ctx.restore();
+      catCheek(ctx,C,r,q.curl+.68*q.loaf-q.gait*q.facing-q.sideLie+.6*q.stand,2.7);
+      catChin(ctx,C,r,2.7);
       if(q.curl){
         ctx.save();ctx.globalAlpha*=q.curl;
-        ctx.beginPath();ctx.rect(12,-39,26,26);ctx.clip();
         ctx.beginPath();ctx.moveTo(10,-24);
         ctx.bezierCurveTo(14,-28,rx-6,-rh,rx,-rh);
         ctx.bezierCurveTo(rx+7,-rh,r-2,-21,r-3,-10);
@@ -833,18 +832,23 @@ const CatRig = (() => {
       if(dress)knit(q,w,h);
       else{
         ctx.save();if(q.mirrored)ctx.scale(-1,1);
-        for(const [part,col] of dyes(C)){
-          fill(part,col);
-          if(C.stripe||C.mark==="tabby"){
-            ctx.save();ctx.scale(-1,1);fill(part,col);ctx.restore();
+        // Keep the flank stripes clear of the folded tail and the stepping wrist.
+        if(C.stripe||C.mark==="tabby"){
+          const side=q.gait*q.facing*(q.mirrored?-1:1);
+          for(const d of [-1,1]){
+            ctx.save();ctx.scale(d,1);
+            ctx.translate(-15*max(0,-side*d),-6*(q.loaf+q.curl));
+            for(const [part,col] of dyes(C))fill(part,col);
+            ctx.restore();
           }
-        }
+        }else for(const [part,col] of dyes(C))fill(part,col);
         if(C.mark==="sparkle"){ctx.fillStyle=C.light;brush.twinkle(16,3,4);brush.twinkle(-16,5,3);}
         ctx.restore();
+        // The bib foreshortens behind the near shoulder in profile.
         if(C.custom?C.belly&&C.belly!==C.fur:C.mark!=="tabby"&&C.mark!=="patch"){
           const bib=C.mark==="tux"||C.stripe;
-          ctx.save();ctx.translate(14*q.gait*q.facing-10*q.curl-5*q.loaf,1);
-          ctx.beginPath();ctx.ellipse(0,0,bib?13:15,bib?18.9:15.3,0,0,2*PI);ctx.fillStyle=C.belly||C.light;ctx.fill();ctx.restore();
+          ctx.save();ctx.translate(19*q.gait*q.facing-10*q.curl-5*q.loaf,1-7*q.gait);
+          ctx.beginPath();ctx.ellipse(0,0,(bib?13:15)-4*q.gait,bib?18.9:15.3,0,0,2*PI);ctx.fillStyle=C.belly||C.light;ctx.fill();ctx.restore();
         }
       }
       ctx.restore();
@@ -879,7 +883,18 @@ const CatRig = (() => {
         ctx.restore();
       }
       const paw=front?C.front:C.rear;
+      // A single flat shadow on the far pair separates crossing legs.
+      // Ramp with profile so the two seated mittens still match.
+      const shade=far?.24*q.gait:0;
+      if(shade&&!footOnly){
+        ctx.save();ctx.globalAlpha*=shade;
+        fill(p.shape,C.dark);ctx.restore();
+      }
       line(p.foot,paint.black?"#77738A":"rgba(34,28,60,.55)",2.2);fill(p.foot,paw);
+      if(shade){
+        ctx.save();ctx.globalAlpha*=shade*(paw===C.fur?1:.62);
+        fill(p.foot,C.dark);ctx.restore();
+      }
       ctx.clip(p.foot);
       ctx.translate(x,y);ctx.rotate(p.angle);ctx.translate(0,-35);
       ctx.strokeStyle=paw===makerFur.Black?"#948CA2":"rgba(30,24,44,.43)";ctx.lineWidth=1.1;
@@ -981,7 +996,7 @@ const CatRig = (() => {
       if(q.curl||q.loaf){
         // Keep the round silhouette. Let the root disappear under the
         // haunch and the tip settle alongside the folded front paws.
-        ctx.save();ctx.clip(body);ctx.globalAlpha*=ease(max(q.loaf,q.curl),.22,.93);
+        ctx.save();ctx.clip(body);ctx.globalAlpha*=ease(q.loaf+q.curl,.22,.93);
         ctx.beginPath();ctx.moveTo(-50,-30);ctx.quadraticCurveTo(14,-23,46,-20);
         ctx.lineTo(48,4);ctx.lineTo(-50,4);ctx.clip();
         ctx.strokeStyle=paint.black?"#77738A":C.dark;ctx.lineWidth=1.65;ctx.stroke(q.plume);

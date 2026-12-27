@@ -1748,7 +1748,10 @@ function drawToday() {
   buttons = [];
   const list = todayItems(true), w = Math.min(W - 40, 380), x = (W - w) / 2;
   const step = H - topY - safeArea().b < 144 + list.length * 56 ? 48 : 56;
-  const h = 136 + list.length * step, y = Math.max(topY, (H + safeArea().t - safeArea().b - h) / 2);
+  const h = 136 + list.length * step, center = (H + safeArea().t - safeArea().b - h) / 2;
+  // A short Today list can sit below the face instead of cutting across the eyes.
+  const { cushY, cs } = homeStage(), below = tabTop() - 12 - h;
+  const y = !shortWide() && below >= cushY - .15 * cs ? below : Math.max(topY, center);
   scrollCard(x, y, w, h, 72, 64, y + h > H - safeArea().b - 8 ? step : 0);
   list.forEach((item, i) => {
     const cy = y + 88 + step * i;
