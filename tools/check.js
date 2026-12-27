@@ -1,4 +1,4 @@
-// One-command test:  node tools/check.js
+// One-command test:  node tools/check.js [--v46 path/to/shipped/game]
 // Replays every level's stored solution with the rule engine and checks the rules of the collection.
 "use strict";
 const fs = require("fs");
@@ -198,13 +198,13 @@ if (levels.length >= 1800) {
   const retired = require("./retired-levels.json");
   const current = [levels.slice(0, 1800), solutions.slice(0, 1800)];
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(current)).digest("hex");
-  if (digest !== "9e931499fa3fb31241edca57f69015a13b1018b0de36f62e3ae77d0e9739f9e5")
+  if (digest !== "57dd675ecd0ce5762ed869a89a0df6bd461cd136939696cc4fe75ebd453c2296")
     problem("a board or solution in the reviewed 1800 changed");
   levels.forEach((lv, i) => {
     if (!!lv.refit !== !!retired[i + 1]) fail(i, "incorrect layout revision");
   });
   for (const [n, [lv, path]] of Object.entries(retired)) {
-    if (+n < 1246 || +n > 1800 || !levels[n - 1]?.refit) throw Error("unexpected retired level " + n);
+    if (+n < 1227 || +n > 1800 || !levels[n - 1]?.refit) throw Error("unexpected retired level " + n);
     const slot = source[n - 1];
     originalLevels[slot] = lv;
     originalSolutions[slot] = path;
@@ -220,6 +220,32 @@ if (levels.length >= 1800) {
   const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(v46)).digest("hex");
   if (digest !== "3eb6be05f70b51560e4ced5a55cb781f491fa84659d5f2c6815b668c0ac89e5a")
     problem("chapter order does not restore the original 1800 boards and solutions");
+
+  // Match by content independently of rhythm.js. Normally use the pinned
+  // catalog above. A release checkout also lets us compare directly to disk.
+  let [boards, paths] = v46;
+  if (process.argv[2] === "--v46") {
+    const read = file => fs.readFileSync(path.resolve(process.argv[3], file), "utf8");
+    boards = require("node:vm").runInNewContext(read("levels-data.js") + "\nwindow.LEVELS", { window: {} });
+    paths = JSON.parse(read("tools/solutions.json"));
+  }
+  const byBoard = new Map(boards.map((l, i) => [JSON.stringify(l), i]));
+  const retired = require("./retired-levels.json"), origins = new Set();
+  const moved = [...window.REORDERED_LEVELS], slots = window.V46_SLOTS;
+  if (byBoard.size !== 1800 || paths.length !== 1800 || slots.length !== moved.length)
+    problem("incomplete v46 catalog or Continue table");
+  levels.slice(0, 1800).forEach((l, i) => {
+    const [was, route] = retired[i + 1] || [l, solutions[i]];
+    const from = byBoard.get(JSON.stringify(was)), j = moved.indexOf(from + 1);
+    const to = j < 0 ? from : from - from % 25 + slots.charCodeAt(j) - 97;
+    const { refit, ...board } = l;
+    const replaced = !byBoard.has(JSON.stringify(board));
+    if (from === undefined || origins.has(from) || to !== i || (j >= 0) !== (from !== i) ||
+        !!refit !== replaced || JSON.stringify(route) !== JSON.stringify(paths[from]))
+      fail(i, "incorrect v46 board, replacement or route");
+    origins.add(from);
+  });
+  if (moved.some(n => !origins.has(n - 1))) problem("extra v46 destination");
 }
 
 const seenBoards = new Map();
@@ -296,8 +322,8 @@ levels.forEach((lv, i) => {
     const owner = layers.find(b => b.color === lv.map[r][c]);
     if (!owner || !layers.some(b => b.color === key) || key === owner.color || key === owner.under?.color) fail(i, "invalid gate");
   }
-  const compiled = i >= 1245 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
-  if (i >= 1245) {
+  const compiled = i >= 1225 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
+  if (i >= 1225) {
     if (!compiled || lv.best > 75 || solveFast(compiled, lv.best).d !== lv.best) fail(i, "bad best or over 75 slides");
   }
   if (i >= 1000) {

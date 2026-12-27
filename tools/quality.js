@@ -1,6 +1,6 @@
 // node tools/quality.js [--list]   Compare old and current boards in play order.
 "use strict";
-const { compile, plainPlayer, solveFast, prepare, startState, occupancy, slide,
+const { compile, plainPlayer, solveFast, extraTurns, prepare, startState, occupancy, slide,
   fillOcc, moveMask, ballsAfter, STUCK_CAP } = require("./levels");
 const retired = require("./retired-levels.json");
 const named = new Set([1249, 1278, 1350, 1351, 1375, 1397, 1439, 1442, 1445, 1456,
@@ -92,30 +92,69 @@ function route(l, path) {
 }
 
 function measure(n, l, path) {
+  if (l.best !== path.length) throw Error("Stale step count at level " + n);
   const C = compile(l), plain = plainPlayer(C);
   return { n, ...route(l, path), ...openings(C), dead: !plain || plain.dead, asides: plain?.asides, ...layout(l) };
 }
 function audit(levels, solutions, before) {
   const rows = [];
-  // The first comparison window reaches into the protected part of chapter 50.
-  for (let n = 1238; n <= 1800; n++) {
+  // Compare uncoloured silhouettes against the whole book, including
+  // earlier chapters. The pace boundary is the player's current board.
+  const seen = levels.slice(0, 1225).map(layout);
+  for (let n = 1226; n <= 1800; n++) {
     const [l, path] = before && retired[n] || [levels[n - 1], solutions[n - 1]];
     const q = measure(n, l, path);
     const flags = {
-      rev: q.reversals >= 4, run: q.longest >= 12, end: q.tail >= 10, long: q.best > 65 && n % 25 !== 0,
-      lose: q.dead, forced: q.moves < 2, drag: q.unsafe > 0, copy: rows.slice(-8).some(p => similar(q, p)),
+      rev: q.reversals >= 4, backtrack: q.visits >= 9, run: q.longest >= 12, end: q.tail >= 10,
+      long: q.best > 65 && n % 25 !== 0, lose: q.dead, drag: q.unsafe > 0,
+      // The first bunk demonstration has only one starting bed.
+      forced: q.moves < 2 || (n !== 1501 && q.choice < 2), copy: seen.some(p => similar(q, p)),
     };
+    seen.push(q);
     const last = rows.at(-1);
-    rows.push({ ...q, ...flags, weak: Object.values(flags).some(Boolean),
+    const unlocked = l.beds.every(b => b.lock === undefined), single = !l.beds.some(b => b.under);
+    // Count only real ordering puzzles. Even if you ignore distance, at
+    // least two extra handovers must be inevitable. No hidden or gated cats.
+    const spatial = unlocked && single && !l.gates && !l.blankets && !/[c^v<>y]/.test(l.map.join("")) &&
+      q.asides >= 3 && extraTurns(compile(l), 300000, 2).extra >= 2;
+    rows.push({ ...q, ...flags, weak: Object.values(flags).some(Boolean), unlocked, single, spatial,
       triple: q.mix === last?.mix && q.mix === rows.at(-2)?.mix,
-      noRest: last?.best >= 56 && q.best > .8 * last.best, hardPair: last?.best >= 56 && q.best >= 56,
+      noRest: last?.best >= 56 && q.best > .8 * last.best, hardPair: last?.best > 50 && q.best > 50,
+      middle: q.best >= 20 && q.best <= 45, peak: q.best > 50, short: q.best <= 30,
       early: q.first <= 8, pair: q.combo >= 2, picture: !!l.picture, refit: !!l.refit });
   }
-  return rows.slice(8);
+  return rows;
 }
+
+function checkWaves(rows) {
+  const count = (ls, key) => ls.filter(q => q[key]).length;
+  const wave = rows.slice(0, 35);
+  if (count(wave, "middle") <= wave.length / 2) throw Error("Too few 20–45 step levels in 1226–1260");
+  for (const [i, q] of wave.entries()) {
+    if (count(wave.slice(i, i + 5), "peak") > 1) throw Error("Two peaks within five levels at " + q.n);
+    if (q.peak && !rows[i + 1].short) throw Error("Missing breather after " + q.n);
+  }
+  for (let ch = 50; ch <= 72; ch++) {
+    const ls = rows.filter(q => Math.ceil(q.n / 25) === ch);
+    const fail = why => { throw Error("Chapter " + ch + ": " + why); };
+    if (ls.length !== 25 || count(ls, "middle") < 13 || count(ls, "short") < 4 ||
+        count(ls, "peak") > 5 || ls.some(q => q.hardPair || q.noRest)) fail("length wave");
+    const bad = ls.find(q => q.weak || q.triple);
+    if (bad) fail("check level " + bad.n + " (see --list)");
+    if (count(ls, "early") < .85 * ls.length) fail("too few early tucks");
+    // Check the tail of chapter 51 on its own. Lesson boards cannot fill
+    // a quota, nor can four copies of the same mechanical setup.
+    const late = ls.filter(q => q.n >= 1261);
+    if (!late.length) continue;
+    if (count(late, "unlocked") < 4 || count(late, "single") < 3) fail("too many locks or bunks");
+    const space = late.filter(q => q.spatial);
+    if (space.length < 4 || new Set(space.map(q => q.mix)).size < 3) fail("vary the spatial puzzles");
+  }
+}
+
 function report(rows) {
-  const keys = ["refit", "weak", "rev", "run", "end", "long", "lose", "forced", "drag", "copy",
-    "triple", "noRest", "hardPair", "early", "pair", "picture", "mirror"];
+  const keys = ["refit", "weak", "rev", "backtrack", "run", "end", "long", "lose", "forced", "drag", "copy",
+    "triple", "noRest", "hardPair", "short", "middle", "peak", "unlocked", "single", "spatial", "early", "pair", "picture", "mirror"];
   console.log(["ch", "count", "mean", "max", ...keys].join("\t"));
   function print(ch, ls) {
     console.log([ch, ls.length, (ls.reduce((a, b) => a + b.best, 0) / ls.length).toFixed(1), Math.max(...ls.map(q => q.best)),
@@ -123,7 +162,7 @@ function report(rows) {
   }
   for (let ch = 50; ch <= 72; ch++) print(ch, rows.filter(q => Math.ceil(q.n / 25) === ch));
   print("All", rows);
-  if (process.argv.includes("--list")) for (const q of rows) if (q.weak || named.has(q.n))
+  if (process.argv.includes("--list")) for (const q of rows) if (q.weak || q.triple || named.has(q.n))
     console.log(q.n, q.best, ...keys.filter(k => q[k]));
 }
 
@@ -134,16 +173,17 @@ function improved(a, b) {
     b.reversals < a.reversals || b.visits < a.visits;
 }
 
-module.exports = { measure, audit };
+module.exports = { measure, audit, checkWaves };
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
   const levels = window.LEVELS, solutions = require("./solutions");
   const old = audit(levels, solutions, true), now = audit(levels, solutions, false);
-  console.log("Before"); report(old);
+  console.log("Before refits (same order)"); report(old);
   console.log("After"); report(now);
+  checkWaves(now);
   for (const [i, q] of now.entries()) {
-    if (q.weak || q.triple || q.noRest || ((old[i].weak || named.has(q.n)) && !q.refit) ||
+    if (((old[i].weak || named.has(q.n)) && !q.refit) ||
         (q.refit && (!improved(old[i], q) || !q.pair || !q.early || q.choice < 2)) ||
         ((q.n < 1501 || q.n > 1505) && !q.asides))
       throw Error("Check level " + q.n);
