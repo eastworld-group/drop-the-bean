@@ -671,6 +671,8 @@ function openSavedGame() {
       if (!window.BOARDS46 && needsArchive(turn)) return "archive";
       if (checkingMirror) {
         const copy = recoveryHead();
+        // A verified v46 primary is still the original until import runs.
+        if (copy?.readable && copy.raw === null && copy.source === turn?.raw) copy.damaged = false;
         return copy?.readable ? { ...copy, provisional: true } : "wait";
       }
       const prior = import46(turn);

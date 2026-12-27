@@ -1,56 +1,40 @@
-# Handover: Drop the Bean
+# Drop the Bean · Version 47
 
-How to carry on with this game from another computer, or with another helper (Claude, Codex or a person).
+[Play](https://eastworld-group.github.io/drop-the-bean/) · [Code](https://github.com/eastworld-group/drop-the-bean)
 
-## What it is
-An original cat bed-sliding puzzle: 1,800 levels, a cat to dress and rooms to decorate. Plain HTML canvas and JavaScript. No accounts, no server, nothing to install or build.
+`main` is live at version 47. There is no unfinished branch. Pushing to `main` updates the game for players.
 
-- **Play:** https://eastworld-group.github.io/drop-the-bean
-- **Code:** https://github.com/eastworld-group/drop-the-bean
-- **`main` is the live game.** Anything pushed to `main` reaches players within minutes.
-- **`v47-work` is unfinished work.** It is not live.
+Progress lives on the player's device. In **Settings › More › Name and saving**, copy the BEAN- code and keep it somewhere safe. GitHub has no copy of the player's save.
 
-## Before the v46 update
-Keep and check a BEAN- code first. Finish any Peek and return Home with room to save. The old game records the helper charge but no remaining Peek time. The new worker allows ten seconds for old pages. A v46 page cannot confirm a successful save before it reloads.
+## Run locally
 
-## Start on another computer
-1. Install Git and Node.js.
-2. `git clone https://github.com/eastworld-group/drop-the-bean.git`
-3. `cd drop-the-bean`, then `git switch v47-work` if that branch still exists.
-4. Run `python3 -m http.server 8642` and open http://localhost:8642
-5. Give your helper this file first.
+Clone the repository with Git. In the game folder, run `python3 -m http.server 8642` and open http://localhost:8642. The game uses plain JavaScript and HTML canvas. No build is needed.
 
-Pushing needs a GitHub account with access to the `eastworld-group` organization.
+## Find the code
 
-## What lives where
-| Thing | Place |
-|---|---|
-| Code, levels, art, sounds, tests | GitHub |
-| A player's progress | Only on that player's phone |
-| A copy of that progress | The BEAN- code: Settings, Name and saving |
+- `js/core.js` handles saves, words and sound. `js/main.js` handles input, updates and the game loop.
+- `js/play.js` holds the rules, `js/fun.js` the helpers and combos, and `js/screens.js` the menus.
+- `js/cat-rig.js` moves the cats. `js/cat-maker.js` defines custom cats. `js/art.js` and `js/board-art.js` draw the game.
+- `levels-data.js` holds 1,800 levels. The manifest tool generates `js/boards-46.js` so players can finish older boards.
 
-The code cannot recover a player's progress. Copy the BEAN- code now and then and keep it in Notes or a message.
+## Check a release
 
-## Files
-- `js/core.js` state, saves, words, sound. `js/play.js` rules. `js/screens.js` screens. `js/main.js` loop, touch, updates.
-- `js/art.js`, `js/board-art.js` cats, beds, board. `js/room.js`, `js/kitchen*.js`, `js/garden*.js` rooms.
-- `js/fun.js` combos, purr jar, helpers. `js/access.js` keyboard and screen readers. `sw.js` offline play and updates.
-- `MOTION.md` how cats move. `PROGRESSION.md` how levels are planned. `CREDITS.md` sound licences.
+Use Node.js with `@napi-rs/canvas` on `NODE_PATH`. Keep the Git history for the version 46 tests.
+For a new release, match `GAME_VERSION` in `js/core.js` to the number in `CACHE` in `sw.js`. Add new game files to `FILES`. Generate the manifest after the last game edit so the worker checks use the right files.
 
-## Test before publishing
-1. `node tools/check.js` checks every level can be solved.
-2. `node tests/selftest.js` checks offline play and updates.
-3. `node tools/run-selftest.js --part 1` up to `--part 10`, and `node tools/check-catanim.js --part 1` up to `--part 5`. These two need the `@napi-rs/canvas` package on `NODE_PATH`.
-4. Or serve the folder and open `/tests/?run` in a browser.
+```sh
+for file in js/*.js tools/*.js tests/*.js levels-data.js sw.js; do node --check "$file" || exit 1; done
+node tools/make-manifest.js
+for part in 1 2 3 4 5 6 7 8 9 10; do node tools/run-selftest.js --part "$part" || exit 1; done
+node tools/check-catanim.js
+node tools/check-saves.js 1 200
+node tools/check-saves.js --mixed 1 1000
+node tools/check-saves.js --midpoints
+node tools/check-saves.js --upgrade
+node tools/check-saves.js --damage 1 500
+node tools/check.js
+node tools/quality.js
+node tests/selftest.js
+```
 
-## Publish
-1. Raise the number in `CACHE` (`sw.js`) and `GAME_VERSION` (`js/core.js`). They must match.
-2. New shipped files go into `FILES` in `sw.js`.
-3. Run `node tools/make-manifest.js`, then `node tests/selftest.js`.
-4. Commit and push to `main`. Settings in the game shows the new version number.
-
-## Rules to keep
-- Never break an old save or an old BEAN- code. Never renumber items or levels carelessly.
-- Never copy another game's art, words or levels.
-- Keep it calm, cute and simple. Short soft ears, short chubby front legs. Keep the "mrow" meow as it is.
-- English only, simple words. No ads, no gambling-style rewards.
+Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.

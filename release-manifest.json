@@ -22,8 +22,8 @@
       "sha256": "bdb713d04295298998146683ce0b8b901832b0c5b23d79d4301aff880d175a1c"
     },
     "js/core.js": {
-      "size": 184763,
-      "sha256": "0573e944a86b1e47d0eda750809f95aa77fae24589b1b887c0d0055e1529e1d1"
+      "size": 185446,
+      "sha256": "7c214e758e43fbef99d4c02f1ab76fb919a4b8e577f52458a71148927a7d451c"
     },
     "js/art.js": {
       "size": 147437,
@@ -34,12 +34,12 @@
       "sha256": "43762c442b2687b96da48d6be2dbb12d0ed6d7514ae37273a4dc55ad5f623997"
     },
     "js/play.js": {
-      "size": 81410,
-      "sha256": "b1223a62d21eb5a50ce9fd6b904046e227516344b8a04341c4ce6e8c3d3df291"
+      "size": 81455,
+      "sha256": "9f8e21236b0d3d53d3eda835933ff0d06e10bed1663d88fda75f7bfbfab21f05"
     },
     "js/screens.js": {
-      "size": 245267,
-      "sha256": "0239d3afe02bd9b8bac59b1f1f29d59b60cbe0972b5c0f1742bca14ee5b38b05"
+      "size": 245298,
+      "sha256": "61d76abebdad680137630c4201d4a0113f0abcc5979f979281622cf4ec7517dd"
     },
     "js/fun.js": {
       "size": 17579,
@@ -50,8 +50,8 @@
       "sha256": "7e58d6cd65beed82005b646b8d67af2e58ae8c56b9b33f3b4c0bfdcb5a0726bc"
     },
     "js/cat-rig.js": {
-      "size": 50746,
-      "sha256": "d9979c9162a792595a85b35de3bd81042443f8f3dc46bcc5e3045b88b2481af4"
+      "size": 50835,
+      "sha256": "f1f2f31220653b06b4b55005ecbafc6d37c26c828d42d565f885aa73de74e62a"
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -74,16 +74,16 @@
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
-      "size": 31686,
-      "sha256": "b0a71a479198e18631d2b622500ef93883d77f8ba2af95400c4c17b2eab1a978"
+      "size": 31830,
+      "sha256": "adb4dffe152aaf1fd1aa0e863667e2578e640f93b9386d6e33a809b2e4d60e55"
     },
     "js/access.js": {
       "size": 33653,
       "sha256": "10e8121910fe94cbe5d7c1800189626c38d8724ce00830091e4a3f208caac3bb"
     },
     "js/main.js": {
-      "size": 47880,
-      "sha256": "382545c14e4c89c83dec0e1cd5409293e2d2a9c9e1eb2153f5ab7060339f78aa"
+      "size": 48055,
+      "sha256": "7e89d0f748dac6de6b58bdc926d4c34f8f93054ad418d33c8f10514a976500da"
     },
     "manifest.webmanifest": {
       "size": 488,

@@ -319,6 +319,10 @@ let albumTab = "chapters", albumPage = 0;
 const stickerAt = new Map(), ownedStickers = new Set();
 let stickerEnd = 0;
 const stickerPlaying = () => screen === "album" && albumTab === "stickers" && time < stickerEnd;
+function clearStickerTip() {
+  if (toastMsg?.next?.sticker) delete toastMsg.next;
+  if (toastMsg?.sticker) dismissToast();
+}
 function finishStickers() {
   if (stickerEnd) for (const n of stickerAt.keys()) stickerAt.set(n, -Infinity);
   stickerEnd = 0;
@@ -517,7 +521,7 @@ function drawAlbum() {
   if (!wide) menuTitle(t("album"));
   const tabs = ["chapters", "stickers", "stats"], width = Math.min(420, W - (wide ? 152 : 40));
   sectionTabs("album", tabs.map(id => [id, t("tab_" + id)]), albumTab, wide ? 20 : (W - width) / 2, ty, width, id => {
-    if (albumTab !== id) { albumTab = id; albumPage = id === "chapters" ? -1 : 0; }
+    if (albumTab !== id) { clearStickerTip(); albumTab = id; albumPage = id === "chapters" ? -1 : 0; }
   });
   const top = ty + 56, bottom = tabTop() - 8;
   if (albumTab === "chapters") {

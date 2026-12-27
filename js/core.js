@@ -1126,7 +1126,7 @@ function readOnlyTurn() {
       keys.push(...saveKeys(legacyKey + ".pending."));
     }
     let parent = storedSave(legacyFallback) || head.readable;
-    for (const key of keys) {
+    for (const key of pendingOrder(keys)) {
       try {
         const record = readRecord(localStorage.getItem(key));
         const base = parseSave(record.base), local = parseSave(record.body);
@@ -1589,12 +1589,22 @@ function quarantine(key, raw) {
   localStorage.removeItem(key);
   saveNotice = "Spare damaged. Your game is safe.";
 }
-function reconcilePending() {
-  const keys = saveKeys(pendingPrefix).filter(k => k !== activeJournal);
-  // A kill between writing and retiring a snapshot can leave two
-  // checkpoints from the same writer and base. Read the newer one first.
+function pendingOrder(keys) {
+  if (keys.length < 2) return keys;
+  // Replay parents first. Checkpoint numbers start over on each launch,
+  // so only use them to prefer newer snapshots of the same revision.
+  const revisions = new Map();
+  for (const key of keys) {
+    try {
+      const rev = JSON.parse(localStorage.getItem(key))?.revision;
+      if (saveCount(rev)) revisions.set(key, rev);
+    } catch (e) { /* the reader handles damaged journals */ }
+  }
   const number = k => Number(k.slice(k.lastIndexOf(".") + 1)) || 0;
-  keys.sort((a, b) => number(b) - number(a));
+  return keys.sort((a, b) => (revisions.get(a) || 0) - (revisions.get(b) || 0) || number(b) - number(a));
+}
+function reconcilePending() {
+  const keys = pendingOrder(saveKeys(pendingPrefix).filter(k => k !== activeJournal));
   const committed = new Map();
   // A clear can race an old tab's pagehide. Re-establish the live game's
   // verified base before comparing any snapshots against the missing file.
@@ -1693,6 +1703,10 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
             localStorage.removeItem(previous);
         }
         journal = lastPending;
+      } else if (provisional && activeJournal && readRecord(localStorage.getItem(activeJournal))?.base === base) {
+        // She changed her mind before the opening read finished.
+        localStorage.removeItem(activeJournal);
+        activeJournal = lastPending = "";
       }
       if (journal) activeJournal = journal;
       if (provisional) return !verify;

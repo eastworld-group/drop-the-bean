@@ -4734,6 +4734,90 @@
       }
     },
   });
+  /* ----- Version 47: delayed launches, Home and the last sweater tuck ----- */
+  Object.assign(saveFixChecks, {
+    delayedLegacyPrimary() {
+      const before = [mirrorBest, window.setTimeout, window.setInterval, singleGame];
+      try {
+        let fallback, reply;
+        mirrorBest = (_, boot) => { if (boot) reply = boot; };
+        window.setTimeout = (fn, ms) => { if (ms === 1200) fallback = fn; };
+        window.setInterval = () => {};
+        S.setup = true; S.stars[0] = 3;
+        const raw = seal(saveBody(S), S);
+        for (const spare of [false, true]) {
+          localStorage.clear(); saveNotice = ""; legacyFallback = null;
+          localStorage.setItem(legacyKey, spare ? "{" : raw);
+          if (spare) localStorage.setItem(legacyKey + ".good", raw);
+          singleGame = checkingSave = true; levelsReady = false;
+          openSavedGame(); fallback();
+          if (!provisional || totalStars() !== 3 || !!saveNotice !== spare) return "incorrect recovery warning";
+          reply();
+          if (provisional || !!saveNotice !== spare) return "incorrect warning after mirror";
+        }
+      } finally {
+        [mirrorBest, window.setTimeout, window.setInterval, singleGame] = before;
+        legacyFallback = null; levelsReady = true; provisional = checkingMirror = checkingSave = false;
+      }
+    },
+    delayedParentFirst() {
+      S.setup = true; S.stars[0] = 3; save();
+      const base = saveBody(S), revision = S.revision;
+      S.stars[1] = 3;
+      const parent = saveBody(S);
+      S.stars[2] = 3;
+      // The second launch checkpointed more often. Storage can list it first.
+      for (const [writer, rev, from, body] of [["second.4",revision+1,parent,saveBody(S)],["first.1",revision,base,parent]])
+        localStorage.setItem(pendingPrefix + writer, seal(JSON.stringify({writer, revision:rev, base:from, body}), parseSave(body)));
+      S = loadSave(); reconcilePending();
+      if (starSum(loadSave()) !== 9 || saveKeys(conflictPrefix).length || saveKeys(pendingPrefix).length) return "false save choice";
+    },
+    provisionalSound() {
+      S.setup = S.sound = true; save();
+      try {
+        provisional = true; flipSetting("sound")();
+        if (!activeJournal || parseSave(readRecord(localStorage.getItem(activeJournal)).body).sound) return "missing Sound change";
+        flipSetting("sound")();
+        if (activeJournal || saveKeys(pendingPrefix).length || !loadSave().sound) return "reverted Sound still pending";
+      } finally { provisional = false; activeJournal = ""; }
+    },
+    shapesByLevels() {
+      for (const n of [24,25,1225]) {
+        this.reset(this.emptySave());
+        S.setup = S.keepsakesSeen = true; S.xmasGift = xmasYear;
+        for (let i=0; i<n; i++) S.stars[i] = n === 24 ? 3 : 1;
+        welcomePending = S; welcomeHome();
+        if ((overlay?.what === "shapes") !== (n < 25)) return "Shapes offer at " + n;
+      }
+    },
+    leaveStickers() {
+      S.setup = true;
+      openAlbum(); albumTab = "stickers";
+      toast(STICKERS[1].how, true); go("home");
+      if (toastMsg || noticeLayout()) return "sticker shifted Home";
+      openAlbum(); albumTab = "stickers";
+      toast(t("photo_full")); toast(STICKERS[2].how, true); render();
+      buttons.find(b => b.label === t("tab_stats")).onTap();
+      if (toastMsg?.text !== t("photo_full") || toastMsg.next) return "lost warning or kept queued sticker";
+    },
+    sweaterTuckSpeed() {
+      const cv = document.createElement("canvas"); cv.width = 320; cv.height = 384;
+      const c = cv.getContext("2d");
+      for (const clip of ["loaf","curl"]) {
+        let last;
+        for (let i=90; i<=105; i++) {
+          c.clearRect(0,0,320,384);
+          const p = CatRig.draw(c, CatRig.sample(clip,i/120),
+            {x:160,y:350,scale:4,coat:"k",outfit:{neck:"sweater"}}).paws.RF;
+          const pixels = c.getImageData(Math.round(p.x)-26,Math.round(p.y),53,24).data;
+          let white = 0;
+          for (let j=1; j<pixels.length; j+=4) if (pixels[j]>150) white++;
+          if (i===90 && white<800 || i===105 && white || last-white>200) return clip + " abrupt tuck at " + i;
+          last = white;
+        }
+      }
+    },
+  });
   Object.assign(LIB, saveFixChecks);
   /* ----- end SAVEFIX2 ----- */
 

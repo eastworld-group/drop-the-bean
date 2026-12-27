@@ -973,7 +973,7 @@ function welcomeHome() {
   if (!S.setup || S.firstPlay || introduced === S || overlay || saveBlocked || !totalStars()) return;
   if (xmasYear && S.xmasGift !== xmasYear) giveChristmasGift();
   else if (!S.keepsakesSeen && roomOpen(2) && KEEPSAKES.some(it => S.stars[it.level - 1])) openKeepsakes();
-  else if (!S.shapesSeen && !S.shapes) {
+  else if (!S.shapesSeen && !S.shapes && levelsDone() < CHAPTER_SIZE) {
     S.shapesSeen = true; save();
     openChoice("shapes")();
   }

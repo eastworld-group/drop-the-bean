@@ -40,6 +40,7 @@ let popups = [];                    // the small "x3" bubbles, floating over the
 let balls = [], lastPushT = -9;
 
 function go(where) {
+  if (screen === "album") clearStickerTip();
   if (screen === "game" && where !== "game") {
     cancelCombo();
     if (toastMsg?.next?.lesson) delete toastMsg.next;
