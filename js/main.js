@@ -412,6 +412,14 @@ function placeBox(el, box) {
 }
 function render() {
   if (!levelsReady) return drawLoadError();
+  // Reserve a separate line so the warning never covers a control. Let
+  // the current gesture finish before changing the board geometry.
+  const inset = saveWarned ? 20 : 0;
+  if (saveInset !== inset && !press && !drag) {
+    saveInset = inset;
+    if (screen === "game" && !overlay) layout();
+    else topY = safeArea().t + 8;
+  }
   nextCatMotion = Infinity;
   buttons.length = 0;
   const tools = typeof gameAccess !== "undefined" && gameAccess.space?.() || 0;
@@ -470,8 +478,16 @@ function render() {
   drawToast(notice);
   if (fade > 0) { ctx.globalAlpha = easeInOutSine(fade); ctx.fillStyle = look().bg[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
+<<<<<<< HEAD
   placeBox(makerInput, (screen === "maker" || screen === "goodnight") && !overlay && makerBox);
   placeBox(nightImage, screen === "goodnight" && !overlay && night.hold && night.box);
+=======
+  if (saveWarned) {
+    const y = safeArea().t - saveInset;
+    rr(W / 2 - 64, y + 1, 128, 19, 9); fs("#FFF4CC");
+    fitLabel(unsavedLabel, W / 2, y + 11, 14, 120, INK, 800);
+  }
+>>>>>>> codex-safe4
   placeBox(nameInput, screen === "mycat" && !overlay && nameBox);
   placeBox(playerInput, screen === "backup" && !overlay && playerBox);
   placeBox(codeBox, overlay?.exportIndex != null ? overlay.codeBox : screen === "backup" && !overlay && codeBoxAt);
@@ -578,6 +594,23 @@ function switchSavedGame(game, card = null) {
   screenAt = time;
   lastDraw = -Infinity;
 }
+function recoverMirror() {
+  // A delayed read goes through the writer lock. If the local store
+  // cannot even be opened or repaired, still let her play and export.
+  savePending = true;
+  if (press || screen === "game") return;
+  const fallback = () => {
+    if (!saveWarned || overlay || press || screen === "game") return;
+    const copy = storedSave(mirrorRaw);
+    if (copy && progressOrder(copy, S) === 1 && emptyGame(S)) {
+      switchSavedGame(unpackSave(copy, null));
+      saveBlocked = false;
+      saveNotice = saveWarning;
+    }
+  };
+  const result = adoptNewSave();
+  if (result?.then) result.then(fallback); else fallback();
+}
 function adoptNewSave() {
   if (!levelsReady || document.hidden) return;
   savePending = false;
@@ -586,10 +619,14 @@ function adoptNewSave() {
     if (epoch !== saveEpoch || document.hidden) return;
     reconcilePending();
     const origin = saveOrigins.get(S);
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (raw !== origin?.raw || (raw === null && !emptyGame(S))) {
-      const head = currentSave();
-      if (!head.stored && head.raw !== null) return; // keep damaged data for recovery
+    const head = currentSave(), { raw, source } = head;
+    protectBranches(head);
+    if (head.readable && !head.damaged) {
+      const text = source.includes(',"checksum":') ? source : seal(source, head.readable);
+      keepBest(text, head.readable, head.best);
+    }
+    if (raw !== origin?.raw || source !== origin?.source || head.damaged || (raw === null && !emptyGame(S))) {
+      if (!head.readable && head.damaged) return; // keep damaged data for recovery
       if (!head.stored && !head.readable && emptyGame(S) && !S.setup) return;
       const body = saveBody(S);
       // Even an idle tab may have the last copy of a win after eviction.
@@ -605,7 +642,8 @@ function adoptNewSave() {
         const next = currentSave();
         if (!next.stored) return;
         switchSavedGame(next.game, incoming);
-        saveBlocked = savePending = false;
+        saveSucceeded();
+        savePending = false;
         if (!incoming && !saveKeys(conflictPrefix).length) toast(refundMessage() || "Opened your newer save.");
       }
     }
@@ -636,14 +674,19 @@ window.addEventListener("storage", e => {
   if (!press && ((screen === "home" && !overlay) || overlay?.kind === "loadsave" ||
       (e.key === SAVE_KEY && storedSave(e.newValue)?.generation > S.generation))) adoptNewSave();
 });
-document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else adoptNewSave(); });
-window.addEventListener("pageshow", adoptNewSave);
+function resumeSaves() {
+  if (saveWarned) checkStorage();
+  adoptNewSave();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveOnHide(); else resumeSaves(); });
+window.addEventListener("pageshow", resumeSaves);
+window.addEventListener("focus", resumeSaves);
 window.addEventListener("pagehide", saveOnHide);
 function checkStorage() {
   if (document.hidden || saveWriters || press || drag || assist || overlay?.saving) return;
   try {
     const raw = localStorage.getItem(SAVE_KEY);
-    if (raw === null && (S.setup || !emptyGame(S))) saveProgress();
+    if (saveWarned || raw === null && (S.setup || !emptyGame(S))) saveProgress();
     else if (raw !== saveOrigins.get(S)?.raw) {
       const disk = storedSave(raw);
       if (disk?.generation > S.generation || (screen === "home" && !overlay)) adoptNewSave();
@@ -654,6 +697,7 @@ function checkStorage() {
 }
 if (levelsReady) {
   adoptNewSave();
+  try { mirrorBest(localStorage.getItem(bestKey)); } catch (e) { mirrorBest(null); }
   setInterval(checkStorage, 5000);
 }
 fileInput.addEventListener("change", () => gotFile(fileInput.files && fileInput.files[0]));
