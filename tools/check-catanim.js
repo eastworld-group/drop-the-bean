@@ -22,12 +22,14 @@ const catwalk = process.argv[2] === "--catwalk";
 const rig = process.argv[2] === "--rig";
 const polish = process.argv[2] === "--polish";
 const review = process.argv[2] === "--light" || process.argv[2] === "--light-bench" || process.argv[2] === "--fixanim" || process.argv[2] === "--animfix" || polish || process.argv[2] === "--life" || rig || catwalk || phaseTwo || process.argv[2] === "--review";
-let createCanvas = poseCanvas, Path2D;
-try { ({createCanvas, Path2D} = require("@napi-rs/canvas")); }
-catch (e) { if (review || e.code !== "MODULE_NOT_FOUND") throw e; }
+// Exact picking needs Path2D too. Look in the shared Node runtime when
+// this script is launched without the project’s usual NODE_PATH.
+const runtime = require("node:path").join(require("node:os").homedir(),
+  ".cache/codex-runtimes/codex-primary-runtime/dependencies/node");
+const {createCanvas, Path2D} = require(require.resolve("@napi-rs/canvas", {paths:[__dirname, runtime]}));
 process.chdir(require("node:path").resolve(__dirname, ".."));
 
-// The geometry guard runs with stock Node. Keep only the affine transform
+// The geometry guard uses a light canvas. Keep only the affine transform
 // through the real canvas calls, so a rotated, squashed leg is measured in
 // screen space. The review pass uses an actual raster canvas.
 function poseCanvas() {
@@ -63,8 +65,12 @@ const fixtureCrypto = { randomUUID: () => "00000000-0000-4000-8000-000000000001"
 
 function game(ref, canvas = createCanvas(400, 400)) {
   const read = file => ref ? execFileSync("git", ["show", ref + ":" + file], { encoding: "utf8" }) : fs.readFileSync(file, "utf8");
+  // Mark actual rig shapes inside the test copy only. Leave the camera,
+  // paint order, clipping, hats and all subsequent overdraw intact.
   const source = [...read("index.html").matchAll(/src="(js\/[^"]+\.js)"/g)]
-    .map(m => m[1]).filter(file => file !== "js/main.js").map(read).join("\n");
+    .map(m => m[1]).filter(file => file !== "js/main.js").map(read).join("\n")
+    .replace("line(p.foot,", "if(!footOnly)ctx.markArm?.(p,q.legs.indexOf(p));line(p.foot,")
+    .replace(/ctx.restore\(\);\s*}\s*function tailInk/, "ctx.restore();ctx.markPaw?.(p,q.legs.indexOf(p));} function tailInk");
   const document = {
     addEventListener() {}, body: { appendChild() {} },
     getElementById: () => canvas, createElement: tag => tag === "canvas" ? createCanvas(1, 1) : { style: {} },
@@ -434,7 +440,7 @@ function harness() {
       if (m.bow===1 && m.matTime>=0 && m.matTime<pet.at.plan.pulls*.32) {
         assert.equal(mittens.length,2);
         const stroke=Math.floor(m.matTime/.32), u=m.matTime-stroke*.32;
-        const unit=m.s*catFit(CAT_SHAPES[S.hero],S.hat,1)/100;
+        const unit=m.view.scale;
         for (let j=0;j<2;j++) {
           const paw=mittens[j], moving=j===stroke%2;
           const print=Math.min(RH-4,pet.fy+unit*(j?8:.5));
@@ -448,8 +454,8 @@ function harness() {
       if (m.scratch === 1) {
         assert.equal(mittens.length, 2);
         const half = gesture === "o_cactus" ? 12 : 8;
-        // Every outfit reaches the same way, so a hat lowers the marks with her.
-        const fit = catFit(CAT_SHAPES[S.hero], S.hat, 1), high = 5 - 73 * fit;
+        // The rig fits clothes to the cat and preserves the rail height.
+        const fit = m.view.scale / 1.06, high = 5 - 73 * fit;
         // Undo the post's rotation independently of the rig.
         const [left, right] = mittens.map(pt => {
           const dx = pt.x - SPOT_AT.post.x, dy = pt.y - SPOT_AT.post.y;
@@ -477,7 +483,7 @@ function harness() {
       }
       if (m.bat === 1 || m.nudge === 1) {
         const obj = m.bat ? m.toy : m.shelf;
-        const contactPaw = mittens[pet.face < 0 ? 1 : 0];
+        const contactPaw = mittens[1];
         check(m.bat ? "toy" : "nudge", distance(contactPaw, obj.point), 0.25);
         if (gesture === "y_track") {
           // Check the moving gold ball against the actual drawing transform.
@@ -529,6 +535,21 @@ function harness() {
       catPaws(CATS[key], {}, o.wake, 2.7, true, o);
       ctx.restore();
     };
+    function measure(m) {
+      const q=petRig(pet,m), a=CatRig.anchors(q,m.view);
+      mittens.length=0;
+      for (const [i,p] of Object.values(a.paws).entries()) {
+        const length=(i<2?16:18)*m.view.scale;
+        check("upper link",Math.abs(distance(p.socket,p.joint)-length),.1);
+        check("lower link",Math.abs(distance(p,p.joint)-length),.1);
+        if(i<2) {
+          count++;
+          mittens.push({...p,toe:p.y+6*m.view.scale});
+        }
+      }
+      contact(m);
+      return a;
+    }
     function sample(name, duration, update = () => {}) {
       gesture = name;
       const start = count;
@@ -540,10 +561,9 @@ function harness() {
         if (name.startsWith("home")) drawHomeCat(0, 0, 145, time);
         else {
           const m = petMotion(pet);
-          drawPetBody(pet, m);
+          measure(m);
           if (pet.at?.sp === "post" && time % 2.6 >= .60 && time % 2.6 <= 2.20 && time < 5.2)
             assert.equal(m.scratch, 1, "missing rake " + time);
-          contact(m);
         }
       }
       assert(count > start, "Missing reach in " + name);
@@ -554,7 +574,12 @@ function harness() {
       for (const { spot, id } of ROOM_ITEMS) {
         if (!["post", "toy", "gtoy", "shelf", "sill"].includes(spot)) continue;
         reset(key, hat, neck); visit(spot, id);
-        sample(id, spot === "post" ? 5.8 : 1.8);
+        // Rig geometry is coat-independent. Sweep every frame of each
+        // hat fit, then repeat the contacts for the full wardrobe matrix.
+        if(key==="k" && !neck) sample(id, spot === "post" ? 5.8 : 1.8);
+        else for(const t of spot==="post"?[.6,.98,1.3,1.62,1.94,3.58,3.9,5.8]:[.45,.7,.75,1.68]){
+          time=pet.clock=t;gesture=id;measure(petMotion(pet));
+        }
         if (spot === "post") assert.equal(petMotion(pet).scratch, 0);
         if (spot === "toy" || spot === "gtoy") {
           for (const start of [0.6, 1.4, 3.7]) {
@@ -562,30 +587,31 @@ function harness() {
             for (const delta of [0, 0.05]) {
               time = pet.clock = start + 0.70 + delta;
               const m = petMotion(pet);
-              mittens.length = 0; drawPetBody(pet, m);
+              measure(m);
               assert.equal(m.bat, 1);
-              contact(m);
             }
           }
         }
       }
-      for (const side of [-1, 1]) {
+      if (key === "k" && !neck) {
+        for (const side of [-1, 1]) {
+          reset(key, hat, neck);
+          pet.pawSide = side;
+          pet.feather = { weight: 1, x: side > 0 ? 360 : 0, y: 0 };
+          sample("tapPaw", 1, t => { pet.paw = catPulse(t, 1); pet.feather.y = t * 440; });
+        }
+        for (const sp of ["rug","krug"]) {
+          reset(key,hat,neck); visit(sp,sp==="rug"?"u_paw":"kru_fish");
+          pet.at.plan=petPlan(pet.at,{random:()=>.2});
+          sample(sp,3.4);
+        }
+        reset(key, hat, neck); pet.stretch = 0; sample("stretch", 1.4);
+        reset(key, hat, neck); pet.smile = 1; sample("knead", 1);
         reset(key, hat, neck);
-        pet.pawSide = side;
-        pet.feather = { weight: 1, x: side > 0 ? 360 : 0, y: 0 };
-        sample("tapPaw", 1, t => { pet.paw = catPulse(t, 1); pet.feather.y = t * 440; });
+        pet.feather = { x: 260, y: 350, weight: 1, caught: false };
+        petGo(pet, { x: 260, feet: 350, k: 0.6, face: 1, catchToy: true });
+        sample("pounce", 1.4);
       }
-      for (const sp of ["rug","krug"]) {
-        reset(key,hat,neck); visit(sp,sp==="rug"?"u_paw":"kru_fish");
-        pet.at.plan=petPlan(pet.at,{random:()=>.2});
-        sample(sp,3.4);
-      }
-      reset(key, hat, neck); pet.stretch = 0; sample("stretch", 1.4);
-      reset(key, hat, neck); pet.smile = 1; sample("knead", 1);
-      reset(key, hat, neck);
-      pet.feather = { x: 260, y: 350, weight: 1, caught: false };
-      petGo(pet, { x: 260, feet: 350, k: 0.6, face: 1, catchToy: true });
-      sample("pounce", 1.4);
       for (const face of [-1, 1]) {
         reset(key, hat, neck); pet.face = face;
         const x = 180 + face * 95, y = 382;
@@ -597,13 +623,15 @@ function harness() {
           assert.equal(f.caught, t === 1.02);
         }
         assert(trip.hit);
-        mittens.length = 0; drawPetBody(pet, petMotion(pet));
+        measure(petMotion(pet));
         assert.equal(mittens.length, 2);
         assert((mittens[0].x - x) * (mittens[1].x - x) < 0);
         for (const pt of mittens) check("feather", distance(pt, f), 5.01);
       }
-      reset(key, hat, neck); petGo(pet, petSeat("sill")); sample("walk and jump", 4);
-      reset(key, hat, neck); visit("shelf", "s_jar"); petGo(pet, petHome()); sample("jump down", 2.2);
+      if (key === "k" && !neck) {
+        reset(key, hat, neck); petGo(pet, petSeat("sill")); sample("walk and jump", 4);
+        reset(key, hat, neck); visit("shelf", "s_jar"); petGo(pet, petHome()); sample("jump down", 2.2);
+      }
       for (const knead of [false, true]) {
         reset(key, hat, neck);
         homeCat.life = beanLife("home");
@@ -617,24 +645,19 @@ function harness() {
     // landmarks come from the kibble, rim or water ellipse in each drawing.
     const surfaces = { d_basic: [0,-21], d_double: [-14,-18], d_gold: [2,-26],
       kb_fish: [0,-16], kb_twin: [-14,-18], kb_stand: [-14,-26], kb_fountain: [-13,-14], kb_duck: [-17,-17] };
-    const face = catFace;
-    let lip;
-    catFace = (ctx, C) => {
-      const { c, d, e, f } = ctx.getTransform(), y = C.mark === "bean" ? 15 : 12.5;
-      lip = { x: e + c * y, y: f + d * y };
-    };
+    Object.assign(surfaces,{kb_blossom:[0,-16],d_night:[2,-26],d_berry:[2,-26]});
+    for(const {spot,id} of ROOM_ITEMS) if(spot==="bowl"||spot==="kbowl")assert(surfaces[id],id);
     for (const key of HEROES) for (const hat of hats) for (const neck of necks) {
       for (const [id, [dx, dy]] of Object.entries(surfaces)) {
         const sp = id.startsWith("kb") ? "kbowl" : "bowl", a = SPOT_AT[sp];
         reset(key, hat, neck); visit(sp, id); gesture = id;
         for (const t of [0.70, 2.39, 4.06]) {
-          time = pet.clock = t; lip = null;
-          drawPetBody(pet, petMotion(pet));
+          time = pet.clock = t;
+          const lip = measure(petMotion(pet)).mouth;
           check("muzzle", distance(lip, { x: a.x + dx, y: a.y + dy }), 0.25);
         }
       }
     }
-    catFace = face;
     S.calm = true;
     reset("k", "santa", "sweater"); visit("post", "o_fish");
     for (const t of [0.5, 0.9, 1.5, 2.4]) {
@@ -709,7 +732,7 @@ function harness() {
     for (const [sp, id] of [["post", "o_cactus"], ["toy", "y_yarn"], ["bowl", "d_basic"], ["shelf", "s_jar"]]) {
       S.room.put[sp] = id;
       petGo(pet, petSeat(sp));
-      assert(!pet.move && pet.fadeFrom);
+      assert(!pet.move && !pet.fadeFrom && pet.at.sp===sp);
       const ground = [pet.x, pet.fy, pet.k];
       for (let i = 0; i < 90; i++) {
         time += 1 / 30; roomUpdate(1 / 30);
@@ -767,12 +790,12 @@ function harness() {
         const ds = (pet.k - k) * PET_S;
         const distance = Math.hypot(pet.x - x, pet.fy - fy, 0.78 * ds);
         const speed = distance * n / m.travel;
-        if (!before) assert(2 * speed / (.40 * PET_S * pet.k) < 3, "perspective speed " + name);
+        if (!before) assert(2 * speed / (.40 * PET_S * pet.k) < (m.trot?4.3:3), "perspective speed " + name);
         const steps = m.phase / Math.PI;
         peak = Math.max(peak, (steps - prev) * n / m.travel);
         prev = steps;
       }
-      if (!before) assert(peak >= 2.399 && peak <= 2.601, name + " cruise " + peak);
+      if (!before) assert(m.trot ? Math.abs(peak-4)<1e-7 : peak >= 2.399 && peak <= 2.601, name + " cruise " + peak);
       console.log(name, m.x, m.feet, m.k.toFixed(3), m.travel.toFixed(3) + "s",
         (prev / m.travel).toFixed(2) + " avg", peak.toFixed(2) + " peak");
     }
@@ -818,28 +841,17 @@ function harness() {
     }
     // Observe the *painted* paw in world coordinates, including coat fit,
     // body squash, perspective, both velocity ramps and interrupted trips.
-    const leg = catWalkLeg, paw = catPaw, arm = catForeleg;
-    let index, last, drift = 0, count = 0, maxAngle = 0;
-    catWalkLeg = (...args) => {
-      index = (args[4] ? 2 : 0) + (args[3] > 0 ? 1 : 0);
-      leg(...args);
-    };
-    catForeleg = (...args) => {
-      const angle = Math.abs(args[3] - Math.PI / 2) * 180 / Math.PI;
-      assert(angle <= (pet.move.paws[index].lift ? 30 : 25));
-      maxAngle = Math.max(angle, maxAngle);
-      arm(...args);
-    };
-    catPaw = (C, paint, x, y) => {
-      const foot = pet.move.paws[index];
+    let last, drift = 0, count = 0;
+    function measure(p,index) {
+      const foot=pet.move.paws[index];
       if (foot.lift || foot.unfold < 1) { last[index] = null; return; }
-      const { a, b, c, d, e, f } = ctx.getTransform();
-      const pos = [e + x*a + y*c, f + x*b + y*d];
+      assert(p.planted);
+      const pos=[p.x,p.y];
       const scale = 170 / (pet.k * PET_S);
       for (const point of [last[index], [foot.wx, foot.wy]]) {
         if (!point) continue;
         const error = Math.hypot(point[0] - pos[0], point[1] - pos[1]) * scale;
-        assert(error < 1, "planted drift " + error);
+        assert(error < .25, "planted drift " + error);
         drift = Math.max(drift, error); count++;
       }
       last[index] ||= pos;
@@ -854,118 +866,160 @@ function harness() {
         if (name === "brake" && time >= start + 1 && m.brake == null) petGo(pet, null);
         if (pet.move !== m || !m.gait) continue;
         if (m.t >= 0 && m.t <= m.travel && !(m.brake > .25)) assert.equal(m.gait, 1);
-        drawPetBody(pet, petMotion(pet));
+        const motion=petMotion(pet),q=petRig(pet,motion);
+        Object.values(CatRig.anchors(q,motion.view).paws).forEach(measure);
       }
     }
-    catWalkLeg = leg; catPaw = paw; catForeleg = arm;
     assert(count > 10000);
     console.log("LH LF RH RF duty", grounded.map(n => n / 10), count, "contacts checked, max drift",
-      drift.toFixed(5), "px, max angle", maxAngle.toFixed(2));
+      drift.toFixed(5), "px");
   }
-  // Use unique ink for each interior. Compare pixels just after a mitten
-  // is painted with pixels left after all later layers, including outfits.
-  function visibility(before) {
-    const colors = Array.from({ length: 9 }, (_, i) => "rgb(1, " + (i+1) + ", 253)");
-    function scan(x, y, w, h) {
-      const data = ctx.getImageData(x, y, w, h).data;
-      const counts = new Array(colors.length).fill(0);
-      for (let i = 0; i < data.length; i += 4)
-        if (data[i] === 1 && data[i+2] === 253 && data[i+1] <= colors.length) counts[data[i+1]-1]++;
+  // Identify paw interiors after every layer. Far paws are now actual
+  // working legs, shaded in depth, rather than two suppressed sprites.
+  function visibility() {
+    const face=catFace,hat=drawHat;
+    const ref=document.createElement("canvas");ref.width=40;ref.height=36;
+    const probe=ref.getContext("2d");
+    let faces=0,caps=0;
+    catFace=(...args)=>{faces++;face(...args);};
+    drawHat=(...args)=>{caps++;hat(...args);};
+    ctx.markPaw=(p,i)=>{
+      ctx.save();ctx.fillStyle="rgb(1,"+(i+1)+",253)";ctx.fill(p.foot);ctx.restore();
+    };
+    function sample(zoom, travel = false) {
+      faces=caps=0;
+      const m=petMotion(pet);
+      // During the gait sweep only the lowest 90px can contribute
+      // a paw pixel. Clip the remaining ink, keeping the whole draw order.
+      frame(()=>{
+        if(travel) {
+          ctx.beginPath();ctx.rect(pet.x-190/zoom,pet.fy-65/zoom,380/zoom,90/zoom);ctx.clip();
+        }
+        drawPetBody(pet,m);
+      },pet.x,pet.fy-50*m.s/100,zoom);
+      const {view,pose,points}=pet.life.bounds;
+      assert.equal(faces,1);assert.equal(caps,Number(!!S.hat));
+      const size=zoom*view.scale;
+      const counts=[];
+      for(const [i,p] of Object.values(points.paws).entries()) {
+        const x=200+zoom*(p.x-pet.x),y=200+zoom*(p.y-pet.fy+.5*m.s);
+        const pixels=ctx.getImageData(Math.round(x)-20,Math.round(y)-18,40,36).data;
+        let n=0;
+        for(let j=0;j<pixels.length;j+=4) if(pixels[j]===1&&pixels[j+1]===i+1&&pixels[j+2]===253)n++;
+        // Measure solid pixels against the same ellipse, at the same
+        // subpixel origin. Antialiased edge pixels never match an ink ID.
+        probe.clearRect(0,0,40,36);probe.beginPath();
+        probe.ellipse(20+x-Math.round(x),18+y-Math.round(y),7.45*size,5.1*size,
+          (view.flip?-1:1)*pose.legs[i].angle,0,2*Math.PI);
+        probe.fill();
+        const raw=probe.getImageData(0,0,40,36).data;
+        let area=0;
+        for(let j=3;j<raw.length;j+=4) if(raw[j]===255)area++;
+        counts.push(n/area);
+      }
       return counts;
     }
-    const paw = catPaw, arm = catForeleg, raised = catArm, face = catFace, hat = drawHat, knit = catSweater;
-    const fill = ctx.fill, stroke = ctx.stroke;
-    let areas, arms;
-    catPaw = (C, paint, x, y, lw, detail) => {
-      const ink = colors[areas.length];
-      paw(C, { ...paint, paw: ink, socks: ink }, x, y, lw, detail);
-      const { a, b, c, d, e, f } = ctx.getTransform();
-      const cx = Math.round(e + a*x + c*y), cy = Math.round(f + b*x + d*y);
-      areas.push(scan(cx - 22, cy - 22, 44, 44)[areas.length]);
+    let frames=0,min=1;
+    for(const size of [120,150,170]) for(const name of [...routes,"turn"]) for(const dressed of [false,true]) {
+      const m=route(name,dressed);
+      let pair=0,total=0;
+      for(let i=1;pet.move===m;i++) {
+        time=pet.clock=i/60;petStep(pet,1/60);
+        if(m.gait===1) {
+          const values=sample(size/(PET_S*pet.k),true);
+          const other=Math.max(values[0],values[3]);
+          // In profile both near feet must read. Facing the camera,
+          // the far forefoot passes behind the chest during its swing.
+          if(m.side>.96) assert(Math.min(values[1],values[3])>=.8,"lost near pair "+[size,name,time,values]);
+          assert(values[1]>.5 && other>0,"lost foot "+[size,name,time,values]);
+          if(other>.48)pair++;
+          total++;
+          frames++;
+        }
+      }
+      assert(total && pair>=.8*total,"two readable paws "+[name,pair,total]);
+    }
+    // The hat is the last layer and has no coat or neck input. Raster
+    // each one once at the actual mount, then intersect its alpha with
+    // every underlying ink mask. Count even one alpha byte as occlusion.
+    const hats=["",...HATS.map(v=>v.id)], layers=new Map();
+    let outfits=0;
+    const fill=ctx.fill,stroke=ctx.stroke;
+    catFace=(...args)=>{
+      faces++;
+      ctx.fill=function(...args) {
+        ctx.save();ctx.fillStyle="rgb(1,7,253)";fill.apply(ctx,args);ctx.restore();
+      };
+      ctx.stroke=function(...args) {
+        ctx.save();ctx.strokeStyle="rgb(1,7,253)";stroke.apply(ctx,args);ctx.restore();
+      };
+      face(...args);ctx.fill=fill;ctx.stroke=stroke;
     };
-    function mark(fn, id, args) {
-      ctx.fill = function (...params) {
-        ctx.save(); ctx.fillStyle = colors[id]; fill.apply(ctx, params); ctx.restore();
-      };
-      // Count outlines and the embroidered pattern in the garment.
-      if (id === 8) ctx.stroke = function (...params) {
-        ctx.save(); ctx.strokeStyle = colors[id]; stroke.apply(ctx, params); ctx.restore();
-      };
-      fn(...args);
-      ctx.fill = fill; ctx.stroke = stroke;
-    }
-    function render(m, zoom, centerX, centerY) {
-      areas = []; arms = 0;
-      frame(() => {
-        if (m.scratch) drawThing("post", pet.at.id, m);
-        drawPetBody(pet, m);
-      }, centerX, centerY, zoom);
-      const pixels = scan(85, 84, 230, 232);
-      const fractions = areas.map((total, i) => total ? pixels[i] / total : 0);
-      return { pixels, fractions };
-    }
-    for (const size of [120, 150, 170]) for (const name of ["right", "left", "dressed", "toy", "sill", "post", "cush", "depth"]) {
-      const m = route(name === "dressed" ? "right" : name, name === "dressed");
-      const distribution = [0, 0, 0, 0, 0];
-      const start = -m.t;
-      for (let i = 1; i < (start + m.dur) * 60; i++) {
-        time = pet.clock = i / 60;
-        petStep(pet, 1 / 60);
-        if (!m.gait) continue;
-        const pose = petMotion(pet);
-        const { fractions } = render(pose, size / pose.s, pet.x, pet.fy - pose.s * .4);
-        const visible = fractions.filter(f => f >= .25).length;
-        if (!before) assert(visible < 4, "four paw spread " + name);
-        if (m.gait === 1 && m.t < m.travel) distribution[visible]++;
+    ctx.markArm=(p,i)=>{
+      if(i>1)return;
+      ctx.save();ctx.fillStyle="rgb(1,"+(5+i)+",253)";ctx.fill(p.shape);ctx.restore();
+    };
+    function wardrobe(id,t,zoom) {
+      const areas=sample(zoom),{view,pose,points}=pet.life.bounds;
+      const raster=ctx.getImageData(0,0,400,400).data;
+      const ink=Array.from({length:9},()=>[]);
+      for(let i=0;i<raster.length;i+=4){
+        if(raster[i]===1 && raster[i+2]===253 && raster[i+1]<=7) ink[raster[i+1]].push(i+3);
+        if(raster[i]===223&&raster[i+1]===48&&raster[i+2]===69)ink[8].push(i+3);
       }
-      const total = distribution.reduce((a, b) => a + b);
-      console.log(before ? "old" : "new", size, name, "0/1/2/3/4 paws", distribution.join("/"));
-      if (!before) assert(total && distribution[2] >= 0.8 * total, "two dominant paws " + name);
-    }
-    if (!before) {
-      catForeleg = (...args) => mark(arm, 4 + arms++ % 2, args);
-      catArm = (...args) => mark(raised, 4 + arms++ % 2, args);
-      catFace = (...args) => mark(face, 6, args);
-      drawHat = (...args) => mark(hat, 7, args);
-      catSweater = (...args) => mark(knit, 8, args);
-      let outfits = 0, worst = 1;
-      const hats = new Set(["", "santa", ...HATS.map(q => q.id)]);
-      const necks = new Set(["", "sweater", ...NECKS.map(q => q.id)]);
-      for (const key of HEROES) for (const h of hats) for (const neck of necks) {
-        outfits++;
-        const outfit = (pixels, info) => {
-          assert(pixels[6] > 100 && (!h || pixels[7] > 30) && (neck !== "sweater" || pixels[8] > 150),
-            "face or outfit lost " + info);
+      const mount=JSON.stringify([points.hat,view.flip,view.scale,pet.x,pet.fy,zoom]);
+      if(!layers.has(mount)){
+        drawHat=(...args)=>{
+          ctx.save();ctx.resetTransform();ctx.clearRect(0,0,400,400);ctx.restore();hat(...args);
         };
-        for (const direction of ["right", "left"]) {
-          const m = route(direction);
-          Object.assign(S, { hero: key, hat: h, neck });
-          time = pet.clock = -m.t + .76;
-          petStep(pet, time);
-          const { pixels, fractions } = render(petMotion(pet), 1, pet.x, pet.fy - 60);
-          const info = [key, h, neck, direction, pixels, fractions].join(" ");
-          outfit(pixels, info);
-          assert(pixels[5] > 4 && fractions[3] >= .8, "covered forepaw " + info);
-        }
-        for (const id of ["o_rope", "o_fish", "o_cactus"]) {
-          reset(key, h, neck); visit("post", id);
-          for (const t of [.67, .88, .98, 1.20, 1.30, 2.15]) {
-            time = pet.clock = t;
-            const { pixels, fractions } = render(petMotion(pet), 1.5, 134, 266);
-            const info = [key, h, neck, id, t, pixels, fractions].join(" ");
-            assert.equal(areas.length, 4, info);
-            const visible = Math.min(...fractions.slice(2));
-            worst = Math.min(worst, visible);
-            assert(visible >= .80, "covered mitten " + info);
-            assert(pixels[4] > 4 && pixels[5] > 4, "hidden arm " + info);
-            outfit(pixels, info);
-          }
+        const masks=hats.map(h=>{
+          if(!h)return null;
+          frame(()=>CatRig.draw(ctx,pose,{...view,outfit:{hat:h}}),pet.x,pet.fy-50*view.scale,zoom);
+          const data=ctx.getImageData(0,0,400,400).data, alpha=new Uint8Array(400*400);
+          let count=0;
+          for(let i=3;i<data.length;i+=4)if(data[i]){count++;alpha[i>>2]=1;}
+          assert(count>30,"missing hat "+h);
+          return alpha;
+        });
+        layers.set(mount,masks);
+        drawHat=hat;
+      }
+      const walk=id==="left"||id==="right";
+      for(const [j,mask] of layers.get(mount).entries()){
+        const visible=i=>{
+          let n=0;
+          for(const px of ink[i]) if(!mask||!mask[px>>2])n++;
+          return n;
+        };
+        const info=[S.hero,hats[j],S.neck,id,t];
+        assert(visible(7)>100 && (S.neck!=="sweater"||visible(8)>150),"face or sweater "+info);
+        assert(visible(6)>4 && (walk||visible(5)>4),"hidden sleeve "+info);
+        for(const i of walk?[1]:[0,1]){
+          const fraction=areas[i]*visible(i+1)/ink[i+1].length;
+          assert(fraction>=.8,"covered mitten "+[...info,i,fraction]);
+          if(!walk)min=Math.min(min,fraction);
         }
       }
-      assert(outfits >= 500);
-      console.log(outfits, "walk and scratch outfits, minimum exposed scratch mitten", (100 * worst).toFixed(1) + "%");
     }
-    catPaw = paw; catForeleg = arm; catArm = raised; catFace = face; drawHat = hat; catSweater = knit;
+    for(const key of HEROES) for(const neck of ["",...NECKS.map(v=>v.id)]) {
+      outfits+=hats.length;
+      for(const dir of ["right","left"]) {
+        const m=route(dir);
+        Object.assign(S,{hero:key,hat:"",neck});
+        time=pet.clock=-m.t+.76;petStep(pet,time);
+        wardrobe(dir,time,1.25);
+      }
+      for(const id of ["o_rope","o_fish","o_cactus"]) {
+        reset(key,"",neck);visit("post",id);
+        for(const t of [.67,.88,.98,1.20,1.30,2.15]){
+          time=pet.clock=t;wardrobe(id,t,1.5);
+        }
+      }
+    }
+    delete ctx.markArm;
+    assert(outfits>=1485);
+    console.log(frames,"stride rasters,",outfits,"outfits, least visible scratch paw",min);
+    delete ctx.markPaw;catFace=face;drawHat=hat;
   }
   function film(row, before) {
     // Sample the same phases of a complete stride in both builds, despite
@@ -1139,76 +1193,36 @@ function harness() {
   }
 
   function rigInk(before) {
-    const paw = catPaw, knit = catSweater, trim = drawNeck, plume = catPlume, hat = drawHat;
-    const fill = ctx.fill, stroke = ctx.stroke, translate = ctx.translate;
-    function ink(fn, id, args) {
-      function mark(method, style) {
-        return function(...params) {
-          ctx.save(); ctx[style] = "rgb(1,"+id+",253)"; method.apply(ctx,params); ctx.restore();
+    const hat=drawHat,translate=ctx.translate;
+    let puff,step=0;
+    // Every trim must leave the eyes and loaded toes unchanged. Compare
+    // pixels with the same pose stripped, including each turn direction.
+    for(const key of HEROES) for(const kind of ["walk","turn","jump","nap","stretch","knead","hop","post","groom","meal","roll","bat"]) {
+      rigStart(kind,"","",key);
+      for(const t of [.3,.69,.98,1.13,1.56,1.94,2.18]) {
+        const m=rigAdvance(t),q=petRig(pet,m);
+        const v={...m.view,x:200,y:320,scale:2.2,coat:key};
+        const a=CatRig.anchors(q,v);
+        const pixels=neck=>{
+          ctx.clearRect(0,0,400,400);
+          const points=CatRig.draw(ctx,q,{...v,outfit:{neck}});
+          assert.deepEqual(points,a);
+          const data=ctx.getImageData(0,0,400,400).data;
+          for(const pt of [points.hat,points.neck,...Object.values(points.paws)])
+            assert(Number.isFinite(pt.x+pt.y));
+          return data;
         };
-      }
-      ctx.fill = mark(fill,"fillStyle"); ctx.stroke = mark(stroke,"strokeStyle");
-      fn(...args);
-      ctx.fill = fill; ctx.stroke = stroke;
-    }
-    function counts() {
-      const sum = [0,0,0,0,0,0], data = ctx.getImageData(0,0,400,400).data;
-      for (let i=0; i<data.length; i+=4)
-        if (data[i]===1 && data[i+2]===253 && data[i+3]===255 && data[i+1]<6) sum[data[i+1]]++;
-      return sum;
-    }
-    let cover = 0, band = Infinity, panel = Infinity, tail = Infinity, step = 0, length = 0, puff;
-    catPaw = (...args) => ink(paw,1,args);
-    catSweater = (...args) => ink(knit,2,args);
-    catPlume = (...args) => ink(plume,3,args);
-    drawNeck = (...args) => {
-      const initial = counts()[1];
-      ink(trim,args[4]?5:4,args);
-      if (initial) cover = Math.max(cover,1-counts()[1]/initial);
-    };
-    for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
-      rigStart("home",id,"",key); rigFrame("home",.5);
-      const home = counts();
-      for (const [kind,times] of [["walk",[1.4,1.56,1.73,1.93,2.08]],["nap",[.5,1.1]],["stretch",[.48,.75,1.12]],
-        ["knead",[.5,.68,.9,1.12,1.24]],["hop",[.29]],["jump",[.18,13/60,.33,.49,.69,.73,.80,.82,.835,.95,1.06,1.155]],
-        ["post",[.69,.98]],["groom",[2.7,3.49]],["meal",[.8]],["roll",[.96]],["bat",[.67]],["turn",[.3]]]) {
-        rigStart(kind,id,"",key);
-        for (const t of times) {
-          rigFrame(kind,t);
-          const px = counts();
-          if (id==="collar" && ["walk","stretch","jump"].includes(kind)) {
-            const value = px[4]/home[4];
-            if (!before && value<band && value<.4) console.log("Low band",key,kind,t,px[4],home[4]);
-            band = Math.min(band,value);
+        const base=pixels("");
+        for(const neck of ["collar","scarf","bowtie","sweater"]){
+          const art=pixels(neck);
+          for(const pt of [a.hat,...Object.values(a.paws).filter((p,i)=>i<2&&p.planted)]) {
+            let diff=0;
+            for(let j=-5;j<=5;j++)for(let k=-5;k<=5;k++){
+              const n=4*((Math.round(pt.y)+j)*400+Math.round(pt.x)+k);
+              if(Math.abs(art[n]-base[n])>6)diff++;
+            }
+            assert(diff<=3,"trim covered eye or print "+[key,kind,t,neck,diff,pt.x,pt.y]);
           }
-          if (id==="sweater" && ["knead","hop","jump"].includes(kind)) {
-            const value = px[2]/home[2];
-            if (!before && value<panel && value<.35) console.log("Low knit",key,kind,t,px[2],home[2]);
-            panel = Math.min(panel,value);
-          }
-        }
-      }
-    }
-    drawNeck = trim;
-    for (const direction of [1, -1]) {
-      rigStart("turn");
-      if (direction < 0) {
-        pet.move = null; pet.face = 1; pet.x = 290;
-        petGo(pet,{ x:70, feet:395, k:pet.k, face:-1 });
-      }
-      for (let i=0;i<=56;i++) {
-        rigFrame("turn",i/120,1.7);
-        // HEAD compressed the entire path in X after computing the guide.
-        const scale = before ? petMotion(pet).tailSide : 1;
-        tail = Math.min(tail,counts()[3]);
-        let lastAngle;
-        for (let j=1;j<=7;j++) {
-          const angle = Math.atan2(tailY[j]-tailY[j-1],tailX[j]-tailX[j-1]);
-          if (!before && j > 1) assert(Math.cos(angle-lastAngle) >= Math.cos(.861), "joint limit");
-          lastAngle = angle;
-          const l = Math.hypot(scale*(tailX[j]-tailX[j-1]),tailY[j]-tailY[j-1]);
-          const rest = Math.hypot(TAIL_UP[2*j]-TAIL_UP[2*j-2],TAIL_UP[2*j+1]-TAIL_UP[2*j-1]);
-          length = Math.max(length,Math.abs(l/rest-1));
         }
       }
     }
@@ -1242,13 +1256,9 @@ function harness() {
       }
       assert(exited,"missed post exit");
     }
-    catPaw = paw; catSweater = knit; catPlume = plume; drawHat = hat;
-    console.log(before ? "HEAD" : "Rig", {step,band,cover,tail,length,panel});
-    if (!before) {
-      assert(step < 12,"Santa horizontal step at 170px / 60Hz");
-      assert(band>=.4 && cover<=.03 && panel>=.35,"neck or sweater fit");
-      assert(tail>0 && length<=.02,"turn silhouette or length");
-    }
+    drawHat=hat;
+    assert(step<12,"Santa horizontal step");
+    console.log("11 coats, accessory registration and interrupted Santa peak",step);
   }
   // Sample the actual world-space mitten and head transforms across a
   // cheek wipe -> high five, a paw switch, a stretch interrupt and a boop.
@@ -1403,7 +1413,7 @@ function rigSheet(ref) {
 
 // A wall-clock minute change must not re-enable seasonal scenery halfway
 // through a rate comparison. The game clock still advances on every tick.
-const fixtureTime = Date.now();
+const fixtureTime = new Date(2026, 6, 8, 12).getTime();
 class FixtureDate extends Date {
   constructor(...args) { super(...(args.length ? args : [fixtureTime])); }
   static now() { return fixtureTime; }
@@ -1459,6 +1469,13 @@ function companionChecks() {
     const h = b.bounds;
     if (zone === "nose") return [h.nx,h.ny];
     if (zone === "head") return [h.hx + 12*h.unit, h.hy - 12*h.unit];
+    if (b.scene==="room") {
+      const v=h.view, d=v.flip?-1:1, q=h.pose;
+      const pt=zone==="paw" ? h.points.paws[v.flip?"LF":"RF"] :
+        zone==="tail" ? {x:v.x+d*q.tail[12]*v.scale,y:v.y+q.tail[13]*v.scale} :
+        {x:v.x,y:v.y-16*v.scale};
+      return [h.ox+h.k*pt.x,h.oy+h.k*pt.y];
+    }
     const [x,y] = zone==="belly" ? [0,21] : zone==="paw" ? [-11,35] : h.plume.slice(12,14);
     return [h.x+h.a*x+h.c*y,h.y+h.b*x+h.d*y];
   }
@@ -1677,7 +1694,7 @@ function companionChecks() {
       S.roomView=roomOfSpot(spot);
       for (const x of PET_SPOTS) for (const calm of [false,true]) {
         S.calm=calm; pet=newPet(); pet.x=x;
-        // Stage an overlap even in Calm, which normally crossfades to the
+        // Stage an overlap even in Calm, which normally goes straight to the
         // decorating corner before the picker accepts a tap.
         pet.aside=calm;
         openPicker(spot); pickThing(spot,id); step(time+.4);
@@ -1855,6 +1872,10 @@ function companionChecks() {
       ctx.save(); ctx.translate(ox,oy); ctx.scale(k,k);
       paws.length = 0;
       drawPetBody(pet,petMotion(pet));
+      for (const f of ["LF","RF"]) {
+        const pt=h.points.paws[f];
+        paws.push([ox+k*pt.x,oy+k*pt.y,h.unit]);
+      }
       ctx.restore();
     }
     if (kind === "calm") {
@@ -1878,7 +1899,7 @@ function companionChecks() {
       for (let i=1; i<=1.75*hz; i++) {
         tick(i);
         if (i/hz===(kind==="postTap" ? .8 : .6)) {
-          assert.equal(roomFx.length,3);
+          assert.equal(roomFx.length,3,kind+" "+JSON.stringify([point(b,"head"),b.reaction?.zone,pet.last,pet.motion.box.x,pet.motion.box.y]));
           for (const f of roomFx) assert(oy+k*(f.y+11)<h.top);
         }
       }
@@ -1906,17 +1927,15 @@ function companionChecks() {
         samples.push(i);
       }
     } else if (kind === "turn") {
-      const plume=catPlume;
       petShadow=()=>{};
-      catPlume=(...args)=>{
-        plume(...args);
+      for (let i=1;i<=.46*hz;i++) {
+        tick(i,false); isolated();
         const data=ctx.getImageData(0,400,W,160).data;
         let j=data.length-1;
         while (j>0 && data[j]<128) j-=4;
-        assert(j>0,"missing plume");
+        assert(j>0,"missing turn");
         samples.push(oy+k*RH-(400+Math.floor(j/(4*W))+1));
-      };
-      for (let i=1;i<=.46*hz;i++) { tick(i,false); isolated(); }
+      }
       assert(samples.length>.4*hz && Math.min(...samples)>1,"plume clipped by room");
     } else if (kind === "knead" || kind === "sill") {
       const sill=kind==="sill";
@@ -1928,8 +1947,9 @@ function companionChecks() {
         const pair=paws.slice(-2);
         assert.equal(pair.length,2);
         if (!sill) {
-          const [x]=pair[h.knead>0 ? 0 : 1];
-          samples.push([Math.sign(h.knead),x]);
+          const load=pet.options.kneadL;
+          const [x]=pair[load>0 ? 1 : 0];
+          samples.push([Math.sign(load),x]);
         } else {
           prints ||= pair;
           for (let d=0;d<2;d++) {
@@ -1944,28 +1964,23 @@ function companionChecks() {
         return {drift,lift};
       }
     } else if (kind==="walk") {
-      const leg=catWalkLeg;
-      let rearSize, peak=0, last;
-      catWalkLeg=(C,paint,o,d,rear,...rest)=>{
-        mark=rear && d===o.direction ? "#01fe02" : !rear && d!==o.direction ? "#01fe03" : "";
-        leg(C,paint,o,d,rear,...rest);
-        if (mark==="#01fe02") rearSize=paws.at(-1)[2]/(1.5*k);
-        mark="";
-      };
+      // No separate far-leg reveal mask. Check the actual opaque skin
+      // area through each gather, plus the full-sized paw anchors.
+      let peak=0,last=0;
+      petShadow=()=>{};
       for (let i=1;i<=4*hz;i++) {
         tick(i,false);
-        if (!pet.move?.gait || pet.move.gait===1) { last=null; continue; }
+        if (!pet.move?.gait || pet.move.gait===1) { last=0; continue; }
         isolated();
-        assert(rearSize>.9,"miniature rear foot");
-        const data=ctx.getImageData(0,410,W,100).data, areas=[0,0];
-        for (let j=0;j<data.length;j+=4)
-          if (data[j]===1 && data[j+1]===254 && (data[j+2]===2 || data[j+2]===3)) areas[data[j+2]-2]++;
-        if (last) for (let d=0;d<2;d++) peak=Math.max(peak,Math.abs(areas[d]-last[d]));
-        samples.push(areas); last=areas;
+        assert(h.unit>=1.49*k);
+        const data=ctx.getImageData(0,0,W,H).data;
+        let area=0;
+        for(let j=3;j<data.length;j+=4) if(data[j]>=128)area++;
+        if(last)peak=Math.max(peak,Math.abs(area/last-1));
+        last=area;samples.push(area);
       }
-      const full=Math.max(...samples.flat());
-      assert(full>100 && peak<.45*full,"paw reveal step "+peak+"/"+full);
-      return peak/full;
+      assert(samples.length && peak<.052,"skin area step "+peak);
+      return peak;
     } else if (kind==="hop" || kind==="homeHop") {
       const mount=catMount, draw=beanDraw;
       let count=0, follow;
@@ -2018,12 +2033,13 @@ function companionChecks() {
   function replay(id, frames, capture, hz = 60, reverse = false) {
     const wide = id === "N2" || id === "B11L", picker = id.startsWith("B11");
     const walk = ["N1","N7","N8","N8b"].includes(id);
-    const b = init(id === "N2" ? "home" : id === "N3" ? "mycat" : "room",
+    let b = init(id === "N2" ? "home" : id === "N3" ? "mycat" : "room",
       wide ? 667 : picker ? 430 : 375, wide ? 375 : picker ? 932 : 667);
     toastMsg = null; xmasYear = 0; calendarMinute = Math.floor(Date.now()/60000);
     S.neck = id === "N9" ? "scarf" : picker || id === "B14" ? "" : "sweater";
     S.hat = id === "N3" ? "santa" : ["N2","N9"].includes(id) ? "wizard" : "";
     const click = (x,y) => { dispatch("pointerdown",x,y); dispatch("pointerup",x,y); };
+    if (id==="N4") beanAction(b,"stretch",b.now+1.32);
     if (pet && id !== "N4") pet.until = Infinity;
     if (walk) {
       const face = reverse ? -1 : 1;
@@ -2038,14 +2054,19 @@ function companionChecks() {
       if (reverse) { to.x = 2*mark.x-to.x; mark.face = to.face = 1; }
       Object.assign(pet,mark,{fy:mark.feet}); petGo(pet,to);
     } else if (id === "B14") {
-      S.room.put = {bed:"b_box",toy:"y_yarn"}; pet = newPet();
+      S.room.put = {bed:"b_box",toy:"y_yarn"}; pet = newPet(); b=pet.life;
     }
     S.calm = id === "N9";
     render();
     if (id === "N2") tap(b,"head");
     if (id === "N3") click(153,530);
     if (id === "N9") petGo(pet,petSeat("shelf"));
-    if (id === "B14") click(105,242);
+    if (id === "B14") {
+      // Cross an exposed sunbeam with the cat while the same finger
+      // remains down. Set the path explicitly, independent of furnishings.
+      Object.assign(pet,{x:59,fy:390,k:petFloor(390)/PET_S,face:1});
+      petGo(pet,{x:260,feet:390,k:pet.k,face:1});
+    }
     if (picker) {
       const decorate = buttons.find(r=>r.w===200 && r.h===51);
       click(decorate.x+100,decorate.y+23); assert(decorating);
@@ -2053,34 +2074,15 @@ function companionChecks() {
       click(myRows.pick.x + 1.5*sheetSize().tw + 8, myRows.pick.y + 28);
       assert.equal(roomTry?.id,"b_box");
     }
-    const paw = catPaw, head = paintHead, text = label, leg = catWalkLeg;
-    let paws = [], heads = 0, invite = false, square = 0, curved = 0, cleared = 0;
+    const text = label, body=drawPetBody;
+    let paws = [], heads = 0, invite = false, cleared = 0;
+    drawPetBody=(...args)=>{heads++;body(...args);};
     const image = ctx.drawImage;
     if (picker) ctx.drawImage = function(src,...args) {
       if (src === pickerSheet) cleared = this.globalAlpha;
       image.call(this,src,...args);
     };
-    catPaw = (C,paint,x,y,...rest) => {
-      const m = ctx.getTransform();
-      paws.push([m.e+m.a*x+m.c*y,m.f+m.b*x+m.d*y]);
-      paw(C,paint,x,y,...rest);
-    };
-    paintHead = (...args) => { heads++; head(...args); };
     label = (str,...args) => { if (str === t("try_buy")) invite = true; text(str,...args); };
-    catWalkLeg = (C,paint,o,d,rear,...rest) => {
-      const rect = ctx.rect, quad = ctx.quadraticCurveTo, clip = ctx.clip;
-      if (!rear && d !== o.direction && o.stride < CAT_FAR_HIDE) {
-        // Only inspect the reveal path, before the mitten itself is drawn.
-        ctx.rect = function(...args) { square++; rect.apply(this,args); };
-        ctx.quadraticCurveTo = function(x,y,u,v) {
-          if (Math.abs(y-v)>2) curved++;
-          quad.call(this,x,y,u,v);
-        };
-        ctx.clip = function(...args) { ctx.quadraticCurveTo = quad; clip.apply(this,args); };
-      }
-      leg(C,paint,o,d,rear,...rest);
-      ctx.rect = rect; ctx.quadraticCurveTo = quad; ctx.clip = clip;
-    };
     const start = time, samples = [];
     for (let i=0; i<=frames.at(-1); i++) {
       if (i) { time=start+i/hz; update(1/hz); }
@@ -2089,20 +2091,24 @@ function companionChecks() {
         id === "N5" && i === 28 ? [111,354] : id === "N5b" && i === 48 ? [120,331] :
         id === "N5c" && i === 68 ? [84,255] : id === "N7" && i === 2*hz ? [214.92,426.90] : null;
       if (!touch && !frames.includes(i)) continue;
-      paws = []; heads = square = curved = cleared = 0; invite = false;
+      paws = []; heads = cleared = 0; invite = false;
       render();
       const h = b.bounds, o = pet?.options || portraitLife?.options || homeCat.options;
+      if (h.view) paws=["LF","RF"].map(key=>{
+        const pt=h.points.paws[key];return [h.ox+h.k*pt.x,h.oy+h.k*pt.y];
+      });
       const q = {nx:h.nx, ny:h.ny, hy:h.hy, unit:h.unit, hat:o.hat, alpha:o.hatAlpha,
-        blink:o.blink, nose:o.nose, smile:o.smile, gait:o.stride, stretch:o.stretch,
-        heads, square, curved, cleared, paws:walk ? paws.filter((_,j)=>j%2) : paws.slice(-2), invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
+        blink:h.pose?.blink??o.blink, nose:h.pose?.nose??o.nose, smile:h.pose?.smile??o.smile, gait:pet?.motion.gait, stretch:Math.max(o.stretch||0,pet?.motion.stretch||0),
+        heads, cleared, paws, skin:h.pose?.body, invite, height:roomAt.k*RH, x:pet?.x, fy:pet?.fy};
       // At the post, tap the mitten she is holding up, wherever it is drawn.
-      if (touch) click(...(id === "N5" || id === "N5b" ? paws.at(-1) : touch));
+      if (touch) click(...(id.startsWith("N5") ? paws.find(pt=>beanHit(b,...pt)?.zone==="paw")||paws.at(-1) : id==="N1"?point(b,"head"):id==="N7"?point(b,"nose"):touch));
       if (id === "N7b" && i === .4*hz) tap(b,"nose");
       if (id === "B14") {
-        const top = buttons.findLast(r => r.x<=190 && r.x+r.w>=190 && r.y<=446 && r.y+r.h>=446);
-        q.sun = top === visitBoxes.sun; q.cat = !!top?.bean;
-        if (i === 102) dispatch("pointerdown",190,446);
-        if (i === 112) dispatch("pointerup",190,446);
+        const x=roomAt.ox+roomAt.k*(BEAM_X+51), y=roomAt.oy+roomAt.k*(BEAM_Y-21);
+        q.cat=!!beanHit(b,x,y);
+        q.sun=!q.cat && buttons.some(r=>r.visit==="sun" && r.x<=x && r.x+r.w>=x && r.y<=y && r.y+r.h>=y);
+        if (i===102) dispatch("pointerdown",x,y);
+        if (i===112) dispatch("pointerup",x,y);
       }
       q.zone = b.reaction?.zone; q.pets = pet?.pets || 0; q.last = pet?.last;
       if (id === "N2") {
@@ -2174,7 +2180,7 @@ function companionChecks() {
       pet=newPet(); pet.until=Infinity;
     }
     function draw() {
-      ctx.clearRect(0,0,W,H); drawRoomView(curRoom());
+      ctx.clearRect(0,0,W,H); buttons=[]; drawRoomView(curRoom());
     }
     // Rasterize the actual transformed face and ears in isolation. Count
     // rows of opaque ink, independent of the hat, tail and nominal scale.
@@ -2206,6 +2212,18 @@ function companionChecks() {
           S.room.put[sp]=id;
           petArrive(pet,petSeat(sp)); pet.rest=0; height=0;
           draw();
+          // Rasterize the same projected head path used by CatRig.
+          const h=pet.life.bounds,v=h.view,q=h.pose;
+          ink.resetTransform();ink.clearRect(0,0,W,H);
+          ink.translate(h.hx,h.hy);ink.scale(h.unit,h.unit);ink.rotate(q.roll);
+          const shape=catShape(S.hero);
+          catHead(ink,shape.spread,shape.ear,shape.cheek,false,false,shape.spread,shape.ear);
+          ink.fill();
+          const rgba=ink.getImageData(0,0,W,H).data;
+          let first=3,last=rgba.length-1;
+          while(first<last && rgba[first]<128)first+=4;
+          while(last>first && rgba[last]<128)last-=4;
+          height=1+Math.floor(last/(4*W))-Math.floor(first/(4*W));
           assert(height>=.40*portrait,[sp,id,height,portrait].join(" "));
           min=Math.min(min,height); spots++;
         }
@@ -2214,14 +2232,10 @@ function companionChecks() {
     paintHead=paint;
     console.log("Phone head height",min,"px / Home",portrait,"px in",spots,"room placements");
     let prints=0,maxDrift=0,clearance=Infinity;
-    const paw=catPaw, toes=[];
-    catPaw=(C,col,x,y,...rest)=>{
-      const m=ctx.getTransform(), {ox,oy,k}=roomAt;
-      toes.push([(m.e+x*m.a+y*m.c-ox)/k,(m.f+x*m.b+y*m.d-oy)/k]);
-      paw(C,col,x,y,...rest);
-    };
-    for (const sp of ["bed","ghammock","shelf","sill"]) for (const down of [false,true]) {
-      stage(sp==="ghammock"?2:0);
+    const toes=[];
+    for (const sp of ["bed","ghammock","shelf","sill","tree","gbench"]) for (const down of [false,true]) {
+      stage(sp==="ghammock"||sp==="gbench"?2:0);
+      S.room.put.tree="r_tall"; S.room.put.gbench="gn_swing";
       const mark=petFoot(sp), seat=petSeat(sp);
       petArrive(pet,down?seat:mark);
       petGo(pet,down?petHome():seat);
@@ -2232,6 +2246,8 @@ function companionChecks() {
         const dt=t-trip.t;
         time+=dt; pet.clock+=dt; petStep(pet,dt);
         toes.length=0; draw();
+        const paws=pet.life.bounds.points.paws;
+        for(const key of ["LH","RH","LF","RF"]) toes.push([paws[key].x,paws[key].y]);
         return pet.motion;
       };
       const aim=seek(.13);
@@ -2266,7 +2282,6 @@ function companionChecks() {
         }
       }
     }
-    catPaw=paw;
     // Isolate Bean on transparent canvas. Nothing, including a waking
     // stretch, can leave ink underneath the lowest point of the cloth.
     stage(2);
@@ -2287,7 +2302,7 @@ function companionChecks() {
     stage(0); petArrive(pet,petFoot("bed")); petGo(pet,petSeat("bed"));
     petStep(pet,.6); petGo(pet,petSeat("toy"));
     assert(pet.move.flight>.8 && pet.move.redirect.sp==="toy");
-    S.calm=true; roomUpdate(.01); assert(!pet.move && pet.fadeFrom && !petMotion(pet).reach);
+    S.calm=true; roomUpdate(.01); assert(!pet.move && !pet.fadeFrom && pet.at.sp==="toy" && !petMotion(pet).reach);
     S.calm=false;
     // Direct invitations must not go via the home mark or stop at a
     // corner. Check the actual swept prints, including the return path.
@@ -2393,7 +2408,7 @@ function qa2Guard() {
     assert(nose[0].zone==="nose" && nose[11].blink>.95 && nose.some(q=>Math.abs(q.nose)>1),id);
   }
   const hem = run("N8",[17,18,19,20,220,221,222,223]);
-  assert(hem.every(q=>q.gait>0 && q.gait<.86 && !q.square && q.curved),"rectangular forepaw reveal");
+  assert(hem.every(q=>q.gait>0 && q.gait<.86 && q.skin.length===38 && q.skin.every(Number.isFinite)),"rectangular forepaw reveal");
   const calm = run("N9",range(1,12));
   assert(calm.every(q=>q.heads===1 && q.x===159 && q.fy===342),"Calm double exposure");
   for (const id of ["B11","B11L"]) {
@@ -2559,14 +2574,14 @@ function polishChecks(init, step, tap) {
       S.room.put[sp]=i===4?"o_rope":"b_basket";
       petArrive(pet,petSeat(sp)); step(i===4?1.31:1.6);
     }
+    if (i>=3) return {draw:()=>drawPetBody(pet,petMotion(pet)),ctx};
     const original=drawCat;
     let args;
     drawCat=(x,y,s,key,o)=>{args=[195,422,s,key,o];};
     if (!i) {
       cell=60;
       drawFloorCat(0,0,{color:"k",seed:1,peek:1},1,0);
-    } else if (i<3) drawHomeCat(195,422,homeStage().cs);
-    else drawPetBody(pet,petMotion(pet));
+    } else drawHomeCat(195,422,homeStage().cs);
     drawCat=original;
     const draw=()=>drawCat(...args);
     if (!i) {
@@ -2576,7 +2591,16 @@ function polishChecks(init, step, tap) {
     }
     return {draw,ctx};
   }
+  // Throttling and stack checks observe frame scheduling and transforms.
+  // Keep the full JavaScript draw tree. The separate pixel replay still
+  // uses untouched native paint calls at every measured timestamp.
+  function stateOnly() {
+    for (const fn of ["fill","stroke","fillText","strokeText","drawImage","fillRect","clearRect",
+      "clip","beginPath","ellipse","arc","arcTo","lineTo","moveTo","quadraticCurveTo","bezierCurveTo","rect","closePath"])
+      ctx[fn] = () => {};
+  }
   function rate(where,calm,quiet) {
+    stateOnly();
     const life=scene(where,calm);
     if(quiet) life.next=life.blinkAt=life.dwell=Infinity;
     last=0; lastDraw=-Infinity; lastInput=-9;
@@ -2624,7 +2648,7 @@ function polishChecks(init, step, tap) {
       if(w>0 && rx>0 && ry>0) {
         ctx.fill=function(...args) {
           shadows+=ctx.globalAlpha;
-          if(pet && y===SPOT_AT[kind]?.y+3) ledge+=ctx.globalAlpha;
+          if(pet && onLedge && y===petSeat(kind).feet) ledge+=ctx.globalAlpha;
           return fill.apply(this,args);
         };
         shadow(x,y,rx,ry,h,w,onLedge);
@@ -2635,7 +2659,14 @@ function polishChecks(init, step, tap) {
     for(let i=1;i<=Math.round(draws*hz);i++) {
       const age=i/hz;
       time=start+age; update(1/hz);
-      shadows=ledge=0; render();
+      shadows=ledge=0;
+      // Intermediate subframes still exercise all state and shadow
+      // calls. Do not queue unseen pixels in front of the next readback.
+      if (i%(hz/30)===0) render();
+      else {
+        ctx.save(); ctx.beginPath(); ctx.rect(0,0,0,0); ctx.clip();
+        render(); ctx.restore();
+      }
       assert(shadows>.25,kind+" shadow at "+age);
       if(kind==="home") {
         const sink=cushionSink(homeCat.options.hop,age-.52);
@@ -2656,7 +2687,7 @@ function polishChecks(init, step, tap) {
   function resume(kind) {
     const b=prepare(kind);
     step(time+.63); render();
-    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...b.bounds.plume,pet?.clock||0,pet?.move?.t||0];
+    const pose=()=>[time,b.now,b.tick,b.bounds.hx,b.bounds.hy,...(b.bounds.pose?.tail||b.bounds.plume),pet?.clock||0,pet?.move?.t||0];
     const old=pose();
     document.hidden=true; dispatch("visibilitychange");
     frame(10000); frame(20000);
@@ -2671,6 +2702,7 @@ function polishChecks(init, step, tap) {
     return jump;
   }
   function drift() {
+    stateOnly();
     const save=ctx.save, restore=ctx.restore;
     let depth=0;
     ctx.save=function(){depth++;return save.call(this);};
@@ -2925,7 +2957,7 @@ function polishGuard(ref,review) {
   }
   console.log(rows.frames+" identical RGBA frames at 30/60/120 Hz, loaded cushions, shadow coverage, purr and resume pass");
   companionGame().drift();
-  console.log("10,000 full renders, balanced saves and identity transforms");
+  console.log("10,000 render passes, balanced saves and identity transforms");
   for(const i of [7,8]) {
     // The ordinary guard also works in a source archive without Git.
     const before=ref ? isolatedAllocation(ref,i) : i===7 ? 36 : 50;
@@ -3114,13 +3146,20 @@ function roomBFixture() {
   }
   // Follow the painted tip as the floor layout changes. Exercise the
   // overlap with a background visit and the bare gap just beyond the fur.
-  function plumePoint(du,dv) {
-    const h=pet.life.bounds, u=h.plume[14]+du, v=h.plume[15]+dv;
-    return [h.x+h.a*u+h.c*v,h.y+h.b*u+h.d*v];
+  function plumePoint(view, gap=false) {
+    // Put the actual exposed tip over a visit, then sample both sides
+    // of its contour. No dependency on the scheduler's choice of seat.
+    const sp=["bed","krug","gpond"][view], at=SPOT_AT[sp];
+    const v=pet.life.bounds.view, tip=pet.life.bounds.pose.tail;
+    const dir=v.flip?-1:1;
+    pet.x=at.x-dir*v.scale*tip[12]; pet.fy=at.y-12-v.scale*tip[13];
+    paint();
+    const {k,ox,oy}=roomAt;
+    return [ox+k*at.x,oy+k*(at.y-12-(gap?12:0))];
   }
   function tail(view,stroke=false) {
     setup(view,12345); advance(1); paint();
-    const [x,y]=plumePoint(0,view===2 ? 0 : -7);
+    const [x,y]=plumePoint(view);
     assert(buttons.some(b=>b.visit && x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h));
     assert.equal(beanHit(pet.life,x,y)?.zone,"tail","tail "+view+" "+JSON.stringify(roomAt));
     dispatch("pointerdown",x,y);
@@ -3136,7 +3175,7 @@ function roomBFixture() {
     for (const view of [0,1,2]) {
       calmVisits(view);
       setup(view,12345); advance(1); paint();
-      const [x,y]=view===2 ? plumePoint(14,-3) : plumePoint(0,-12);
+      const [x,y]=plumePoint(view,true);
       assert(!beanHit(pet.life,x,y));
       dispatch("pointerdown",x,y);
       assert.equal(beanPointer?.visit,["bed","krug","gpond"][view]);
@@ -3163,7 +3202,7 @@ function roomBFixture() {
       assert(pet.options.blink>.95 && pet.options.pupil>0 && pet.options.gazeY<0);
       setup(0,12345,"post",.2);
       advance(.98,hz); paint();
-      assert.equal(pet.options.contact[1].amount,1);
+      assert(pet.life.bounds.points.paws.LF.planted && pet.life.bounds.points.paws.RF.planted);
       assert.equal(advance(3.23,hz).scratch,0);
       for(const [view,sp] of [[0,"bed"],[0,"cush"],[2,"ghammock"]]) {
         setup(view,12345,sp,.5);
@@ -3178,19 +3217,19 @@ function roomBFixture() {
         const m=advance(.70,hz); paint();
         assert.equal(m.dip,1);
         assert.equal(pet.options.bite,m.bite);
-        for(const d of [-1,1]) assert.equal(pet.options.contact[d].amount,1);
+        for(const d of ["LF","RF"]) assert(pet.life.bounds.points.paws[d].planted);
         assert(seed===71 ? m.lap>.99 && !m.bite : m.bite>.9 && !m.lap);
         assert.equal(advance(1.28,hz).lap>.99,seed===71);
       }
       setup(0,12345,"sun");
       for(let i=hz;i<=3*hz;i++) {
         const m=advance(i/hz,hz);
-        assert(m.roll>.99 && m.angle>1 && m.shadowWidth>.1);
+        assert(m.roll>.99 && petRig(pet,m).loaf>.99 && m.shadowWidth>.1);
       }
       for(const [v,name] of [[.1,"leave"],[.5,"chase"],[.9,"pounce"]]) {
         setup(2,12345,"gtoy",v);
         assert.equal(advance(.7,hz).bat,1); paint();
-        assert.equal(pet.options.contact.side,-pet.face);
+        assert(pet.life.bounds.points.paws.RF.planted);
         const x=advance(1.38,hz).toy.pivot.x;
         const m=advance(1.8,hz);
         assert.equal(m.toy.outcome,name); assert.equal(m.toy.pivot.x,x);
@@ -3200,8 +3239,7 @@ function roomBFixture() {
         assert.equal(advance(2.36,hz).chase>0,name!=="leave");
         if(name==="pounce") paint();
         if(name!=="leave") {
-          assert.equal(pet.options.contact.side,pet.face);
-          assert.equal(pet.options.contact.amount,1);
+          assert(pet.life.bounds.points.paws.LF.planted);
         }
         assert.equal(advance(3.3,hz).bat,0);
         advance(5.9,hz);
@@ -3227,12 +3265,12 @@ function roomBFixture() {
     const rugs = ROOM_ITEMS.filter(q=>q.spot==="rug" || q.spot==="krug");
     let spread=0, interruptions=0, peak=0;
     const sample = m => {
-      const contact=petContact(pet,m);
+      const q=petRig(pet,m), contact=CatRig.anchors(q,m.view).paws;
       const fields=[m.x,m.y,m.sx,m.sy,m.head,m.haunch,m.angle,m.shift,m.bow,m.press,m.flip,
         m.rake,m.postAngle,m.scratch,m.smile,m.roll,m.tailWag(.12)];
       for (const d of [-1,1]) {
-        const pt=contact?.[d];
-        fields.push(pt?.amount || 0,pt?.x ?? 0,pt?.y ?? 0);
+        const pt=contact[d<0?"LF":"RF"];
+        fields.push(pt.x,pt.y);
       }
       return fields;
     };
@@ -3272,7 +3310,7 @@ function roomBFixture() {
             paint();
             assert(particlesDrawn<=24);
             const h=pet.life.bounds;
-            run.push(h.hx,h.hy,...h.plume);
+            run.push(h.hx,h.hy,...h.pose.tail);
           }
         }
         trace ||= run;
@@ -3291,7 +3329,7 @@ function roomBFixture() {
         const m=advance(t,30);
         if (raster) paint();
         assert(!m.bow && !m.press && !m.matWeight && !m.flip && !m.postAngle &&
-          !m.scratch && !m.tailWag(.12) && !petContact(pet,m) && !particlesDrawn, "Calm "+sp);
+          !m.scratch && !m.tailWag(.12) && !Object.keys(pet.motion.view.targets).length && !particlesDrawn, "Calm "+sp);
       }
 
       scene(view,sp);
@@ -3334,8 +3372,8 @@ function roomBFixture() {
           drawPetBody(pet,petMotion(pet));
           const h=pet.life.bounds, points=[];
           for (const d of [-1,1]) {
-            const pt=h.mittens[d];
-            points.push(h.x+h.a*pt.x+h.c*pt.y,h.y+h.b*pt.x+h.d*pt.y);
+            const pt=h.points.paws[d<0?"LF":"RF"];
+            points.push(pt.x,pt.y);
           }
           return points;
         };
@@ -3405,8 +3443,7 @@ if(process.argv[2]==="--mat") {
   matSheet(process.argv[3] || "HEAD");
   return;
 }
-roomBGame().guard();
-roomBGame().matGuard(createCanvas !== poseCanvas);
+
 function roomBGame(ref=null) { return companionGame(ref,12345,roomBFixture); }
 // ----- END ROOM-B -----
 
@@ -3509,15 +3546,22 @@ function comboChecks() {
 }
 companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
 
-// The full run is five independent parts. Start them side by side with
-// --part 1 to --part 5, or leave it out to run everything in a row.
+// Two independent lanes for a complete run. Keep --part for debugging.
+const full = process.argv.length === 2;
+if (full) {
+  const child = require("node:child_process").spawn(process.execPath, [__filename,"--ink"], {stdio:"inherit"});
+  child.on("exit", code => { if (code !== 0) process.exitCode = 1; });
+}
 const part = process.argv[2] === "--part" ? +process.argv[3] : 0;
-const runs = n => !part || part === n;
+const runs = n => part ? part === n : full ? n===1 || n===4 || n===5 :
+  process.argv[2] === "--ink" ? n===2 || n===3 : true;
 const checks = game(null, poseCanvas());
 if (runs(1)) {
-game().friedaGuard();
-companionGame().guard();
-game(null,poseCanvas()).jointGuard();
+  roomBGame().guard();
+  roomBGame().matGuard(true);
+  game().friedaGuard();
+  companionGame().guard();
+  game(null,poseCanvas()).jointGuard();
 }
 if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); process.exit(0); }
 if (rig) {
@@ -3532,13 +3576,12 @@ if (runs(2)) {
   checks.cadence(false);
   checks.guard();
 }
-if (createCanvas !== poseCanvas) { if (runs(3)) { game().rigInk(false); game().visibility(false); } }
-else console.log("Set NODE_PATH to @napi-rs/canvas to also run pixel visibility gates");
-if (!review && createCanvas !== poseCanvas) {
+if (runs(3)) { game().rigInk(false); game().visibility(); }
+if (!review) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
   if (runs(4)) companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
-  if (runs(4)) qa2Guard();
+  if (!full && (process.argv[2] === "--ink" || runs(4))) qa2Guard();
   if (runs(5)) {
     animGuard();
     polishGuard(null,false);

@@ -1799,7 +1799,7 @@
       }
       if (contrast(mix(smallPrimary, "#FFFFFF", .07), "#FFFFFF") < 4.5) return "active chip contrast";
     },
-    // CAT RIG | opt-in surface, no change to the game's active renderer.
+    // CAT RIG | shared pose and ink contract.
     catRigCheck() {
       const save = JSON.stringify(S), old = ctx.getTransform();
       const board = document.createElement("canvas");
@@ -1842,6 +1842,33 @@
         for (const neck of NECKS) rig.draw(g,pose,{...v,outfit:{neck:neck.id}});
       }
       if (save !== JSON.stringify(S) || !eq(old,ctx.getTransform())) return "changed game state";
+    },
+    roomRigContacts() {
+      S.setup = true; S.roomView = 0; S.calm = false;
+      Object.assign(S.room.put, {post:"o_rope", bed:"b_box", bowl:"d_basic"});
+      go("room");
+      const visit = (spot, age) => {
+        pet = newPet();
+        petArrive(pet, petDestination(spot), age);
+        petVisitClock(pet, 0);
+        const m = petMotion(pet);
+        drawPetBody(pet, m);
+        return {m, ...pet.life.bounds};
+      };
+      for (const age of [.88, 1.2]) {
+        const {m, points, view} = visit("post", age);
+        for (const [key, side] of [["LF", 1], ["RF", -1]]) {
+          const pt = petPostPoint("o_rope", side, m.rake, m.postAngle), paw = points.paws[key];
+          if (!view.targets[key] || Math.hypot(pt.x-paw.x, pt.y-paw.y) > .01) return "rope " + key;
+        }
+      }
+      const meal = visit("bowl", .7), dish = petMeal(pet.at);
+      if (Math.hypot(meal.points.mouth.x-dish.x, meal.points.mouth.y-dish.y) > .1) return "dish";
+      const bed = visit("bed", 3);
+      if (!bed.rim || !bed.pose.curl || beanHit(pet.life, bed.hx, bed.oy + bed.k * bed.rim)) return "box front";
+      S.calm = true;
+      const still = visit("bed", 3);
+      if (JSON.stringify(still.pose) !== JSON.stringify(visit("bed", 5).pose)) return "Calm nap";
     },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */

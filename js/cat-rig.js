@@ -880,6 +880,11 @@ const CatRig = (() => {
       trim(q,neck,mount,false);
       head(q,C,shape,paint,false,body);
       trim(q,neck,mount,true);
+      // Both grips wrap around the rope, clear of cheeks and cuffs.
+      if(q.grip)for(const p of [q.legs[0],q.legs[1]]){
+        ctx.save();ctx.clip(p.foot);ctx.globalAlpha*=q.grip;
+        limbInk(q,p,C,paint,garment,true);ctx.restore();
+      }
       if(q.foreground){
         const p=q.legs[1];
         ctx.save();ctx.globalAlpha*=ease(q.foreground,0,.5);
