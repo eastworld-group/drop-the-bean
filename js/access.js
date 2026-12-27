@@ -4,7 +4,7 @@
    callback may replay a level, and a save choice has no Cancel button. */
 function goBack() {
   const field = document.activeElement;
-  if (field && [nameInput, playerInput, codeBox, restoreBox].includes(field)) {
+  if (field && [nameInput, makerInput, playerInput, codeBox, restoreBox].includes(field)) {
     field.blur();
     return true;
   }
@@ -50,6 +50,7 @@ function goBack() {
     if (backupCodesOnly()) showCode = false;
     else go(backupFrom);
   } else if (screen === "shop") leaveShop();
+  else if (screen === "maker" || screen === "goodnight") makerBack();
   else if (screen === "mycat" && catFromShop) openShop("mycat");
   else if (screen === "room" && decorating) { decorating = false; roomFocus = roomTry = null; }
   else if (screen === "chapters") go("levels");
@@ -223,7 +224,9 @@ const gameAccess = (() => {
       case "levels": return [t("t_levels"), t("chapter_n", page + 1) + ", " + chapterName(page)];
       case "chapters": return [t("chapters"), listRange("Chapter ")];
       case "mycat": return [t(S.setup ? "mycat" : "pick_cat"), catName(S.hero) + ". " +
-        (tryOn ? t(tryOn.slot + "_" + tryOn.id) + ". " + t("buy_tip") : t("b_" + S.hero))];
+        (tryOn ? t(tryOn.slot + "_" + tryOn.id) + ". " + t("buy_tip") : catBio())];
+      case "maker": return [makerTitle(), makerDescription()];
+      case "goodnight": return ["Goodnight card", nightDescription()];
       case "shop": return [t("shop"), counted(S.coins, "coin") + ". " + (shopSelection ?
         "Preview. " + shopSelection.name + ". " + (shopSelection.kind === "pu" ? t("pu_" + shopSelection.id + "_d") +
         ". " + t("have", S.pu[shopSelection.id]) : shopButtonText(shopSelection)) : t("shop_empty"))];
@@ -244,7 +247,7 @@ const gameAccess = (() => {
   // A real keyboard or assistive activation makes room for a labelled strip.
   // A software keyboard editing a name or code must not change the layout.
   let reserved = 0, programmatic = false;
-  const fields = [nameInput, playerInput, codeBox, restoreBox];
+  const fields = [nameInput, makerInput, playerInput, codeBox, restoreBox];
   function keys(on) {
     if (!!root.className === on) return;
     root.className = on ? "keys" : "";
@@ -355,6 +358,7 @@ const gameAccess = (() => {
         const index = list.findIndex(before);
         list.splice(index < 0 ? list.length : index, 0, { field });
       };
+      if (screen === "maker" || screen === "goodnight") insert(makerInput, makerBox, b => b.label === "Delete" || b.label === "Previous choice" || b.label === "Share");
       if (screen === "mycat") insert(nameInput, nameBox, b => b.id?.startsWith("cat") || b.label === t("start"));
       if (screen === "backup") {
         insert(playerInput, playerBox, b => b.label !== t("back"));

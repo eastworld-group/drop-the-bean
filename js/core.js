@@ -41,7 +41,7 @@ function rewardBeat(age) {
 
 /* ---------- canvas ---------- */
 const cv = document.getElementById("game");
-const ctx = cv.getContext("2d");
+let ctx = cv.getContext("2d");
 const nameInput = document.getElementById("nameInput");
 const playerInput = document.getElementById("playerInput");
 const codeBox = document.getElementById("codeBox");
@@ -448,7 +448,7 @@ function cleanShop(shop = {}) {
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
 function fixTextSize(n) { return n === 1 || n === 2 ? n : 0; }
 function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-  return { generation: 0, spent: 0, stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
+  return { generation: 0, spent: 0, stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], ownCats: {}, catGone: [], names: {}, hat: "", hats: [], wear: {},
     neck: "", necks: [], sound: true, music: true, quietMusic: false, track: 0, meow: 0, timer: false, textSize: 0, shapes: false, calm,
     daily: { last: "", streak: 0, borrowed: false }, setup: false, firstPlay: false, shapesSeen: false, keepsakesSeen: false, player: "", room: { own: [], put: {} }, roomView: 0,
     // notes: chapters whose love note she has read. chests: chapters whose treasure she opened.
@@ -488,7 +488,7 @@ function keepHero(sv) { if (CAT_STARS[sv.hero] > starSum(sv) && !sv.cats.include
 function cleanWear(w, s) {
   const out = {};
   if (w && typeof w === "object") for (const k of Object.keys(w)) {
-    if (!HEROES.includes(k) || !Array.isArray(w[k])) continue;
+    if (!(HEROES.includes(k) || madeCat(k, s)) || !Array.isArray(w[k])) continue;
     const hat = s.hats.includes(w[k][0]) ? w[k][0] : "", neck = s.necks.includes(w[k][1]) ? w[k][1] : "";
     if (hat || neck) out[k] = [hat, neck];
   }
@@ -502,8 +502,9 @@ function cleanMem(mem) {
     const pic = mem[n];
     if (!Array.isArray(pic) || pic.length !== 4) continue;
     const [cat, name, hat, neck] = pic;
-    if (!HEROES.includes(cat) || typeof name !== "string" || !name.trim()) continue;
-    out[n] = [cat, name.trim().slice(0, 12), HATS.some(h => h.id === hat) ? hat : "", NECKS.some(q => q.id === neck) ? neck : ""];
+    const coat = HEROES.includes(cat) ? cat : cleanCoat(cat);
+    if (!coat || typeof name !== "string" || !name.trim()) continue;
+    out[n] = [coat, catText(name.trim()), HATS.some(h => h.id === hat) ? hat : "", NECKS.some(q => q.id === neck) ? neck : ""];
   }
   return out;
 }
@@ -788,11 +789,12 @@ function unpackSave(got, raw) {
   for (const k of ["stars", "perfect"]) if (!base[k] || typeof base[k] !== "object") base[k] = {};
   if (!base.names || typeof base.names !== "object") base.names = {};
   base.firstPlay = base.firstPlay === true && !Object.keys(base.stars).length;
+  cleanOwn(base);
   base.wear = cleanWear(base.wear, base);             // saves from before each cat had her own outfit: the others wear nothing
   for (const p of POWERUPS) base.pu[p.id] = Math.max(0, Math.floor(Number(base.pu[p.id]) || 0));
   base.hammerGot = !!base.hammerGot;
   refundHammers(base);
-  if (!HEROES.includes(base.hero)) base.hero = "k";
+  if (!HEROES.includes(base.hero) && !madeCat(base.hero, base)) base.hero = "k";
   if (!HATS.some(h => h.id === base.hat)) base.hat = "";
   if (!NECKS.some(q => q.id === base.neck)) base.neck = "";
   base.room = cleanRoom(base.room, base.stars);                    // saves from before the room get an empty one
@@ -869,7 +871,7 @@ function requestSaveLock(work) {
   } catch (e) { return saveFailed(); }
 }
 const preferences = ["player", "names", "shapesSeen", "keepsakesSeen", "music", "quietMusic", "track", "sound", "textSize", "shapes", "calm", "meow", "timer", "favorites", "shop", "roomView", "saved", "lastChapter"];
-const outfit = ["hero", "hat", "neck", "wear"];
+const outfit = ["ownCats", "catGone", "hero", "hat", "neck", "wear"];
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function progressOf(game) {
   // Apply Continue migrations. Sort sets, never move lists or Undo history.
@@ -889,7 +891,7 @@ function progressOf(game) {
 }
 // A new tab can finish setup or visit Levels before it sees the real game.
 function emptyGame(g) {
-  if (g.spent || Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
+  if (Object.keys(g.ownCats || {}).length || g.catGone?.length || g.spent || Object.keys(g.stars).length || g.spot || g.dailySpot || g.preservedSpots?.length || opaqueSpots.has(g)) return false;
   const defaults = freshSave();
   return g.coins === defaults.coins && !g.purr && !g.daily?.last && !g.gift?.waiting &&
     !g.room?.own?.length && !g.hats?.length && !g.necks?.length && !g.cats?.length &&
@@ -907,11 +909,13 @@ function withPreferences(progress, base, local, remote) {
   out.legacyChapterStickers = Math.max(...[base, local, remote].map(g => chapterBadges(g.legacyChapterStickers, g.stars)));
   out.stats = { ...progress.stats, time: Math.max(base.stats.time, local.stats.time, remote.stats.time),
     bestChain: Math.max(...[base, local, remote].map(g => cleanChain(g.stats.bestChain))) };
+  mergeOwn(out, base, local, remote);
+  if (!HEROES.includes(out.hero) && !madeCat(out.hero, out)) out.hero = "k";
   const hero = choose(base.hero, local.hero, remote.hero);
-  if (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero)) out.hero = hero;
+  if (madeCat(hero, out) || HEROES.includes(hero) && (CAT_STARS[hero] <= starSum(out) || out.cats.includes(hero))) out.hero = hero;
   const clothes = (g, k) => k === g.hero ? [g.hat, g.neck] : g.wear[k] || ["", ""];
   out.wear = {};
-  for (const k of HEROES) {
+  for (const k of HEROES.concat(Object.keys(out.ownCats))) {
     const a = clothes(base, k), b = clothes(local, k), c = clothes(remote, k);
     const items = [out.hats, out.necks].map((owned, i) => {
       const id = choose(a[i], b[i], c[i]);
@@ -1167,9 +1171,13 @@ function writeSave(head, body) {
   const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged, origin?.revision);
   S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
+  const previousHero = S.hero, previousName = madeCat(S.hero)?.name;
   for (const key of [...preferences, ...outfit]) {
     if (sameValue(S[key], local[key])) S[key] = result[key];
   }
+  if (previousHero !== S.hero || previousName !== madeCat(S.hero)?.name) catField();
+  if (madeCat(local.hero, local) && !madeCat(local.hero, result) && !madeCat(local.hero, base) &&
+      Object.keys(result.ownCats).length === catLimit) toast("All six places are full. This cat was not saved.");
   S.stats.time = Math.max(S.stats.time, result.stats.time);
   S.stats.bestChain = Math.max(S.stats.bestChain, result.stats.bestChain);
   // Cosmetic seeds may differ between the verified disk and live boards.
@@ -1231,6 +1239,8 @@ function makeCode(game = S) {
   const data = { v: 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
     h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
     x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
+  if (Object.keys(game.ownCats || {}).length) data.mc = game.ownCats;
+  if (game.catGone?.length) data.mg = game.catGone;
   if (game.textSize) data.x.push(game.textSize);
   if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
   if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
@@ -1311,7 +1321,8 @@ function readCode(text) {
   refundHammers(out);
   // Lists keep only the ids this game knows, each one once. Older codes have no "ck", "nk" or "ns": those start empty.
   const known = (list, ok) => (Array.isArray(list) ? list : []).filter((id, i, all) => ok(id) && all.indexOf(id) === i);
-  out.hero = HEROES.includes(d.h) ? d.h : "k";
+  out.ownCats = d.mc; out.catGone = d.mg; cleanOwn(out);
+  out.hero = HEROES.includes(d.h) || madeCat(d.h, out) ? d.h : "k";
   out.cats = known(d.ck, k => HEROES.includes(k) && CAT_STARS[k] > 0);
   keepHero(out);                                      // the cat she had as her own stays hers
   if (d.n && typeof d.n === "object") for (const k of Object.keys(d.n)) if (HEROES.includes(k) && typeof d.n[k] === "string" && d.n[k]) out.names[k] = d.n[k].slice(0, 12);
@@ -1364,20 +1375,20 @@ function readCode(text) {
 const totalStars = () => starSum(S);
 const nextUnsolved = () => { for (let i = 0; i < LEVELS.length; i++) if (!S.stars[i]) return i; return 0; };
 // A cat can be chosen once she has enough stars for it (or it was already hers).
-const catOpen = k => totalStars() >= CAT_STARS[k] || S.cats.includes(k);
+const catOpen = k => !!madeCat(k) || totalStars() >= CAT_STARS[k] || S.cats.includes(k);
 const nextCat = () => HEROES.find(k => !catOpen(k)) || "";
 
-// The player's own cat takes Bean's place in every level; Bean takes that cat's place.
+// Only the original cast trades places with Bean. Made cats never recolour a puzzle.
 function skin(key) {
-  if (S.hero === "k") return key;
+  if (S.hero === "k" || ownId(S.hero)) return key;
   if (key === "k") return S.hero;
   if (key === S.hero) return "k";
   return key;
 }
 const coats = { k: "Black", g: "Gray", o: "Orange", b: "Blue", w: "White", p: "Purple",
   m: "Green", a: "Pink", c: "Brown", z: "Teal", f: "Calico" };
-const coatName = key => coats[key];
-const catName = key => (key === S.hero && S.names[key]) || CATS[key].name;
+const coatName = key => coats[key] || madeCat(key)?.fur;
+const catName = key => (key === S.hero && !ownId(key) && S.names[key]) || coatSpec(key).name;
 
 /* ---------- daily puzzle ---------- */
 const todayKey = d => { d = d || new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };

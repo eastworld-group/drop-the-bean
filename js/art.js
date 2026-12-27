@@ -824,6 +824,7 @@ const CAT_SHAPES = {
 };
 
 function catSocks(C) {
+  if (C.custom) return C.front;
   return C.mark === "bean" || C.mark === "tux" || C.mark === "tabbytux" ? C.light : C.fur;
 }
 
@@ -846,9 +847,14 @@ const CAT_SMALL = {
   m: ["#A6FA74", "#79E752", "#56C342"],
 };
 
+<<<<<<< HEAD
 function catPaint(C, d, key, brush = catGameBrush) {
   const { ctx } = brush;
   const black = C.mark === "tux", pale = C.mark === "patch" || C.mark === "calico";
+=======
+function catPaint(C, d, key) {
+  const black = C.custom ? C.base === makerFur.Black : C.mark === "tux", pale = C.mark === "patch" || C.mark === "calico";
+>>>>>>> codex-maker
   const base = C.fur, milk = C.light, socks = catSocks(C), tuft = C.tail || base;
   // Give the whites a periwinkle penumbra. Keep Bean's deepest shadows
   // bluer than her ink and confine the warm lift to the crown.
@@ -871,9 +877,10 @@ function catPaint(C, d, key, brush = catGameBrush) {
   const muzzle = catStops(ctx.createLinearGradient(-1*d,9,1*d,25),
     0,milk, .34,milk, .84,shade, 1,mix(milk,"#FFE6D5",.18));
   const hue = C.eye || C.face;
-  const iris = catStops(ctx.createRadialGradient(0,-4,1,0,-3,10),
+  const makeIris = hue => catStops(ctx.createRadialGradient(0,-4,1,0,-3,10),
     0,mix(hue,C.face,.68), .44,mix(hue,C.face,.3), .68,hue,
     .76,mix(hue,C.eye ? "#FFF9CD" : base,.15), .91,mix(hue,C.eye ? "#FFF9CD" : base,C.eye ? .65 : .4));
+  const iris = makeIris(hue), otherIris = C.otherEye && makeIris(C.otherEye);
   const blush = catStops(ctx.createRadialGradient(0,0,0,0,0,8),
     0,"rgba(255,131,151,0.56)", .48,"rgba(255,112,140,0.35)", 1,"rgba(255,97,138,0)");
   const tipShade = C.tail ? mix(tuft, C.dark, .18) : cool;
@@ -882,7 +889,7 @@ function catPaint(C, d, key, brush = catGameBrush) {
     0,mix(tuft,"#FFF0D9",black ? .14 : .28), .38,tuft, .76,tipShade, 1,mix(tipShade,C.dark,.13));
   const tail = catStops(ctx.createRadialGradient(28-6*d,-7,3,28,-9,23),
     0,mix(tuft,"#FFF0D9",black ? .08 : .17), .48,tuft, .88,tipShade, 1,tuft);
-  const pawShade = socks === base ? cool : shade;
+  const pawShade = C.custom && socks === makerFur.Black ? "#363343" : socks === base ? cool : C.custom ? mix(socks, "#8A97D4", .32) : shade;
   const paw = catStops(ctx.createLinearGradient(0,29,0,41),
     0,mix(socks,"#FFF5DB",.32), .35,socks, .85,pawShade, 1,mix(pawShade,"#FFE8D9",.28));
   const leg = catStops(ctx.createLinearGradient(-6,0,15,0),
@@ -895,7 +902,7 @@ function catPaint(C, d, key, brush = catGameBrush) {
     0,"#FFA957", .45,C.tail, 1,"#D86936");
   const patch = C.mark === "patch" && catStops(ctx.createLinearGradient(20-7*d,-24,20+6*d,0),
     0,"#FFDA97", .55,"#FFCB7A", 1,"#FFAF68");
-  return { fur, small, body, nap, bib, iris, blush, tail, muzzle, plume: plumeLight(1), back: plumeLight(-1),
+  return { fur, small, body, nap, bib, iris, otherIris, blush, tail, muzzle, plume: plumeLight(1), back: plumeLight(-1),
     paw, socks, leg, d, charcoal, ginger, patch, tipInk: C.tip, tailInk: C.tail };
 }
 
@@ -952,7 +959,10 @@ function catBody(C, x, paint, w, breathe, lw, detail, chest = 0, mirrored = fals
   ctx.scale(breathe, breathe);
   catBodyPath(x, y, shoulder);
   ctx.fillStyle = paint.body; ctx.fill();
-  if (C.mark === "calico") {
+  if (C.custom && ["patches", "cow", "tortie"].includes(C.mark)) {
+    makerHaunch(C, x, y, mirrored);
+    catBodyPath(x, y, shoulder);
+  } else if (C.mark === "calico") {
     // Anchor the patches to the haunches as the back stretches into a curl.
     ctx.save(); ctx.clip();
     ctx.scale(mirrored ? -x : x, y);
@@ -987,7 +997,18 @@ function catBody(C, x, paint, w, breathe, lw, detail, chest = 0, mirrored = fals
   } else if (mk === "sparkle") {
     ctx.fillStyle = C.light; twinkle(x * 0.67, 3, 4); twinkle(-x * 0.68, 5, 3);
   }
-  if (mk !== "patch" && mk !== "tabby" && mk !== "bean") {
+  if (C.custom) {
+    if (C.belly !== C.base) {
+      ctx.fillStyle = C.belly;
+      oval(chest - 9 * (1 - w), 1, x * .53, y * .88); ctx.fill();
+    }
+    if (C.socks === "Socks" && w > .6) {
+      ctx.save(); catBodyPath(x, y, shoulder); ctx.clip();
+      ctx.fillStyle = C.rear;
+      for (const side of [-1, 1]) { oval(side * x * .73, y * .67, x * .32, y * .26); ctx.fill(); }
+      ctx.restore(); catBodyPath(x, y, shoulder); ctx.strokeStyle = C.dark; ctx.lineWidth = lw; ctx.stroke();
+    }
+  } else if (mk !== "patch" && mk !== "tabby" && mk !== "bean") {
     const bib = mk === "tux" || mk === "tabbytux";
     ctx.fillStyle = paint.bib;
     oval(chest - 9 * (1 - w), bib ? 1 : 4, x * (bib ? 0.52 : 0.59), y * (bib ? 0.9 : 0.73)); ctx.fill();
@@ -1337,12 +1358,12 @@ function catPawPath(x, y) {
   ctx.bezierCurveTo(x - 5, y + 5.5, x - 8, y + 4, x - 8, y + 1);
   ctx.closePath();
 }
-function catPaw(C, paint, x, y, lw, detail) {
-  ctx.fillStyle = detail ? paint.paw : paint.socks;
+function catPaw(C, paint, x, y, lw, detail, rear = false) {
+  ctx.fillStyle = rear && C.custom && C.front !== C.rear ? C.rear : detail ? paint.paw : paint.socks;
   ctx.strokeStyle = C.dark; ctx.lineWidth = lw * 0.82;
   ctx.beginPath(); catPawPath(x, y); ctx.fill(); ctx.stroke();
   if (detail) {
-    ctx.strokeStyle = "rgba(47,28,66,0.40)"; ctx.lineWidth = 0.95;
+    ctx.strokeStyle = C.custom && C.front === makerFur.Black ? "#82798B" : "rgba(47,28,66,0.40)"; ctx.lineWidth = 0.95;
     ctx.beginPath();
     ctx.moveTo(x - 2.9, y + 4.5); ctx.quadraticCurveTo(x - 3.3, y + 3, x - 2.5, y + 1.65);
     ctx.moveTo(x + 2.9, y + 4.5); ctx.quadraticCurveTo(x + 3.3, y + 3, x + 2.5, y + 1.65); ctx.stroke();
@@ -1367,7 +1388,7 @@ function catHindLegs(C, paint, o, lw, detail) {
     ctx.strokeStyle = C.dark; ctx.lineWidth = 15 * amount; ctx.stroke();
     ctx.strokeStyle = C.fur; ctx.lineWidth = 11 * amount; ctx.stroke();
     ctx.save(); ctx.translate(x, y); ctx.scale(size, size); ctx.translate(0, -35);
-    catPaw(C, paint, 0, 35, lw, detail);
+    catPaw(C, paint, 0, 35, lw, detail, true);
     ctx.restore();
   }
 }
@@ -1433,7 +1454,7 @@ function catWalkLeg(C, paint, o, d, rear, lw, detail) {
   ctx.translate(x, y); ctx.rotate(dir * lift * 0.11);
   ctx.scale(size * (1 + 0.045 * flat), size * (1 - 0.065 * flat));
   ctx.translate(0, -35);
-  catPaw(C, paint, 0, 35, lw, detail && !far);
+  catPaw(C, paint, 0, 35, lw, detail && !far, rear);
   if (seam) {
     ctx.restore();
     ctx.beginPath(); catPawPath(x, y); ctx.clip();
@@ -1479,7 +1500,7 @@ function catTorso(C, shape, hip, paint, w, breathe, lw, detail, o) {
     for (let d = -1; d <= 1; d += 2) {
       catPawMask(d * 9, 35, 0, stand, stand);
       ctx.save(); ctx.translate(d * 9, 35); ctx.scale(stand, stand); ctx.translate(0, -35);
-      catPaw(C, paint, 0, 35, lw, detail);
+      catPaw(C, paint, 0, 35, lw, detail, true);
       ctx.restore();
     }
   }
@@ -1788,6 +1809,10 @@ function catMarkings(ctx, C, r, muzzle, paint) {
   } else if (mk === "sparkle") {
     ctx.fillStyle = C.light; twinkle(0, -14, 6.2, ctx); twinkle(8, -17, 2.1, ctx);
   }
+  if (C.custom && mk !== "tux") {
+    makerMask(ctx, C);
+    return;
+  }
   ctx.fillStyle = muzzle;
   ctx.beginPath();
   if (mk === "bean") {
@@ -1832,7 +1857,11 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
     ctx.save();
     ctx.translate(d * (r - 10), 10.5);
     ctx.scale(1, 0.6);
+<<<<<<< HEAD
     if (C.cheeks !== false) { ctx.fillStyle = paint.blush; ctx.fillRect(-8, -8, 16, 16); }
+=======
+    if (!C.custom || C.cheeks) { ctx.fillStyle = paint.blush; ctx.fillRect(-8, -8, 16, 16); }
+>>>>>>> codex-maker
     ctx.restore();
     if (detail) {
       const lag = !S.calm && o.follow?.whisker;
@@ -1853,8 +1882,12 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       const edge = 0.4 + 3.6 * smile, arch = 4.8 - 7.5 * smile;
       ctx.moveTo(x - 5.2, edge);
       ctx.bezierCurveTo(x - 3, arch, x + 3, arch, x + 5.2, edge);
+<<<<<<< HEAD
       if (C.rim) brush.rim();
       ctx.stroke();
+=======
+      makerRim(ctx, C.rim); ctx.stroke();
+>>>>>>> codex-maker
       if (lidWeight < 1) ctx.globalAlpha = alpha;
     }
     if (lidWeight < 1) {
@@ -1866,10 +1899,15 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       const look = o.neckJoint ? o.neckJoint.eyes : o.look || 0;
       ctx.save(); ctx.translate(x + look * 1.25, sad ? 5 : 2.5 + (o.gazeY || 0));
       ctx.scale(1 - 0.24 * Math.max(0, d * (o.yaw || 0)), open);
+<<<<<<< HEAD
       oval(0, 0, 6.2, 7.2); ctx.fillStyle = d > 0 && paint.otherIris || paint.iris; ctx.fill();
       ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; if (C.rim) brush.rim(1.1); ctx.stroke();
+=======
+      oval(0, 0, 6.2, 7.2); ctx.fillStyle = C.otherEye && d === (o.mirrored ? -1 : 1) ? paint.otherIris : paint.iris; ctx.fill();
+      ctx.lineWidth = 0.95; ctx.strokeStyle = C.face; makerRim(ctx, C.rim, 1.1); ctx.stroke();
+>>>>>>> codex-maker
       if (C.eye) {
-        oval(-d * 0.25 + look * 1.3, -0.45, 3.65 * (o.pupil || 1), 5 * (o.pupil || 1)); ctx.fillStyle = bean || C.mark === "tux" ? C.dark : C.face; ctx.fill();
+        oval(-d * 0.25 + look * 1.3, -0.45, 3.65 * (o.pupil || 1), 5 * (o.pupil || 1)); ctx.fillStyle = !C.custom && (bean || C.mark === "tux") ? C.dark : C.face; ctx.fill();
       }
       if (shine) {
         if (shine < 1) ctx.globalAlpha *= shine;
@@ -1885,12 +1923,23 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
   // A quiet contented smile stays closed. Blinking leaves the mouth alone.
   if (bean) { ctx.save(); ctx.translate(0, 2.5); }
   ctx.lineWidth = lw * 0.63; ctx.strokeStyle = C.face;
+<<<<<<< HEAD
   if (C.freckle) { oval(-9, 11.7, 1.6, 1.5); if (C.mouthRim) brush.rim(0); ctx.fillStyle = C.face; ctx.fill(); }
+=======
+  if (C.freckle) {
+    oval(o.mirrored ? 9 : -9, 11.7, 1.6, 1.5);
+    makerRim(ctx, C.mouthRim, 0); ctx.fillStyle = C.face; ctx.fill();
+  }
+>>>>>>> codex-maker
   if (sad) {
-    ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-3, 14); ctx.quadraticCurveTo(0, 11, 3, 14); makerRim(ctx, C.mouthRim); ctx.stroke();
   } else {
     const content = o.content ?? (o.mood === "content" ? 1 : 0);
     const mouth = awake && catEase(awake - 0.32, 0.53) * (1 - content * (1 - (o.pupil ? smile ** 3 : smile)));
+    if (C.mouthRim && mouth) {
+      ctx.beginPath(); ctx.moveTo(-6.3, 10.8); ctx.quadraticCurveTo(-4, 14.8, 0, 10.3);
+      ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8); makerRim(ctx, true);
+    }
     if (mouth) {
       // Stretch the same mouth and tongue with the jaw, in face coordinates.
       const yawn = o.yawn || 0, alpha = ctx.globalAlpha;
@@ -1899,7 +1948,7 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       ctx.fillStyle = "#7E3048";
       ctx.beginPath(); ctx.moveTo(-width, 12); ctx.lineTo(0, 10.4); ctx.lineTo(width, 12);
       ctx.bezierCurveTo(width, bottom, -width, bottom, -width, 12);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.closePath(); makerRim(ctx, C.mouthRim); ctx.fill(); ctx.stroke();
       if (detail) {
         ctx.fillStyle = "#FF879B";
         oval(0, lerp(14.5 + 1.1 * smile, 17.8, yawn), 2.55 + 0.65 * yawn, 1 + 0.5 * smile + 0.4 * yawn); ctx.fill();
@@ -1907,7 +1956,13 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
       ctx.globalAlpha = alpha;
     }
     ctx.beginPath(); ctx.moveTo(-6.3, 10.8); ctx.quadraticCurveTo(-4, 14.8, 0, 10.3);
+<<<<<<< HEAD
     ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8); if (C.mouthRim) brush.rim(); ctx.stroke();
+=======
+    ctx.quadraticCurveTo(4, 14.8, 6.3, 10.8);
+    if (!mouth) makerRim(ctx, C.mouthRim);
+    ctx.stroke();
+>>>>>>> codex-maker
   }
   if (bean) {
     ctx.restore();
@@ -1929,11 +1984,23 @@ function catFace(ctx, C, paint, r, w, o, sad, lw, detail, brush = catGameBrush) 
     return;
   }
   if (o.nose) { ctx.save(); ctx.translate(o.nose, 0); }
+<<<<<<< HEAD
   ctx.fillStyle = C.nose || "#EE7589";
   ctx.beginPath(); ctx.moveTo(0, 10.7);
   ctx.bezierCurveTo(-1, 10.7, -4.4, 7, -1.8, 7);
   ctx.quadraticCurveTo(0, 6.7, 1.8, 7);
   ctx.bezierCurveTo(4.4, 7, 1, 10.7, 0, 10.7); if (C.mouthRim) brush.rim(); ctx.fill();
+=======
+  ctx.fillStyle = C.nose;
+  ctx.beginPath(); ctx.moveTo(0, 10.7);
+  ctx.bezierCurveTo(-1, 10.7, -4.4, 7, -1.8, 7);
+  ctx.quadraticCurveTo(0, 6.7, 1.8, 7);
+  ctx.bezierCurveTo(4.4, 7, 1, 10.7, 0, 10.7);
+  if (C.custom) {
+    ctx.lineWidth = 1.25; makerRim(ctx, C.mouthRim); ctx.stroke();
+  }
+  ctx.fill();
+>>>>>>> codex-maker
   if (detail) {
     ctx.fillStyle = "#FFC7CA"; oval(-0.95, 8, 0.7, 0.36, -0.25); ctx.fill();
   }
@@ -2073,7 +2140,7 @@ let nextCatMotion = Infinity;
 // their smile. A sad mood takes precedence over the petting squint.
 function drawCat(cx, cy, s, key, o) {
   o = o || EMPTY_OPTIONS;
-  const C = CATS[key], shape = CAT_SHAPES[key];
+  const C = coatSpec(key), shape = catShape(key);
   const flipped = !!o.mirrored !== (o.sx < 0);
   const paint = flipped ? (shape.reverse ||= catPaint(C, -1, key)) : (shape.paint ||= catPaint(C, 1, key));
   catLarge = s >= 120 && catHairs && ctx.globalAlpha === 1;
@@ -2315,12 +2382,13 @@ function paintHead(ctx, C, shape, paint, lw, detail, w, o, sad, flick) {
   catHead(ctx, lx, lh, r, sad, fluffy, rx, rh);
   ctx.fillStyle = detail ? paint.fur : paint.small; ctx.fill();
   ctx.save(); ctx.clip();
-  const reverse = C.mark === "calico" && o.mirrored;
+  const reverse = (C.custom || C.mark === "calico") && o.mirrored;
   if (yaw || reverse) {
     ctx.save(); ctx.translate(5 * yaw, 0);
     if (reverse) ctx.scale(-1, 1);
   }
   catMarkings(ctx, C, r, detail ? paint.muzzle : C.light, paint);
+  if (C.chin) { ctx.beginPath(); ctx.ellipse(0, 20, 11, 7, 0, 0, 2*Math.PI); ctx.fillStyle = "#FFFFFF"; ctx.fill(); }
   if (yaw || reverse) ctx.restore();
   catEars(ctx, C, lx, lh, r, sad, detail, rx, rh);
   if (catLarge) catFurTicks(ctx, catHairs.cheeks, fluffy || C.mark === "calico");
