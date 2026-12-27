@@ -9,13 +9,15 @@ const load = path => {
   if (!files.has(path)) files.set(path, read(path));
   return files.get(path);
 };
-function tab(store, random = Math.random, indexedDB, source = load) {
+function tab(store, random = Math.random, indexedDB, source = load, hold = false) {
   const w = page({ style: { width: 375, height: 812 } }, source);
   w.indexedDB = indexedDB;
-  Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame() {}, setInterval() {}, setTimeout() {} });
+  let frames = 2;
+  Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setInterval() {}, setTimeout() {} });
   const run = code => vm.runInContext(code, w);
   run("Math.random = random");
   w.runTags(source("index.html"));
+  if (!hold) indexedDB?.drain();
   run("opening = null; S.music = S.sound = false");
   return run;
 }
@@ -137,7 +139,8 @@ async function ownCatChecks() {
   // Check both exports locally. These stubs cannot open the actual share sheet.
   const p = page({style:{width:390,height:844}},load);
   let shared, downloaded;
-  Object.assign(p, {localStorage:store, File, requestAnimationFrame(){}, setTimeout(){}, setInterval(){}});
+  let frames = 2;
+  Object.assign(p, {localStorage:store, File, requestAnimationFrame(fn){if(frames-- > 0) fn(0);}, setTimeout(){}, setInterval(){}});
   p.navigator.canShare = ({files}) => files.length === 1;
   p.navigator.share = async ({files}) => { shared = files[0]; };
   p.runTags(load("index.html"));
@@ -247,24 +250,20 @@ function midpoints(first = 1, last = 1800) {
         if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v46 step " + levelIndex);
       }
       saveProgress(); if (!JSON.parse(localStorage.getItem(SAVE_KEY)).spot) throw Error("v46 write " + levelIndex)`);
-    const raw = before.get(key), spot = JSON.parse(raw).spot;
-    after.set(key, raw);
-    const loaded = run("boardVersion = null; saveNotice = ''; S = loadSave(); checkBootSpots(spotVersion); S.shapes = !S.shapes; save(); S = loadSave(); JSON.stringify(S)");
+    const raw = before.get(old("SAVE_KEY")), spot = JSON.parse(raw).spot;
+    after.set(old("SAVE_KEY"), raw);
+    const loaded = run("boardVersion = null; saveNotice = ''; import46(); S = loadSave(); checkBootSpots(spotVersion); S.shapes = !S.shapes; save(); S = loadSave(); JSON.stringify(S)");
     const g = JSON.parse(loaded), msg = (i + 1) + " -> " + (j + 1);
     assert.equal(g.spot?.level, j, msg);
     assert.equal(g.coins, 417, msg);
     assert.equal(g.stars[1225], 3, msg);
     if (fresh || i !== j) assert.deepEqual(g.preservedSpots, [spot], msg);
-    if (fresh) {
-      assert.equal(g.spot.board.slides, 0, msg);
-      assert.equal(g.spot.undo.length, 0, msg);
-    } else {
-      assert.deepEqual(g.spot.board, spot.board, msg);
-      assert.deepEqual(g.spot.undo, spot.undo, msg);
-    }
+    assert.deepEqual(g.spot.board, spot.board, msg);
+    assert.deepEqual(g.spot.undo, spot.undo, msg);
+    if (fresh) assert.deepEqual(g.spot.original, require("./retired-levels.json")[j+1][0], msg);
     assert(run(`!!readRecord(localStorage.getItem(SAVE_KEY)) && !!JSON.parse(localStorage.getItem(SAVE_KEY)).counts`), msg);
     assert(run(`resumeSpot(); overlay = null;
-      for (const [id,r,c] of solutions[levelIndex].slice(slides))
+      for (const [id,r,c] of ${JSON.stringify(old("routes["+i+"]"))}.slice(slides))
         if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v47 step " + levelIndex);
       overlay?.kind === "win" && !!loadSave().stars[levelIndex]`), msg);
   }
@@ -314,7 +313,7 @@ async function audit() {
   // rescue the turn as soon as storage accepts writes again.
   const phone = storage(), old = tab(phone, Math.random, undefined, legacy46);
   old(setup);
-  const key = old("SAVE_KEY"), best = key + ".best", good = key + ".good";
+  const key = tab(storage())("SAVE_KEY"), best = key + ".best", good = key + ".good";
   phone.full = true;
   old("startLevel(1225); overlay = null;" + finish);
   assert.equal(old("totalStars()"), 3603);
@@ -470,7 +469,8 @@ async function audit() {
     db.raw = "{";
     tab(store, Math.random, db); db.drain();
     assert.equal(db.raw, saved);
-    const lost = storage(), rescue = tab(lost, Math.random, db);
+    const lost = storage(), rescue = tab(lost, Math.random, db, load, true);
+    assert(rescue("!levelsReady && !save() && !makeCode()"));
     assert.equal(rescue("totalStars()"), 0);
     db.drain();
     assert.equal(rescue("totalStars()"), 3603);
@@ -485,10 +485,199 @@ async function audit() {
   console.log("Save audit reproductions passed");
 }
 
+async function upgradeChecks() {
+  const failures = [];
+  async function check(name, task) {
+    try { await task(); console.log(name, "passed"); }
+    catch (e) { failures.push(name); console.error(name, e.message.slice(0, 240)); }
+  }
+  const legacy = store => tab(store, Math.random, undefined, legacy46);
+  const first = 'startLevel(1225); overlay=null;';
+  const move = 'for (const [id,r,c] of solutions[levelIndex].slice(0, -1)) doStep(beds.find(b=>b.id===id),r,c); saveProgress();';
+  const last = '{const [id,r,c]=solutions[levelIndex].at(-1); doStep(beds.find(b=>b.id===id),r,c)}';
+  const played = (n, from = 0) => 'for (const [id,r,c] of solutions[levelIndex].slice('+from+','+n+')) { pushUndo(snapshot()); doStep(beds.find(b=>b.id===id),r,c); } saveProgress(true)';
+  await check("1. silent worker and busy game", () => {
+    const data = new Map(), s = storage(data), old = legacy(s);
+    old(setup);
+    const prior = [...data], frames = [], timers = [], requests = [];
+    const w = page({ style: { width: 375, height: 812 } }, load);
+    const controller = { postMessage: (message, [port]) => requests.push([message, port]) };
+    const reg = { active: controller };
+    w.navigator.serviceWorker = { controller, getRegistration: async () => reg,
+      register: async () => reg, addEventListener() {} };
+    Object.assign(w, { localStorage: s, requestAnimationFrame: fn => frames.push(fn),
+      setTimeout(fn, ms) { timers.push([fn, ms]); }, setInterval() {},
+      MessageChannel: class {
+        constructor() {
+          this.port1 = { close() {} };
+          this.port2 = { postMessage: data => this.port1.onmessage({ data }) };
+        }
+      } });
+    w.runTags(load("index.html"));
+    const run = source => vm.runInContext(source, w);
+    frames.shift()(0); frames.shift()(16);
+    const expire = ms => timers.findLast(t => t[1] === ms)[0]();
+    for (const reply of [null, "busy", "drop-the-bean-v47"]) {
+      run('window.dispatchEvent(new Event("pageshow")); window.dispatchEvent(new Event("pagehide")); render()');
+      assert(!run("save() || makeCode() || buttons.length || levelsReady"));
+      assert.deepEqual([...data], prior);
+      const [message, port] = requests.shift();
+      assert.equal(message, "open-save");
+      if (reply) port.postMessage(reply); else expire(3000);
+      if (!run("levelsReady")) expire(2500);
+    }
+    assert(run("levelsReady && totalStars()===3600 && localStorage.getItem(SAVE_KEY)"));
+    w.dispose();
+  });
+  await check("2. independent writers", () => {
+    const s = storage(), old = legacy(s);
+    old(setup);
+    const key = old("SAVE_KEY"), before = s.getItem(key), good = s.getItem(key+".good");
+    const a = tab(s);
+    a("S.calm=!S.calm; save()");
+    assert.equal(s.getItem(key), before);
+    assert.equal(s.getItem(key+".good"), good);
+    old(first + finish);
+    const b = tab(s);
+    assert(b("totalStars()===3603 || overlay?.choices?.some(g=>starSum(g)===3603)"), "lost the old win");
+    assert.notEqual(a("SAVE_KEY"), key);
+    assert(old("totalStars()===3603"));
+  });
+  await check("2. legacy conflict with inherited marks", () => {
+    const data = new Map(), s = storage(data), old = legacy(s);
+    old(setup);
+    const other = JSON.parse(s.getItem(old("SAVE_KEY")));
+    const winning = { ...other, stars: { ...other.stars, 1225: 3 }, coins: 5025, counts: [1225,3600,0], checksum: 91 };
+    const key = old("conflictPrefix") + "other", pair = JSON.stringify({ local: winning, remote: other });
+    s.setItem(key, pair);
+    const a = tab(s);
+    assert(a("overlay?.choices?.some(g=>starSum(g)===3603)"));
+    assert.equal(s.getItem(key), pair);
+    assert(!a("storedSave(" + JSON.stringify(JSON.stringify(winning)) + ")"));
+  });
+  await check("3. kill before lock", () => {
+    const s = storage(), run = tab(s);
+    run(setup+";"+first+move);
+    assert.equal(run("slides"),57);
+    run("navigator.locks={request:()=>new Promise(()=>{})};"+last);
+    assert.equal(run("saveKeys(pendingPrefix).length"),1);
+    assert.equal(tab(s)("totalStars()"),3603);
+  });
+  await check("3. interrupted legacy journal copy", () => {
+    const s = storage(), old = legacy(s);
+    old(setup + ";" + first + "navigator.locks={request:()=>new Promise(()=>{})};" + finish + ";saveOnHide()");
+    const write = s.setItem;
+    s.setItem = (k, v) => { if (k.includes(".pending.")) throw Error("full"); write.call(s, k, v); };
+    const run = tab(s);
+    assert.equal(run("starSum(readCode(makeCode()))"), 3603);
+    s.setItem = write;
+    assert.equal(tab(s)("totalStars()"), 3603);
+  });
+  await check("4. paid Bell", () => {
+    const s = storage(), old = legacy(s);
+    old(setup + ";window.route="+JSON.stringify(JSON.parse(legacy46("tools/solutions.json"))[1246])+
+      ";startLevel(1246);overlay=null;for(const [id,r,c] of route.slice(0,35)){undoStack.push(snapshot());doStep(beds.find(b=>b.id===id),r,c)} useBell();buyYes();saveProgress()");
+    assert(old("freed && S.coins===4985 && S.spot.undo.length===35"),"Bell setup");
+    const run = tab(s);
+    assert.equal(run("resumeSpot();slides"),35);
+    assert(run("freed && S.coins===4985 && undoStack.length===35 && usedPowerup"));
+    run("restartLevel();goHome()");
+    assert(tab(s)("resumeSpot();undo();freed && slides===35 && S.coins===4985"));
+  });
+  await check("5. full export", () => {
+    const db = database("present"), s = storage(), a = tab(s, Math.random, db);
+    db.drain(); a(setup); db.drain();
+    s.full=true;
+    a(first+finish); db.drain();
+    assert.equal(JSON.parse(db.raw).counts[1],3603);
+    const b=tab(s,Math.random,db); db.drain();
+    assert.equal(b("starSum(readCode(makeCode()))"),3603);
+  });
+  await check("6. actual v46 restore", async () => {
+    const s=storage(), old=legacy(s);
+    old(setup+";window.earlier=makeCode();"+first+finish);
+    await old("useSave(readCode(earlier))");
+    assert.equal(old("totalStars()"),3600);
+    const data = new Map();
+    for (let i = 0; i < s.length; i++) data.set(s.key(i), s.getItem(s.key(i)));
+    const limited = storage(data);
+    limited.full = true;
+    const blocked = tab(limited);
+    assert.equal(blocked("overlay?.choices?.map(starSum).sort().join()"),"3600,3603");
+    limited.full = false;
+    await blocked("useSave(overlay.choices[0])");
+    assert(!tab(limited)("overlay?.choices"));
+    const a=tab(s);
+    assert.equal(a("overlay?.choices?.map(starSum).sort().join()"),"3600,3603");
+    await a("useSave(overlay.choices.find(g=>starSum(g)===3600))");
+    const b=tab(s);
+    assert.equal(b("totalStars()"),3600);
+    assert(!b("overlay?.choices"));
+    await b("useSave(readCode("+JSON.stringify(old("earlier"))+"))");
+    assert.equal(b("totalStars()"),3600);
+  });
+  for (const daily of [false,true]) await check("7. restore during "+(daily?"Daily":"campaign"), async () => {
+    const s=storage(), a=tab(s);
+    a(setup+";startLevel(1225,"+daily+");overlay=null;"+played(1)+";press={id:1}");
+    const b=tab(s);
+    await b("useSave(readCode(makeCode()))");
+    a(played(2,1)+";press=null;goHome();adoptNewSave()");
+    assert(tab(s)("overlay?.choices?.some(g=>g."+ (daily?"dailySpot":"spot")+"?.board.slides===2)"),"lost step 2");
+  });
+  await check("7. archived drag stays decided", async () => {
+    const s = storage(), a = tab(s);
+    a(setup+";"+first+played(1)+";press={id:1}");
+    const b = tab(s);
+    await b("useSave(readCode(makeCode()))");
+    await a("navigator.locks={request:(key,fn)=>Promise.resolve(fn())};"+played(2,1));
+    await a("press=null;goHome();adoptNewSave()");
+    assert(a("overlay?.choices?.length===2"));
+    await a("useSave(overlay.choices[0])");
+    assert(!a("saveKeys(pendingPrefix).length"));
+    assert(!tab(s)("overlay?.choices"));
+  });
+  await check("8. spare after drags", () => {
+    const s=storage(), a=tab(s);
+    a(setup+";"+first+played(29));
+    for(let i=30;i<=39;i++) a(played(i,i-1));
+    for(const k of ["",".good"]) s.setItem(a("SAVE_KEY")+k,"{");
+    assert.equal(tab(s)("S.spot?.board.slides"),39);
+  });
+  await check("9. paint before validation", () => {
+    const s=storage(), frames=[], w=page({style:{width:375,height:812}},load);
+    let reads=0;
+    const get=s.getItem;
+    s.getItem=k=>{if(k.includes(".save.")) reads++; return get(k);};
+    Object.assign(w,{localStorage:s,requestAnimationFrame:fn=>frames.push(fn),setTimeout(){},setInterval(){}});
+    w.runTags(load("index.html"));
+    const run = source=>vm.runInContext(source,w);
+    assert.equal(reads,0);
+    assert(run("!levelsReady && !buttons.length && !save() && !makeCode()"));
+    assert(run("ctx.getImageData(W/2,H/2,1,1).data[3]===255"));
+    frames.shift()(0);
+    assert.equal(reads,0);
+    frames.shift()(16);
+    assert(run("levelsReady"));
+    assert(reads>0);
+    w.dispose();
+  });
+  await check("UI 1. two black beds", () => {
+    const a=tab(storage());
+    a(setup+';window.games=[];for(const [r,c] of [[-1,0],[0,-1]]){startLevel(1225,false,false,true);overlay=null;doStep(beds[0],r,c);saveProgress();games.push(loadSave())}');
+    assert.equal(a("games.map(g=>gameDetail(g,games)).join('|')"),"Black bed · row 4, column 3|Black bed · row 5, column 2");
+  });
+  await check("UI 7. style names", () => {
+    const a=tab(storage());
+    assert.equal(a('S.shop.goal="b_night";gameDetail(S,[S,freshSave()])'),"Goal · Starry night");
+  });
+  if(failures.length) throw Error("Failed: "+failures.join(", "));
+}
+
 (async () => {
+  if (process.argv[2] === "--upgrade") return upgradeChecks();
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
-  if (first === 1) { await ownCatChecks(); await audit(); }
+  if (first === 1) { await ownCatChecks(); await audit(); await upgradeChecks(); }
   for (let seed = first; seed <= last; seed++) {
     try { await simulate(seed); }
     catch (e) { failures.push(seed); if (failures.length <= 5) console.error(seed, e.message); }

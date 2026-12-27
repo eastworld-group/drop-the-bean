@@ -103,19 +103,22 @@
     assert.equal(tookOver, 0, "a broken download replaced the game");
     await run("install");
     assert.equal(tookOver, 1, "a finished download never took over");
-    // One unanswered visible page holds the release for ten minutes.
+    // A silent client can still own an unsaved win, even while frozen.
+    // Finish installation promptly and let the browser wait for close.
     grace = true;
     const tick = async () => {
       while (!expire) await new Promise(resolve => setImmediate(resolve));
       const run = expire; expire = null; run();
       await new Promise(resolve => setImmediate(resolve));
     };
-    tabs = [{ id: "legacy", visibilityState: "visible" }]; expire = null;
+    tabs = [{ id: "legacy", visibilityState: "hidden" }]; expire = null;
     const staged = run("install");
-    for (let i = 0; i < 299; i++) await tick();
-    assert.equal(tookOver, 1);
+    await tick();
+    assert.equal(tookOver, 1, "hidden v46 lost its unsaved win");
     await tick(); await staged;
-    assert.equal(tookOver, 2, "a visible legacy tab held back the update past ten minutes");
+    tabs = [];
+    await run("install");
+    assert.equal(tookOver, 2, "closed game never updated");
     // A saving page can veto activation, then acknowledge without waiting.
     let signal;
     tabs = [{ id: "new", postMessage(message, [port]) {
@@ -137,8 +140,23 @@
       const before = tookOver, waiting = run("install");
       await tick(); assert.equal(tookOver, before);
       tabs = state === "closed" ? [] : [{ id: "a", visibilityState: state === "hidden" ? state : "visible", lifecycleState: state }];
-      await tick(); await waiting; assert.equal(tookOver, before + 1);
+      await tick(); await waiting; assert.equal(tookOver, before + (state === "closed" ? 1 : 0));
     }
+    // A fresh network page must ask the active worker before opening
+    // storage. A different app on the same origin isn't a Bean page.
+    async function permission(other) {
+      let reply, job;
+      tabs = [{ id: "here", url: root }, { id: "news", url: root + "news/" }, ...other];
+      events.message({ data: "open-save", source: tabs[0], ports: [{ postMessage: r => { reply = r; } }],
+        waitUntil: p => { job = p; } });
+      await job;
+      return reply;
+    }
+    assert.equal(await permission([]), cacheName);
+    assert.equal(await permission([{ id: "old", url: root + "index.html?xmas=1" }]), "busy");
+    assert.equal(await permission([{ id: "other", url: root, postMessage(name, [port]) {
+      assert.equal(name, "bean-version"); port.postMessage(cacheName);
+    } }]), cacheName);
     grace = false;
     assert(stores.has("drop-the-bean-v1"));
     await run("activate");
@@ -394,7 +412,8 @@
       win.__errors = [];
       win.addEventListener("error", e => { win.__errors.push(describe(e.error || e.message)); });
       win.addEventListener("unhandledrejection", e => { win.__errors.push("unhandled promise: " + describe(e.reason)); });
-      win.requestAnimationFrame = () => 0;                     // the game's own loop never starts
+      let bootFrames = 2;
+      win.requestAnimationFrame = fn => { if (bootFrames-- > 0) fn(0); };                     // the game's own loop never starts
       win.cancelAnimationFrame = () => {};
       win.AudioContext = undefined; win.webkitAudioContext = undefined;   // no sound at all
       try { win.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) { /* fine */ }
@@ -3946,6 +3965,69 @@
       const old = { ...freshSave(), stars: { 0: 2 }, pawHelp: ["bad"], mem: { 0: null }, room: { own: ["missing"] } };
       this.reset(JSON.stringify(old)); S.shop.goal = "strawberry"; save(); S.calm = true; save();
       if (loadSave().shop.goal !== "strawberry" || !loadSave().calm) return "legacy debris outranked a clean save";
+    },
+  });
+  /* ----- Release 47: startup, interrupted turns and save comparisons ----- */
+  Object.assign(saveFixChecks, {
+    savedBedLabels() {
+      const games = [];
+      S.setup = true;
+      for (const [dr, dc] of [[-1, 0], [0, -1]]) {
+        startLevel(1225, false, false, true); this.closeStartCard();
+        if (!doStep(beds[0], dr, dc)) return "black bed could not move";
+        saveProgress(); games.push(loadSave());
+      }
+      goHome(); overlay = { kind: "loadsave", choices: games, t: 1, delay: 0, at: time - 1 };
+      render();
+      for (const [i, text] of ["Black bed · row 4, column 3", "Black bed · row 5, column 2"].entries())
+        if (overlay.details[i] !== text || !buttons[i]?.label?.includes(text) || buttons[i].h < 48)
+          return "the save button didn't describe " + text;
+      games[0].shop.goal = "b_night"; games[1].shop.goal = "b_rain";
+      if (gameDetail(games[0], games) !== "Goal · Starry night" || gameDetail(games[1], games) !== "Goal · Rainy day")
+        return "room style id shown";
+    },
+    spareDrag() {
+      S.setup = true;
+      startLevel(1225); this.closeStartCard();
+      for (let i = 0; i < 10; i++) {
+        pushUndo(snapshot());
+        if (!doStep(beds[0], i % 2 ? 1 : -1, 0)) return "step failed";
+        saveProgress(true);
+      }
+      for (const key of [SAVE_KEY, SAVE_KEY + ".good"]) localStorage.setItem(key, "{");
+      const p = loadSave().spot;
+      if (p?.board.slides !== 10 || p.undo.length !== 10) return "spare missed completed drag";
+    },
+    stalledWin() {
+      S.setup = true; save();
+      const schedule = window.setTimeout;
+      let warn;
+      try {
+        window.setTimeout = (fn, ms) => { if (ms === 4000) warn = fn; };
+        Object.defineProperty(navigator, "locks", { configurable: true, value: {
+          request: () => new Promise(() => {})
+        } });
+        S.stars[1225] = 3; S.coins += 25; save();
+        warn?.();
+        if (!saveWarned || saveKeys(pendingPrefix).length !== 1) return "no journal or warning";
+        const snapshot = readRecord(localStorage.getItem(saveKeys(pendingPrefix)[0]));
+        if (parseSave(snapshot.body).stars[1225] !== 3) return "missing pending reward";
+      } finally {
+        window.setTimeout = schedule;
+        saveWriters = 0; activeJournal = "";
+      }
+    },
+    readonly46() {
+      localStorage.clear();
+      const base = saveBody({ ...freshSave(), setup: true, coins: 5000 });
+      const body = saveBody({ ...JSON.parse(base), coins: 5025, stars: { 1225: 3 } });
+      localStorage.setItem(legacyKey, base);
+      localStorage.setItem(legacyKey + ".pending.a", JSON.stringify({ base, body }));
+      try {
+        readOnlyTurn();
+        if (loadSave().coins !== 5025 || localStorage.getItem(legacyKey) !== base ||
+            localStorage.getItem(SAVE_KEY)) return "couldn't read a legacy win without writes";
+      } finally { legacyFallback = null; }
     },
   });
   Object.assign(LIB, saveFixChecks);

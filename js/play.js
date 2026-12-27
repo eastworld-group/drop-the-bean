@@ -72,7 +72,7 @@ const confirmingAction = () => overlay?.kind === "buy" || overlay?.kind === "rou
 const noticesPaused = () => turnPrompt() || (!!overlay && overlay.kind !== "roompick");
 // Home preparation and the actual board must agree down to the pixel.
 function boardLayout(index, s) {
-  const { cols, rows, hint } = LEVELS[index];
+  const { cols, rows, hint } = screen === "game" && levelIndex === index && L || LEVELS[index];
   const height = H - s.t - s.b, side = W > H;
   const min = rows === 8 ? 44 : 48;
   const column = Math.min(380, Math.max(316, W * .42), W - 32 - cols * min);
@@ -244,7 +244,7 @@ function startLevel(i, asDaily, resume = false, replace = false) {
   dragChanged = false; assist = null; peekLeft = 0; recovery = null; pendingSteps = []; lastSafe = null;
   rescued = new Set(); avoid = null;
   finished = false;
-  levelIndex = i; L = LEVELS[i]; isDaily = !!asDaily; slides = 0;
+  levelIndex = i; L = resume && old?.original ? spotMap(old) : LEVELS[i]; isDaily = !!asDaily; slides = 0;
   rows = L.rows; cols = L.cols;
   arrowLesson = L.hint === "h_oneway" && learning() ? -1 : -2;
   rugs = Array.from(L.map.join(""), rugColor);
@@ -424,6 +424,7 @@ function saveProgress(checkpoint = false) {
     S[spotKey(isDaily)] = {
       level: levelIndex, version: spotVersion(levelIndex), daily: isDaily, day: isDaily ? todayKey() : undefined,
       timer: attemptTimer, timeLeft, snoozed, usedPowerup, ...funState(),
+      ...(L !== LEVELS[levelIndex] ? { original: L } : {}),
       restart: restartBefore || undefined,
       peekLeft: peekLeft || undefined,
       board: snapshot(), undo: undoStack.slice(-SPOT_UNDO),

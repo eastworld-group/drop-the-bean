@@ -2392,7 +2392,7 @@ function gameDetail(game, choices) {
   }
   if (differs(g => g.shop.goal)) {
     const id = game.shop.goal;
-    return id ? "Goal · " + t((roomItem(id) ? "ri_" : HATS.some(h => h.id === id) ? "hat_" :
+    return id ? "Goal · " + t((styleById(id) ? "st_" : roomItem(id) ? "ri_" : HATS.some(h => h.id === id) ? "hat_" :
       NECKS.some(n => n.id === id) ? "neck_" : "") + id) : "No goal";
   }
   for (const spot of ALL_SPOTS) if (differs(g => g.room.put[spot]))
@@ -2413,6 +2413,22 @@ function gameDetail(game, choices) {
   }
   if (differs(g => g.daily.last)) return game.daily.last ? "Daily nap · " + game.daily.last : "No Daily nap yet";
   if (differs(g => g.daily.pick)) return game.daily.pick == null ? "No Daily nap picked" : "Daily nap · Level " + (game.daily.pick + 1);
+  for (const k of ["spot", "dailySpot"]) {
+    const p = game[k];
+    if (!p || differs(g => g[k]?.level) || differs(g => g[k]?.original?.map.join(""))) continue;
+    const layers = bedLayers(spotMap(p));
+    for (const [id, layer] of layers.entries()) {
+      const bed = g => g[k].board.beds.find(b => b.id === id);
+      const b = bed(game);
+      if (!differs(g => bed(g)?.r) && !differs(g => bed(g)?.c)) continue;
+      const hero = ownId(game.hero) ? "k" : game.hero;
+      const color = layer.color === "k" ? hero : layer.color === hero ? "k" : layer.color;
+      const name = (k === "dailySpot" ? "Daily · " : "") + coatName(color) + " bed";
+      if (!b) return name + " · All tucked in";
+      const [r, c] = layer.cells.slice().sort(([y,x],[v,u]) => y-v || x-u)[0];
+      return name + " · row " + (b.r+r+1) + ", column " + (b.c+c+1);
+    }
+  }
   const p = game.spot || game.dailySpot;
   return p ? counted(p.board.catsLeft || 0, "cat") + " left" : counted(game.purr, "purr");
 }
@@ -2479,8 +2495,8 @@ function drawLoadCard() {
   backupLimits(y + 169, cw - 20);
   if (o.error) fitLabel(o.error, W / 2, y + 209, 14, cw - 16, INK, 800);
   const by = y + 226 - cardFoot();
-  pillButton(x + 28, by, cw - 56, 46, t("load_yes"), () => useSave(o.got), true);
-  pillButton(x + 28, by + 56, cw - 56, 40, t("load_no"), () => { overlay = null; }, false);
+  pillButton(x + 28, by, cw - 56, 48, t("load_yes"), () => useSave(o.got), true);
+  pillButton(x + 28, by + 56, cw - 56, 48, t("load_no"), () => { overlay = null; }, false);
   if (o.saving || time - o.at < 0.3) buttons = [];           // no accidental double tap
 }
 
