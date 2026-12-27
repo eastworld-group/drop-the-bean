@@ -75,8 +75,7 @@ function menuTitle(text, width = W - 224) {
   fitLabel(text, W / 2, topY + 24, 24, width, INK, 900);
 }
 // A round cushion. "cols": its edge, top and middle colors (orange unless given).
-// Lit from the upper left like the puzzle beds: a round roll, a stitched
-// groove and a soft top. Painted once for each size and color.
+// A stitched top and a single band of piping.
 const cushionArt = new Map();
 function cushion(x, y, s, cols) {
   const [edge, top, mid] = cols || ["#B9590A", "#FF8A1F", "#FFE3B8"], dpr = cv.width / W || 1;
@@ -89,16 +88,13 @@ function cushion(x, y, s, cols) {
     const g = art.getContext("2d"), k = size;
     g.translate(art.width / 2, art.height / 2 - k * .03);
     const ring = (dy, rx, ry, fill) => { g.beginPath(); g.ellipse(0, k * dy, k * rx, k * ry, 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
-    const light = (x0, y0, x1, y1, ...stops) => { const p = g.createLinearGradient(x0 * k, y0 * k, x1 * k, y1 * k); stops.forEach((c, i) => p.addColorStop(i / (stops.length - 1), c)); return p; };
     ring(.08, .63, .30, "rgba(20, 28, 90, 0.18)");
-    ring(.035, .62, .30, light(-.5, 0, .5, .2, edge, mix(edge, INK, .22)));
-    ring(0, .605, .275, light(-.4, -.25, .35, .28, mix(top, "#FFFFFF", .42), top, mix(top, edge, .55)));
+    ring(.035, .62, .30, edge);
+    ring(0, .605, .275, top);
     ring(-.004, .50, .212, mix(top, edge, .62));
-    ring(.006, .487, .20, light(-.35, -.18, .3, .2, mix(mid, top, .30), mid, mix(mid, "#FFFFFF", .6)));
+    ring(.006, .487, .20, mid);
     g.beginPath(); g.ellipse(0, k * .004, k * .452, k * .175, 0, 0, Math.PI * 2);
     g.setLineDash([k * .022, k * .018]); g.lineCap = "round"; g.lineWidth = k * .007; g.strokeStyle = mix(top, edge, .35); g.stroke();
-    g.setLineDash([]); g.beginPath(); g.ellipse(0, -k * .012, k * .555, k * .243, 0, Math.PI * 1.08, Math.PI * 1.52);
-    g.lineWidth = k * .018; g.strokeStyle = "rgba(255,255,255,.55)"; g.stroke();
     cushionArt.set(id, art);
   }
   const w = art.width / size * s, h = art.height / size * s;
@@ -1106,8 +1102,6 @@ function homeSupport(cx, y, s, hop, land, b, pose, scale = homeScale(cx,y-.4*s,s
   if (q?.scratch && !S.calm) matCloth(s, q, b.now - (b.reaction?.zone === "mat" || !b.action ? b.reaction?.at ?? b.now : b.action.at));
   ctx.restore();
   contactShadow(cx + (pose?.root || 0)*scale, y + drop - .018*s, scale*(32+8*(pose?.gait || 0)), scale*5.8, hop / 7);
-  if (pose && q?.knead) for (const p of pose.legs) if (p.front && p.y > -5)
-    contactShadow(cx+p.x*scale,y+drop,10*scale,4*scale,0,Math.min(1,p.y+5));
   return drop;
 }
 function purrShift(age) {

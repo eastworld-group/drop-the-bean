@@ -633,7 +633,7 @@ const CatRig = (() => {
   function painter(ctx){
     const oval=(x,y,w,h,a=0)=>{ctx.beginPath();ctx.ellipse(x,y,w,h,a,0,PI*2);};
     const brush={
-      ctx,oval,catDyes:[],
+      ctx,oval,
       rr(x,y,w,h,r){ctx.beginPath();addRR(x,y,w,h,r,ctx);},
       twinkle:(x,y,r)=>twinkle(x,y,r,ctx),
       rim(extra=1.35){ctx.save();ctx.strokeStyle="#FFF1DD";ctx.lineWidth+=extra;ctx.stroke();ctx.restore();},
@@ -660,22 +660,13 @@ const CatRig = (() => {
       }
     };
     const palettes=new WeakMap();
-    const chin=catShadeAt(0,-5,14,brush),left=catShadeAt(-11,14,5.5,brush),right=catShadeAt(11,14,5.5,brush);
-    function palette(C,key){
-      if(palettes.has(C))return palettes.get(C);
-      const paint=catPaint(C,1,key,brush);
-      if(C.otherEye&&C.otherEye!==C.eye)paint.otherIris=catPaint({...C,eye:C.otherEye},1,key,brush).iris;
-      if(C.custom){
-        const dye=color=>catStops(ctx.createLinearGradient(0,29,0,41),
-          0,mix(color,"#FFF5DB",.26),.35,color,1,mix(color,"#7778AD",.31));
-        paint.paw=dye(C.front);paint.rear=dye(C.rear);
-        if(C.belly&&C.belly!==C.light)paint.bib=catPaint({...C,light:C.belly},1,key,brush).bib;
-      }
-      palettes.set(C,paint);return paint;
+    function palette(C){
+      if(!palettes.has(C))palettes.set(C,catPaint(C));
+      return palettes.get(C);
     }
-    function markings(C,r,paint){
-      if(!C.custom||C.mark==="tux")catMarkings(ctx,C,r,paint.muzzle,paint);
-      else if(C.mark==="tabby")catMarkings(ctx,C,r,"transparent",paint);
+    function markings(C,r){
+      if(!C.custom||C.mark==="tux")catMarkings(ctx,C,r,C.light);
+      else if(C.mark==="tabby")catMarkings(ctx,C,r,"transparent");
       else if(typeof makerMask==="function")makerMask(ctx,C);
       else{
         // Plain published records can also be displayed without the editor.
@@ -717,7 +708,7 @@ const CatRig = (() => {
       ctx.globalAlpha*=q.neckAlpha;
       ctx.translate(m.x,m.y);ctx.rotate(m.angle);
       const dir=q.facing;
-      drawNeck(id,0,-m.size,m.size,front,q.gait,dir,-q.roll*.3+(q.follow?.neck||0),0,0,1,0,brush);
+      drawNeck(id,0,-m.size,m.size,front,q.gait,dir,-q.roll*.3+(q.follow?.neck||0),0,0,0,brush);
       ctx.restore();
     }
     function fill(p,c){ctx.fillStyle=c;ctx.fill(p);}
@@ -738,16 +729,17 @@ const CatRig = (() => {
       if(under){
         ctx.lineWidth=2.7;ctx.strokeStyle=C.dark;ctx.stroke();ctx.restore();return;
       }
-      ctx.fillStyle=paint.fur;ctx.fill();
+      ctx.fillStyle=C.fur;ctx.fill();
       ctx.save();ctx.clip();ctx.save();ctx.translate(5*q.yaw,0);
       if(q.mirrored)ctx.scale(-1,1);
-      markings(C,r,paint);ctx.restore();
+      markings(C,r);ctx.restore();
       if(q.mirrored&&C.mark==="patch"){
-        ctx.save();ctx.scale(-1,1);catEars(ctx,C,rx,rh,r,false,true,x,h);ctx.restore();
-      }else catEars(ctx,C,x,h,r,false,true,rx,rh);
-      if(catHairs)catFurTicks(ctx,catHairs.cheeks,!!paint.patch||C.mark==="calico");
+        ctx.save();ctx.scale(-1,1);catEars(ctx,C,rx,rh,r,false,x,h);ctx.restore();
+      }else catEars(ctx,C,x,h,r,false,rx,rh);
       ctx.restore();
       catHead(ctx,x,h,r,false,C.mark==="patch",rx,rh);
+      // A fine fold under the chin. Only the outer silhouette gets the full pen.
+      ctx.strokeStyle=paint.black?"#77738A":C.dark;ctx.lineWidth=1.45;ctx.stroke();
       // Exclude the neck from the inside half of the exact head stroke.
       // Work in cat space for the overlap mask, then resume skull space.
       ctx.save();
@@ -832,12 +824,12 @@ const CatRig = (() => {
       }
       ctx.strokeStyle=wool;ctx.lineWidth=1.45;ctx.stroke();
     }
-    function coat(q,p,C,paint,dress){
+    function coat(q,p,C,dress){
       const a=q.body,w=(a[18]-a[0])/50,h=(a[25]-a[7])/42;
       const cx=(a[18]+a[0])/2,cy=(a[25]+a[7])/2;
       ctx.save();ctx.clip(p);ctx.translate(cx,cy);
       ctx.transform(w,0,q.stand*.4,h,0,0);
-      ctx.fillStyle=dress?"#df3045":paint.body;ctx.fillRect(-54,-50,108,100);
+      ctx.fillStyle=dress?CAT_CLOTH.sweater:C.fur;ctx.fillRect(-54,-50,108,100);
       if(dress)knit(q,w,h);
       else{
         ctx.save();if(q.mirrored)ctx.scale(-1,1);
@@ -852,60 +844,51 @@ const CatRig = (() => {
         if(C.custom?C.belly&&C.belly!==C.fur:C.mark!=="tabby"&&C.mark!=="patch"){
           const bib=C.mark==="tux"||C.stripe;
           ctx.save();ctx.translate(14*q.gait*q.facing-10*q.curl-5*q.loaf,1);
-          ctx.beginPath();ctx.ellipse(0,0,bib?13:15,bib?18.9:15.3,0,0,2*PI);ctx.fillStyle=paint.bib;ctx.fill();ctx.restore();
-        }
-        if(ctx.globalAlpha===1){
-          ctx.fillStyle=chin;ctx.fillRect(-14,-19,28,28);
-          ctx.fillStyle=left;ctx.fillRect(-17,8,12,12);
-          ctx.fillStyle=right;ctx.fillRect(5,8,12,12);
+          ctx.beginPath();ctx.ellipse(0,0,bib?13:15,bib?18.9:15.3,0,0,2*PI);ctx.fillStyle=C.belly||C.light;ctx.fill();ctx.restore();
         }
       }
       ctx.restore();
     }
-    function legBase(q,p,C,paint,dress){
+    function legBase(q,p,C,dress){
+      if(!dress||!p.front){fill(p.shape,C.fur);return;}
       const a=q.body,w=(a[18]-a[0])/50,h=(a[25]-a[7])/42;
       const cx=(a[18]+a[0])/2,cy=(a[25]+a[7])/2;
       ctx.save();ctx.clip(p.shape);ctx.translate(cx,cy);
       ctx.transform(w,0,q.stand*.4,h,0,0);
-      ctx.fillStyle=dress&&p.front?"#df3045":paint.body;ctx.fillRect(-115,-115,230,230);
-      if(dress&&p.front){
-        const seat=1-max(q.sideLie,q.gait,q.stand,q.loaf,q.curl,p.fold,q.foreground||0);
-        if(seat>0){ctx.globalAlpha*=seat;knit(q,w,h);}
-      }
+      ctx.fillStyle=CAT_CLOTH.sweater;ctx.fillRect(-115,-115,230,230);
+      const seat=1-max(q.sideLie,q.gait,q.stand,q.loaf,q.curl,p.fold,q.foreground||0);
+      if(seat>0){ctx.globalAlpha*=seat;knit(q,w,h);}
       ctx.restore();
     }
     function limbInk(q,p,C,paint,dress,footOnly=false){
       const {x,y,front,far}=p;
       ctx.save();
-      const shade=far?q.gait:0, wipe=far?0:q.wipe;
-      if(!footOnly)legBase(q,p,C,paint,dress&&!wipe&&q.neckAlpha===1);
-      if(front&&far&&q.stand)fill(p.shape,"rgba(22,17,41,"+(.11*q.stand)+")");
-      if(shade){ctx.globalAlpha*=shade;fill(p.shape,!dress&&C.mark==="tux"?"#4e4d65":"rgba(44,33,77,.25)");ctx.restore();ctx.save();}
+      const wipe=far?0:q.wipe;
+      if(!footOnly)legBase(q,p,C,dress&&!wipe&&q.neckAlpha===1);
       if(dress&&front&&!footOnly){
         ctx.save();ctx.clip(p.shape);ctx.globalAlpha*=q.neckAlpha;
-        if(!wipe&&q.neckAlpha<1){ctx.fillStyle="#db2e48";ctx.fillRect(-115,-115,230,230);}
+        if(!wipe&&q.neckAlpha<1){ctx.fillStyle=CAT_CLOTH.sweater;ctx.fillRect(-115,-115,230,230);}
         const dx=x-p.a.x,dy=y-p.a.y,len=hypot(dx,dy)||1;
         const cuff=7+10*wipe;
         // Roll the sleeve up for a wipe so fur passes over the closed lid.
         ctx.translate(x-cuff*dx/len,y-cuff*dy/len);ctx.rotate(Math.atan2(dy,dx));
-        if(wipe){ctx.fillStyle="#db2e48";ctx.fillRect(-60,-25,60,50);}
+        if(wipe){ctx.fillStyle=CAT_CLOTH.sweater;ctx.fillRect(-60,-25,60,50);}
         brush.rr(-1.8,-7,3.6,14,1);brush.fs("#fff1d8","#962337",1);
         ctx.fillStyle="#e6b599";
         for(let i=-4;i<=4;i+=2.7)ctx.fillRect(-1.32,i,2.64,.76);
         ctx.restore();
       }
-      line(p.foot,"rgba(34,28,60,.4)",1.6);fill(p.foot,front?C.front:C.rear);
+      const paw=front?C.front:C.rear;
+      line(p.foot,paint.black?"#77738A":"rgba(34,28,60,.55)",2.2);fill(p.foot,paw);
       ctx.clip(p.foot);
       ctx.translate(x,y);ctx.rotate(p.angle);ctx.translate(0,-35);
-      ctx.fillStyle=front?paint.paw:paint.rear||paint.paw;ctx.fillRect(-10,27,20,17);
-      if(shade){ctx.fillStyle="rgba(44,33,77,"+(.32*shade)+")";ctx.fillRect(-10,27,20,17);}
-      ctx.strokeStyle="rgba(30,24,44,.43)";ctx.lineWidth=1.1;
+      ctx.strokeStyle=paw===makerFur.Black?"#948CA2":"rgba(30,24,44,.43)";ctx.lineWidth=1.1;
       for(const u of [-2,2]){ctx.beginPath();ctx.moveTo(u,37.1);ctx.lineTo(u+.1,40);ctx.stroke();}
       ctx.restore();
     }
     function tailInk(q,C,paint){
       const a=q.tail;
-      fill(q.plume,C.tail||C.fur);
+      fill(q.plume,paint.tail);
       if(C.tip||C.stripe||C.mark==="tabby"){
         ctx.save();ctx.clip(q.plume);
         const rev=P();rev.moveTo(a[12],a[13]);rev.bezierCurveTo(a[10],a[11],a[8],a[9],a[6],a[7]);
@@ -927,15 +910,15 @@ const CatRig = (() => {
         ctx.restore();
       }
     }
-    function render({q,key,C,shape,mount,outfit}){
-      const paint=palette(C,key);
+    function render({q,C,shape,mount,outfit}){
+      const paint=palette(C);
       const body=bodyPath(q.body);q.plume=tailPath(q.tail);
       const {hat,neck}=outfit,garment=neck==="sweater";
       q.neckAlpha=outfit.neckAlpha??1;
       ctx.lineJoin=ctx.lineCap="round";
       // For round joins dilation distributes over union. All dark edges go
       // down first. Opaque interiors erase every internal overlap.
-      line(q.plume,C.dark,3.37);line(body,C.dark,4.7);fill(body,C.dark);
+      line(q.plume,C.dark,4.7);line(body,C.dark,4.7);fill(body,C.dark);
       for(let i=0;i<4;i++){
         const p=q.legs[i];limb(q,p,i);if(!p.visible)continue;
         line(p.shape,C.dark,4.7);line(p.foot,C.dark,4.7);
@@ -946,9 +929,9 @@ const CatRig = (() => {
       // crosses the breastbone only as the body faces the viewer.
       for(const p of q.legs)if(p.visible&&(!p.front||p.far&&(q.gait||q.stand)||q.loaf||q.curl))
         limbInk(q,p,C,paint,garment);
-      if(garment&&q.neckAlpha<1)coat(q,body,C,paint,false);
+      if(garment&&q.neckAlpha<1)coat(q,body,C,false);
       ctx.save();if(garment)ctx.globalAlpha*=q.neckAlpha;
-      coat(q,body,C,paint,garment);ctx.restore();
+      coat(q,body,C,garment);ctx.restore();
       for(const i of [2,3,0,1]){
         const p=q.legs[i];if(!p.visible)continue;
         const show=p.front?(1-ease(q.loaf+q.curl,p.far?.08:.48,p.far?.52:.99))*(p.far?1-ease(max(q.gait,q.stand),.14,.63):1):
@@ -968,7 +951,7 @@ const CatRig = (() => {
         limbInk(q,p,C,paint,garment,!p.front&&(q.stand>0||garment));
         ctx.restore();
       }
-      const fold=C.mark==="tux"?"rgba(175,177,201,.42)":"rgba(58,34,78,.3)";
+      const fold=paint.black?"rgba(175,177,201,.42)":"rgba(58,34,78,.3)";
       const seat=1-max(q.sideLie,q.stand,q.gait,q.curl,q.loaf);
       if(q.sideLie){
         ctx.save();ctx.globalAlpha*=q.sideLie;
@@ -995,17 +978,13 @@ const CatRig = (() => {
         crease(fold,1.2,-37,-47+7*q.drag,-30,-44+9*q.drag,-24,-58+3*q.drag);ctx.restore();
       }
       ctx.restore();
-      // Contact shadow cast by the chin, clipped to the chest only.
-      ctx.save();ctx.clip(body);ctx.translate(q.head.x,q.head.y);
-      ctx.rotate(q.roll);ctx.scale(1,.38);ctx.translate(0,68);
-      ctx.fillStyle=chin;ctx.scale(1.55,1.5);ctx.fillRect(-14,-19,28,28);ctx.restore();
       if(q.curl||q.loaf){
         // Keep the round silhouette. Let the root disappear under the
         // haunch and the tip settle alongside the folded front paws.
         ctx.save();ctx.clip(body);ctx.globalAlpha*=ease(max(q.loaf,q.curl),.22,.93);
         ctx.beginPath();ctx.moveTo(-50,-30);ctx.quadraticCurveTo(14,-23,46,-20);
         ctx.lineTo(48,4);ctx.lineTo(-50,4);ctx.clip();
-        ctx.strokeStyle=C.mark==="tux"?"#69647b":C.dark;ctx.lineWidth=1.65;ctx.stroke(q.plume);
+        ctx.strokeStyle=paint.black?"#77738A":C.dark;ctx.lineWidth=1.65;ctx.stroke(q.plume);
         tailInk(q,C,paint);ctx.restore();
       }
       trim(q,neck,mount,false);
@@ -1027,7 +1006,7 @@ const CatRig = (() => {
         ctx.save();ctx.translate(q.head.x,q.head.y);ctx.rotate(q.roll);
         if(q.mirrored)ctx.scale(-1,1);
         ctx.globalAlpha*=outfit.hatAlpha??1;
-        drawHat(hat,0,0,27,0,-.09*q.roll+(q.follow?.hat||0),1,brush);ctx.restore();
+        drawHat(hat,0,0,27,0,-.09*q.roll+(q.follow?.hat||0),brush);ctx.restore();
       }
       return q;
     }

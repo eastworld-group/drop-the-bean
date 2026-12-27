@@ -3115,7 +3115,8 @@ async function allocation(ref,i) {
       includeObjectsCollectedByMajorGC:true,includeObjectsCollectedByMinorGC:true});
     for(let j=0;j<500;j++) draw();
     const {profile}=await post("HeapProfiler.stopSampling");
-    const costs={};
+    // Native samples can be named "toString". Count them as numbers too.
+    const costs=Object.create(null);
     function visit(n) {
       const k=n.callFrame.functionName;
       costs[k]=(costs[k]||0)+n.selfSize/512000;
@@ -3251,14 +3252,16 @@ if (process.argv[2]==="--light-bench") {
   const cats = game(null,canvas);
   cats.lighting(name=>{
     if (name === "Bean" || name === "Bean  /  mirrored") {
-      const red = x => ctx.getImageData(x,120,1,1).data[0];
-      assert(red(150) > red(250)+15,name+" needs light on world left");
+      for (const x of [150,250]) {
+        const fur = ctx.getImageData(x,120,1,1).data;
+        assert.deepEqual([...fur],[44,44,58,255],name+" solid coat at "+x);
+      }
     }
   });
-  const cold = gradients;
+  assert.equal(gradients,0,"initial cat gradients");
   cats.lighting(()=>{});
-  assert.equal(gradients,cold,"warm cat gradients");
-  console.log(cold+" initial gradients, none on repeat");
+  assert.equal(gradients,0,"warm cat gradients");
+  console.log("Solid coats, zero gradients on initial and repeat draws");
 
   // Alternate the order of the two revisions over the same warmed scenes
   // to share any load or clock-speed changes. Readback forces raster work.

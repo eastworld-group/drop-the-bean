@@ -18,16 +18,16 @@
       "sha256": "e2375ec39125e94b67c8b40e0060037aab6434238c0d94f332a25e588e6256fe"
     },
     "js/cat-maker.js": {
-      "size": 32115,
-      "sha256": "08fd52b60d6787f286eb4928f72e0baa0dea5b931b6888bb001c9a47ccebff57"
+      "size": 32059,
+      "sha256": "0afcc70993547a28064b1e8e1f76ad99a17e82067e518fb8bd1d40f2919f37b0"
     },
     "js/core.js": {
       "size": 178250,
       "sha256": "3f845c3fe46019b438b12494f6d7bdd24cd746bc0ecc72dcca94d7ca91d8c5bb"
     },
     "js/art.js": {
-      "size": 153518,
-      "sha256": "a03ab027af864674cadbb449a3acf02fa6206e0323fde8eff725ad5e215a7ae3"
+      "size": 144100,
+      "sha256": "8bd84f84a0ed3b94e02ae72c771d4209ec8330fc581a5870ff3ddc152de1f548"
     },
     "js/board-art.js": {
       "size": 15672,
@@ -38,20 +38,20 @@
       "sha256": "8a5ac99c111789d2856855ebe5b9a26a358109c13fa4fc2f3114769adfa71e36"
     },
     "js/screens.js": {
-      "size": 244202,
-      "sha256": "5c667a138509106629a4202600992179ca9974e5981e6a37a98dff90668e9836"
+      "size": 243371,
+      "sha256": "146dd59fba011d3e8f560e8fc9a9165f9ce4fcecca1616c8ea4660235fd744f6"
     },
     "js/fun.js": {
       "size": 17579,
       "sha256": "8625d9a912e0573be8bc7f27cd149a28fd3d1d2f0412c637a4686f3694ea50c3"
     },
     "js/room.js": {
-      "size": 230938,
-      "sha256": "891c4a1dea401f2ad725e5df431245ebd318db7177ef2e5786885fc36a451bd8"
+      "size": 230555,
+      "sha256": "fee943941bf9fa8c5ccd0824be8a34308c530f4cf3f93f610b3ae941b85c8c06"
     },
     "js/cat-rig.js": {
-      "size": 51223,
-      "sha256": "b4c8d13fbe2837ea8a0982c4bfce7649ec6b3a43d4aa27a8d75f6487ec880cc1"
+      "size": 49795,
+      "sha256": "e658e6f93761466dbd877e16b16c1038be2d5006529f1bfe265ded5842645b96"
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -66,8 +66,8 @@
       "sha256": "7942ffb65ad8a3f951c637476a2c569828681ba24c8eaa3516b00d4e1cfc6794"
     },
     "js/garden-things.js": {
-      "size": 19354,
-      "sha256": "4803b890cd17128f2f1e9d5ebfbcd4145ac8585913f99dbb4628030d84be67d6"
+      "size": 19323,
+      "sha256": "68939eee21fb8950d81d7cc9faa5c932c1416aeee73a6e189883bd2516ca8a57"
     },
     "js/notes.js": {
       "size": 9485,
