@@ -34,6 +34,7 @@ function good(res, url) {
 const MANIFEST = "release-manifest.json";
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 const MANIFEST_HASH = "78e5305d2071d733cb98ad52b093e7dcb62977cd998f343f9affea8e91d127ec";
 =======
 const MANIFEST_HASH = "5cf3269bbb992385163cf08d13666483fea4e34ef64778ee7d58db6270d63493";
@@ -41,6 +42,9 @@ const MANIFEST_HASH = "5cf3269bbb992385163cf08d13666483fea4e34ef64778ee7d58db627
 =======
 const MANIFEST_HASH = "d88cabd5a91e69f3c52d562a938aadee34a063cd3f4ab5fb49ba09086218151a";
 >>>>>>> codex-maker
+=======
+const MANIFEST_HASH = "98068af413892acdf91c5edfb498001f5b3b210ebf5a473f5e4ab0bca9cc1462";
+>>>>>>> codex-clear3
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));

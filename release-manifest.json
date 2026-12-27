@@ -28,8 +28,13 @@
     },
     "js/core.js": {
 <<<<<<< HEAD
+<<<<<<< HEAD
       "size": 149572,
       "sha256": "5527a6458d679d4faae7fc37a4638a7f33d62354fd911c870e039dc8d99599dc"
+=======
+      "size": 148864,
+      "sha256": "411ddac12169236ebfcdd26a799b8d0b481d149533e4c40343f2ecf3f50323e3"
+>>>>>>> codex-clear3
     },
     "js/art.js": {
       "size": 151046,
@@ -48,6 +53,7 @@
       "sha256": "43762c442b2687b96da48d6be2dbb12d0ed6d7514ae37273a4dc55ad5f623997"
     },
     "js/play.js": {
+<<<<<<< HEAD
       "size": 75684,
       "sha256": "13d3c9732ef9843af5d08ece1e127cc6fde025838179b54d4c398cd816097703"
     },
@@ -66,6 +72,22 @@
     "js/cat-rig.js": {
       "size": 44990,
       "sha256": "bf2aa1c141fd4d532fa49ce005a3bc588033c2a655dd91350428ee59ecf4e079"
+=======
+      "size": 80059,
+      "sha256": "f46d37e76ec0e4973483d9cefbf14d115df6d8cd55bcef1cd02027b1d236be76"
+    },
+    "js/screens.js": {
+      "size": 220000,
+      "sha256": "cec98608bc48565e68b2e159a5ee7cb0101d7c51debddbf4a72ce965a555190c"
+    },
+    "js/fun.js": {
+      "size": 18174,
+      "sha256": "17a1cbddccc21303e822bf220be4fb75dd055c3df358517c3b3c2f749d122afd"
+    },
+    "js/room.js": {
+      "size": 217380,
+      "sha256": "b74533bb6c2d6c51d05f1f60ddfd9c1259e8529f60cab922c74e174b726a626c"
+>>>>>>> codex-clear3
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -88,6 +110,7 @@
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
+<<<<<<< HEAD
       "size": 30036,
       "sha256": "3c4b78f0e49b24de8acf55d9e4e8ecc8a30fd19c9f127bc914e2d044a634ed37"
     },
@@ -98,6 +121,18 @@
     "js/main.js": {
       "size": 34587,
       "sha256": "38d7a0a5e752e8c31f2ee742570c0a6f8562ac255607379b4e2627f2c89dc8f6"
+=======
+      "size": 30991,
+      "sha256": "f07e2ba013183fcdb0d451d699accd3cdb55b20c410f367cc2dcd3234459299a"
+    },
+    "js/access.js": {
+      "size": 31755,
+      "sha256": "a23447c9db3efb978d6abbfbd17dae8b0bf52f3e875611cbc47e52cdcba33662"
+    },
+    "js/main.js": {
+      "size": 33756,
+      "sha256": "c939e558fd40cc4b9df48d2d5145e45abbff388970dfeb48942230939bc8abc4"
+>>>>>>> codex-clear3
     },
     "manifest.webmanifest": {
       "size": 488,

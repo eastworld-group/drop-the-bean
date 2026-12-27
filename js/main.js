@@ -333,7 +333,6 @@ function update(dt) {
   if (screen === "chapters") chaptersUpdate(dt);
   if (screen === "shop") shopUpdate(dt);
   if (overlay?.kind === "win") {
-    noticeFavorite(overlay);
     if (S.calm) leaving.length = popups.length = 0;
   }
   if (screen !== "game") {
@@ -569,7 +568,7 @@ function switchSavedGame(game, card = null) {
   if (hadIntro) introduced = S;
   buttons = [];
   opening = drag = press = rowDrag = shopDrag = chapDrag = assist = aim = thinking = stuckJob = null;
-  purchase = discovery = tapPulse = exitFrame = toastMsg = tryOn = homeFavorite = null;
+  purchase = discovery = tapPulse = exitFrame = toastMsg = tryOn = goalCache = null;
   overlay = card;
   paused = timerOn = catFromShop = chapVisited = false;
   page = -1; albumPage = 0; shopTry = {};

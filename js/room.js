@@ -35,6 +35,10 @@ Object.assign(WORDS.en, {
   ri_s_books: "Books", ri_s_jar: "Treat jar", ri_s_vine: "Trailing plant", ri_s_trophy: "Gold trophy",
   ri_h_lantern: "Paper lantern", ri_h_plant: "Hanging plant", ri_h_mobile: "Star mobile",
   ri_l_cactus: "Little cactus", ri_l_flower: "Sunflower", ri_l_fishbowl: "Fish bowl",
+  ri_p_lake: "Moon lake", ri_h_moons: "Moon chimes", ri_s_sky: "Star jars",
+  ri_m_star: "Star lamp", ri_u_dusk: "Twilight rug", ri_d_night: "Night bowl",
+  ri_p_berry: "Berry patch", ri_h_berries: "Berry chimes", ri_s_jam: "Jam jars",
+  ri_m_berry: "Berry lamp", ri_u_berry: "Berry rug", ri_d_berry: "Berry bowl",
   ri_m_round: "Round lamp", ri_m_tall: "Tall lamp", ri_m_mush: "Mushroom lamp",
   ri_t_fern: "Fern", ri_t_snake: "Snake plant", ri_t_leaf: "Big leaf plant", ri_t_banana: "Banana plant",
   ri_r_small: "Small cat tree", ri_r_tall: "Tall cat tree", ri_r_castle: "Cat castle",
@@ -47,11 +51,11 @@ Object.assign(WORDS.en, {
   room_0: "Bedroom", room_1: "Kitchen", room_2: "Garden", room_locked: "The {0} opens after level {1}",
   gift_week: "Gift week", gift_from: "A gift from {0}!", gift_day: "Day {0} of 7", gift_big: "Day 7: a big gift!",
   gift_coins: "+{0} coins", gift_pu: "1 {0}", gift_item: "For your room: {0}", gift_item_tip: "Tap Decorate in the {0} to put it out.",
-  cal_title: "Gift week", cal_day: "Day {0}", cal_today: "Today", cal_next: "Tomorrow",
-  cal_tip: "Win the Daily nap and your cat brings a gift.", cal_tip2: "Missed a day? Your week waits. Day 7 is a big one.",
+  cal_title: "Gift week", cal_day: "Day {0}", cal_today: "Today", cal_next: "Next",
+  cal_tip: "Win a Daily nap for a gift. Miss a day and your gifts will wait.",
   open_gift: "Tap the gift",
   decorate: "Decorate", style: "Style", style_of: "{0} style", style_mix: "Now: your own mix",
-  try_tip: "Tap to see it here", try_buy: "Tap again to buy",
+  try_tip: "Try or place a piece.", try_buy: "Tap to buy and place.",
   st_b_cozy: "Cozy", st_b_rain: "Rainy day", st_b_sunset: "Pink sunset", st_b_night: "Starry night", st_b_spring: "Spring",
   st_k_sunny: "Sunny", st_k_mint: "Mint", st_k_picnic: "Picnic", st_k_lemon: "Lemon", st_k_brick: "Warm brick",
   st_g_sunny: "Sunny", st_g_clover: "Clover", st_g_sunset: "Sunset", st_g_night: "Starry night", st_g_rainbow: "Rainbow",
@@ -864,6 +868,107 @@ const THINGS = {
     ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.5 + 0.5 * Math.abs(wob(2.2)); twinkle(-20, -26, 4); twinkle(22, -6, 3); ctx.globalAlpha = 1;
   },
 };
+
+// Bedroom collections share their little painted details across the six spots.
+function bedroomPiece(spot, berry) {
+  const rim = berry ? "#A03956" : "#534285", main = berry ? "#F47989" : "#8D87D6";
+  const pale = berry ? "#FFE5C9" : "#D1D9FF", trim = berry ? "#427859" : "#AD691E";
+  const accent = berry ? "#91C97D" : "#FFCC66";
+  function motif(x, y, r) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(r / 10, r / 10);
+    if (berry) {
+      ctx.beginPath(); ctx.moveTo(0, 10);
+      ctx.bezierCurveTo(-6, 9, -16, -10, 0, -7);
+      ctx.bezierCurveTo(16, -10, 6, 9, 0, 10);
+      fs("#FF6377", rim, 1.4);
+      for (const [u, v] of [[-4, -2], [4, -2], [0, 0], [-2, 4], [2, 4]]) {
+        oval(u, v, .8, 1.25); fs("#FFEDB5");
+      }
+      for (const d of [-1, 0, 1]) { oval(d * 3.3, -7, 2.1, 4.4, -d * 1.1); fs(accent, trim, 1); }
+    } else {
+      ctx.beginPath(); ctx.moveTo(4, -10);
+      ctx.bezierCurveTo(-14, -13, -13, 13, 3, 9);
+      ctx.quadraticCurveTo(9, 7, 10, 3);
+      ctx.bezierCurveTo(-1, 8, -6, -6, 4, -10);
+      fs("#FFDB79", trim, 1.4);
+      starPath(6, -4, 3.5, .53); fs("#FFF1A5", trim, .9);
+    }
+    ctx.restore();
+  }
+  function bloom(x, y, r) {
+    if (!berry) { starPath(x, y, r, .5); fs("#FFF2A0", trim, .8); return; }
+    for (let j = 0; j < 5; j++) {
+      const a = j * Math.PI * .4;
+      oval(x + Math.sin(a) * r * .56, y + Math.cos(a) * r * .56, r * .45, r * .45); fs("#FFFCED");
+    }
+    oval(x, y, r * .36, r * .36); fs("#FFBD40");
+  }
+  if (spot === "pic") {
+    picFrame(pale, rim, berry ? "#B7DCCD" : "#434480");
+    ctx.save(); rr(-29, -21, 58, 42, 4); ctx.clip();
+    oval(-16, 21, 40, 16); fs(berry ? "#6FA66B" : "#7477B9");
+    oval(22, 24, 37, 15); fs(berry ? "#A5CA7B" : "#A6C5F7");
+    for (const d of [-1, 1]) { bloom(d * 20, -9, 4); bloom(d * 14, 4, 2.8); }
+    if (!berry) for (const [x, y] of [[-8, 12], [4, 16], [11, 11]]) line([[x - 4, y], [x + 5, y]], "#FFF7D4", 1.6);
+    motif(0, -3, 13); ctx.restore();
+  } else if (spot === "hang") {
+    line([[0, 0], [0, 15], [-20, 30], [20, 30], [0, 15]], trim, 2);
+    rr(-24, 27, 48, 6, 3); fs(accent, trim, 1.8);
+    for (const d of [-1, 0, 1]) {
+      const x = d * 19, y = d ? 52 + d * 5 : 70;
+      line([[x, 33], [x, y]], rim, 1.6);
+      oval(x, y - 10, 3, 3); fs(pale, rim, 1.2);
+      if (d) bloom(x, y, 8); else motif(x, y, 14);
+    }
+  } else if (spot === "shelf") {
+    for (const d of [-1, 1]) {
+      const x = d * 16, h = d < 0 ? 30 : 40;
+      rr(x - 13, -h, 26, h, 7); fs(pale, rim, 2.1);
+      rr(x - 10, -h + 6, 20, h - 9, 5); fs(main);
+      rr(x - 14, -h - 4, 28, 8, 3); fs(accent, trim, 2);
+      for (const dx of [-8, 0, 8]) line([[x + dx, -h - 2], [x + dx, -h + 2]], trim, 1);
+      oval(x, -h / 2, 9, 9); fs("#FFF8E6");
+      motif(x, -h / 2, 7);
+    }
+  } else if (spot === "lamp") {
+    contactShadow(0, 0, 22, 4, 0);
+    oval(0, -4, 20, 5); fs(main, rim, 2.5);
+    rr(-3, -90, 6, 83, 3); fs(accent, trim, 2);
+    line([[17, -81], [17, -59]], trim, 1.8);
+    bloom(17, -57, 6);
+    oval(0, -14, 9, 10); fs(pale, rim, 2);
+    glow(0, -92, 46, "rgba(255,213,108,.38)");
+    ctx.beginPath(); ctx.moveTo(-27, -80);
+    ctx.bezierCurveTo(-25, -131, 25, -131, 27, -80);
+    ctx.closePath(); fs(roomShade(-119, 40, pale, main), rim, 2.5);
+    for (let x = -20; x <= 20; x += 10) { oval(x, -80, 5.6, 5); fs(pale, rim, 1.5); }
+    motif(0, -99, 11);
+    bloom(0, -121, 6);
+  } else if (spot === "rug") {
+    oval(0, 3, 101, 24); fs(rim);
+    oval(0, 0, 101, 24); fs(main, rim, 2.5);
+    ctx.setLineDash([4, 4]); oval(0, 0, 94, 20); fs(null, "#FFF6DD", 1.6); ctx.setLineDash([]);
+    oval(0, 0, 79, 16); fs(pale, rim, 1.6);
+    ctx.save(); ctx.scale(1, .57);
+    for (const d of [-1, 1]) { bloom(d * 55, 0, 11); bloom(d * 33, -2, 6); }
+    motif(0, 0, 21); ctx.restore();
+  } else {
+    contactShadow(0, 0, 26, 4, 0);
+    oval(0, -17, 25, 7); fs(pale, rim, 2);
+    for (const [x, y] of [[-12,-19],[2,-23],[12,-19],[-4,-18]]) { oval(x, y, 6, 4); fs("#DA9852", "#965B3B", 1.4); }
+    ctx.beginPath(); ctx.moveTo(-25, -17);
+    ctx.quadraticCurveTo(0, -11, 25, -17);
+    ctx.quadraticCurveTo(23, 1, 12, 0); ctx.lineTo(-12, 0);
+    ctx.quadraticCurveTo(-23, 1, -25, -17); fs(main, rim, 2.3);
+    oval(0, -8, 9, 8); fs(pale); motif(0, -8, 6);
+  }
+}
+ROOM_SETS.forEach(set => {
+  for (const id of set.ids) {
+    const { spot } = roomItem(id);
+    THINGS[id] = () => bedroomPiece(spot, set.id === "strawberry");
+  }
+});
 
 /* ---------- the faint shapes of empty spots (decorate mode) ----------
    Each is drawn around the spot's anchor, the same way and at the same size as the things
@@ -3506,25 +3611,15 @@ const giftReady = () => S.gift.waiting > 0;
 // Open the oldest first. Even if a new week has begun, her golden day 7 still waits.
 const giftDay = () => 1 + (S.gift.day + 7 - S.gift.waiting % 7) % 7;
 const giftCatKey = () => S.hero;                              // her own cat brings it
-const pickOne = list => list[Math.floor(Math.random() * list.length)];
-// What is in the box. Days 1 to 6: usually coins (20 to 60), sometimes a powerup (22 in 100),
-// rarely a thing for a room she has opened and does not own yet, up to 520 coins (8 in 100;
-// never a style piece: those come as a whole Style).
-// Day 7: 150 coins and a powerup, and 3 times in 10 also a room thing up to 1000 coins.
+// Every week follows the same order. Use the first missing piece in an
+// open room, falling back to coins if she already has the whole shelf.
 function rollGift(day) {
-  const out = { coins: 0, pu: "", item: "" };
-  const pus = POWERUPS.filter(p => puOpen(p.id)).map(p => p.id);
-  const items = cap => ROOM_ITEMS.filter(it => it.price > 0 && !it.secret && it.price <= cap && !isPiece(it.spot) && !S.room.own.includes(it.id) && roomOpen(roomOfSpot(it.spot)));
-  if (day === 7) {
-    out.coins = 150; out.pu = pickOne(pus);
-    if (Math.random() < 0.3) { const list = items(1000); if (list.length) out.item = pickOne(list).id; }
-    return out;
-  }
-  const r = Math.random();
-  if (r < 0.08) { const list = items(520); if (list.length) { out.item = pickOne(list).id; return out; } }
-  if (r < 0.3) { out.pu = pickOne(pus); return out; }
-  out.coins = 20 + 5 * Math.floor(Math.random() * 9);
-  return out;
+  const coins = [0, 30, 0, 40, 0, 50, 0, 150][day];
+  const pu = day === 2 ? "hint" : day === 6 ? "treat" : day === 7 ? jarGift(3) : "";
+  const cap = day === 4 ? 520 : day === 7 ? 1000 : 0;
+  const item = cap && ROOM_ITEMS.find(it => it.price > 0 && !it.secret && it.price <= cap &&
+    !isPiece(it.spot) && !roomOwns(it.id) && roomOpen(roomOfSpot(it.spot)));
+  return { coins: day === 4 && !item ? 60 : coins, pu, item: item?.id || "" };
 }
 function openGift() {
   if (!giftReady() || overlay) return;
@@ -3958,7 +4053,7 @@ function drawRoomPick() {
     .sort((a, b) => free(b) - free(a)).map(it => it.id));
   const gap = 8, x0 = side + 12, w = Math.max(60, width - 24), ty = y + 64, total = ids.length * (tw + gap) - gap, max = Math.max(0, total - w);
   const cur = d.style ? (now ? now.id : null) : S.room.put[spot] || "";
-  if (rowScroll.pick < 0) rowScroll.pick = Math.max(0, ids.indexOf(cur)) * (tw + gap) + tw / 2 - w / 2;   // the one in use shows
+  if (rowScroll.pick < 0) rowScroll.pick = Math.max(0, ids.indexOf(o.focus || cur)) * (tw + gap) + tw / 2 - w / 2;   // the one in use shows
   rowScroll.pick = Math.max(0, Math.min(max, rowScroll.pick || 0));
   myRows.pick = { x: x0, y: ty, w, h: th, max };
   const left = max > 0 ? x0 - rowScroll.pick : x0 + (w - total) / 2;
@@ -3977,7 +4072,7 @@ function drawRoomPick() {
     else if (id) drawThingPreview(spot, id, tx + tw / 2, py, ps);
     else { oval(tx + tw / 2, py, ps * 0.36, ps * 0.36); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#8FA0D8"; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]); }
     // its name (two lines at most), and the price while it is not hers
-    const lines = twoLines(st ? t("st_" + id) : id ? t("ri_" + id) : t("no_hat"), tw - 10);
+    const lines = twoLines(st ? t("st_" + id) : id ? t("ri_" + id) : t("remove"), tw - 10);
     const ny = top + th * 0.55 + (lines.length > 1 ? 0 : 7);
     lines.forEach((ln, j) => fitLabel(ln, tx + tw / 2, ny + j * 15, 14, tw - 8, INK, 700));
     const level = !st && !owned && roomItem(id).level;
@@ -3989,9 +4084,11 @@ function drawRoomPick() {
       drawCoin(lx + 6, ly - 1, 6.5);
       label(num, lx + 16, ly, 14, INK, 800, "left");
     }
+    const action = !id ? "" : !owned ? tried && !level ? "Buy and place" : t("try") : on ? t("placed") : t("shop_place");
+    if (owned && id) fitLabel(action, tx + tw / 2, top + th - 13, 14, tw - 8, "#297454", 800);
     const l = Math.max(x0, tx), r = Math.min(x0 + w, tx + tw);
     if (r - l >= MIN_TAP) buttons.push({ id: "pick" + id, x: l, y: ty, w: r - l, h: th, state: on,
-      label: lines.join(" ") + (level ? ", preview, " + t("keep_wait", level) : owned ? "" : (tried ? ", buy for " : ", preview, ") + (st ? styleCost(st) : roomItem(id).price) + " coins"),
+      label: (action ? action + " " : "") + lines.join(" ") + (level ? ", " + t("keep_wait", level) : owned ? "" : ", " + (st ? styleCost(st) : roomItem(id).price) + " coins"),
       onTap: () => (st ? pickStyle(st) : pickThing(spot, id)) });
   });
   ctx.restore();
@@ -4061,14 +4158,14 @@ function drawCalendar() {
   const o = overlay;
   buttons = [];
   const cw = Math.max(220, Math.min(330, W - 32)), gap = 8, bs = Math.floor((cw - 40 - 3 * gap) / 4);
-  const tips = [t("cal_tip"), t("cal_tip2")].flatMap(text => wrapLines(text, cw - 28, 14, 700));
+  const tips = wrapLines(t("cal_tip"), cw - 28, 14, 700);
   const pitch = 18 + S.textSize * 2;
   const ch = 60 + 2 * (bs + 18) + gap + 86 + tips.length * pitch;
   const x = (W - cw) / 2, y = Math.max(topY + 4, (H - ch) / 2);
   scrollCard(x, y, cw, ch, 68);
   label(t("cal_title"), W / 2, y + 34, 22, INK, 900);
   // The days she won the Daily nap this week. A finished week shows full until the next day; then a new
-  // week starts. The next box says Today until today's Daily nap is won, then Tomorrow.
+  // week starts. The next box says Today until today's Daily nap is won, then Next.
   const won = dailyDone(), shown = calendarDay();
   if (o.newDays == null) {
     o.newDays = shown - (shown < seenGiftDay ? 0 : seenGiftDay);
@@ -4080,7 +4177,7 @@ function drawCalendar() {
     const done = i < shown, next = i === shown;
     rr(bx, by, bw, bh, 14); ctx.fillStyle = done ? "#E3F5DC" : next ? "#FFF0B3" : "#F1F5FF"; ctx.fill();
     if (next) { ctx.strokeStyle = "#FF8A1F"; ctx.lineWidth = 2.5; ctx.stroke(); }
-    label(t("cal_day", i + 1), bx + bw / 2, by + 12, 11, done ? "#2F7D32" : INK, 800);
+    fitLabel(next ? t(won ? "cal_next" : "cal_today") : t("cal_day", i + 1), bx + bw / 2, by + 14, 14, bw - 4, done ? "#2F7D32" : next ? "#9C3A00" : INK, 800);
     const cx = bx + bw / 2, cy = by + bh - 14;
     ctx.save();
     const fresh = !S.calm && done && i >= shown - o.newDays;
@@ -4094,14 +4191,17 @@ function drawCalendar() {
       ctx.strokeStyle = "#2F9E5B"; ctx.lineWidth = 4; ctx.lineCap = "round"; ctx.lineJoin = "round";
       ctx.beginPath(); ctx.moveTo(cx - 9, cy - 10); ctx.lineTo(cx - 2, cy - 3); ctx.lineTo(cx + 10, cy - 17); ctx.stroke();
     } else {
-      const size = wide ? Math.min(34, bs * 0.5) : Math.min(24, bs * 0.4);
-      drawPresent(cx, cy + (next ? 5 : 0), next ? Math.min(size, (bh - 46) / 1.25) : size, wide);
+      const g = rollGift(i + 1);
+      const prize = [g.coins && g.coins + " coins", g.pu && t(WORDS.en["pu_short_" + g.pu] ? "pu_short_" + g.pu : "pu_" + g.pu), g.item && "Decor"].filter(Boolean);
+      const lines = wide ? [prize.slice(0, 2).join(" + "), ...prize.slice(2)] : prize;
+      lines.forEach((text, j) => fitLabel(text, cx, cy - 6 + (j - (lines.length - 1) / 2) * 16, 13, bw - 5, INK, 800));
     }
     ctx.restore();
-    if (next) fitLabel(won ? t("cal_next") : t("cal_today"), cx, by + 26, 10, bw - 6, "#9C3A00", 800);
   }
   const ty = y + 58 + 2 * (bs + 18 + gap) + 10;
   tips.forEach((line, i) => fitLabel(line, W / 2, ty + i * pitch, 14, cw - 28, SOFT, 700));
-  pillButton(x + 24, y + ch - 60 - cardFoot(), cw - 48, 44, t("done"), () => { overlay = null; }, true);
+  const foot = y + ch - 60 - cardFoot();
+  pillButton(x + 16, foot, 88, 44, t("done"), () => { overlay = null; }, false);
+  pillButton(x + 114, foot, cw - 130, 44, won ? t("again") : t("daily"), playDaily, true);
   if (o.t < 0.25) buttons = [];
 }

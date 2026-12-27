@@ -272,6 +272,7 @@ function useBell() {
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (floorCats[r][c] && gateShut(floorCats[r][c]))
       burst(gx + (c + .5) * cell, gy + (r + .5) * cell, "spark", "", 5);
     freed = true; dropGates();
+    toast("Bell opens every lock and gate.");
     bellT = time;
     boardOpened();
     sfx.jingle();
