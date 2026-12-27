@@ -131,7 +131,7 @@
     assert(stores.has("another-game") && stores.has("drop-the-bean-music") && stores.has(cacheName));
     calls = 0;
     network = () => answer("next", "text/javascript");
-    for (const path of ["./", "index.html", "js/main.js?v=2", "levels-data.js"]) await checkFile(path);
+    for (const path of ["./", "index.html", "js/main.js?v=2", "js/cat-rig.js", "levels-data.js"]) await checkFile(path);
     assert.equal(calls, 0, "mixed a network script into the cached release");
     const primary = stores.get(cacheName), spare = stores.get(cacheName + "-good");
     primary.delete(url("js/play.js"));
@@ -1784,6 +1784,50 @@
         if (lookFor(n).bg.some(bg => contrast(secondaryInk, bg) < 4.5)) return "faint text in chapter " + n;
       }
       if (contrast(mix(smallPrimary, "#FFFFFF", .07), "#FFFFFF") < 4.5) return "active chip contrast";
+    },
+    // CAT RIG | opt-in surface, no change to the game's active renderer.
+    catRigCheck() {
+      const save = JSON.stringify(S), old = ctx.getTransform();
+      const board = document.createElement("canvas");
+      board.width = 400; board.height = 360;
+      const g = board.getContext("2d"), rig = CatRig, eq = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+      const v = { x:200, y:300, scale:1.8, flip:true, coat:"f", outfit:{hat:"santa", neck:"scarf"} };
+      const q = rig.sample("sit", 0), before = JSON.stringify(q);
+      const a = rig.draw(g, q, v);
+      if (!eq(a, rig.anchors(q, v)) || !eq(q, rig.reset()) || JSON.stringify(q) !== before) return "pose mutation or layout";
+      if (!g.getImageData(200, 208, 1, 1).data[3] || g.getTransform().a !== 1) return "secondary canvas";
+      for (const [part, p] of Object.entries({nose:a.nose, head:a.hat, LF:a.paws.LF, RF:a.paws.RF})) {
+        if (rig.hitTest(g, q, p.x, p.y, v) !== part) return "wrong hit " + part;
+      }
+      if (rig.hitTest(g, q, 0, 0, v) !== null) return "empty space";
+      const pin = { x:a.paws.LF.x + 2, y:a.paws.LF.y };
+      const locked = { ...v, targets:{LF:pin} };
+      if (!eq(a,rig.anchors(q,{...v,coat:CATS.f}))) return "coat adapter";
+      const rake = rig.anchors(rig.sample("reach",1),v).paws;
+      if (!rake.LH.planted || !rake.RH.planted || rake.RF.planted) return "post contacts";
+      const landing = rig.anchors(rig.sample("jump",.96),v).paws;
+      if (!landing.LF.planted || landing.LH.planted) return "landing order";
+      for (const clip of Object.keys(rig.clips)) {
+        if (!eq(rig.sample(clip, 0, {calm:true}), rig.sample(clip, 1, {calm:true}))) return "Calm " + clip;
+        const mid = rig.interrupt(q, clip, .09), next = rig.interrupt(mid, "loaf", 0);
+        if (!eq(mid, next) || !eq(rig.interrupt(q,clip,.2),rig.sample(clip,.2))) return "interrupt " + clip;
+        if (!eq(q,rig.blend(q,mid,0)) || !eq(mid,rig.blend(q,mid,1))) return "blend " + clip;
+        const paw = rig.anchors(mid, locked).paws.LF;
+        if (!paw.planted || Math.hypot(paw.x-pin.x,paw.y-pin.y) > 1e-6) return "contact " + clip;
+        const from = rig.sample(clip,rig.clips[clip]*.4);
+        for (const other of Object.keys(rig.clips)) {
+          const mix = rig.blend(from,rig.sample(other,rig.clips[other]*.6),.5);
+          const points = rig.anchors(mix,v);
+          if (![points.hat,points.neck,points.nose,points.mouth,...Object.values(points.paws)]
+            .every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))) return "blend geometry " + clip + "/" + other;
+        }
+      }
+      for (const [clip,t] of [["sit",0],["walk",1.4],["reach",.76],["curl",2.5]]) {
+        const pose = rig.sample(clip,t);
+        for (const hat of HATS) rig.draw(g,pose,{...v,outfit:{hat:hat.id}});
+        for (const neck of NECKS) rig.draw(g,pose,{...v,outfit:{neck:neck.id}});
+      }
+      if (save !== JSON.stringify(S) || !eq(old,ctx.getTransform())) return "changed game state";
     },
   };
   /* ----- PLAYFIX2 regression checks. Included in the additive playChecks count. ----- */

@@ -4,7 +4,37 @@
 
 [Film, 13 shots](.shots/compare.mp4) · [22 key poses per cat and 60 px silhouettes](.shots/poses.png) · [12-frame walk cycle](.shots/walk-strip.png) · [Three original body studies](.shots/methods.png) · [All coats](.shots/coats.png) · [Bean strips](.shots/strips-k0.png) · [Frieda dressed](.shots/strips-f1.png)
 
-Research and isolated Canvas prototype only. No change to the live drawing, save, levels, clocks, sounds or reward flow. Start with the large Home portrait. Let the much smaller sleeping board cats keep their cache and their own timing.
+**Joined 47 handoff.** [CatRig v1](js/cat-rig.js) loads after room.js. No screen calls it yet. The game keeps its live drawing, saves, levels, clocks, sounds and rewards. The Node driver exercises the registered file directly. See [all 22 accessories](.shots/outfits.png), [other gestures](.shots/drape.png), [both directions](.shots/turns.png) and [seven maker patterns](.shots/rig-maker.png). The film records the preceding drawing review. The stills show this revision.
+
+## Interface
+
+Use the script-scope constant `CatRig` after game scripts load. The stage owns one clock and one placement per cat. Sampling, picking and painting never advance that clock. Treat all input records and returned poses as immutable. Keep the last pose and the exact view used to draw it for pointer events.
+
+~~~js
+const q = CatRig.sample("walk", elapsedSeconds, {calm: S.calm})
+const view = {x: floorX, y: floorY, scale: size / 100, flip: false,
+  coat: S.hero, outfit: {hat: S.hat, neck: S.neck}}
+const points = CatRig.draw(ctx, q, view)
+const part = CatRig.hitTest(ctx, q, pointerX, pointerY, view)
+~~~
+
+| Call | Contract |
+|---|---|
+| `CatRig.clips` | Frozen duration map in seconds. Names are sit, walk, trot, turn, reach, rub, loaf, curl, groom, knead, stretch, jump and pounce. |
+| `sample(clip, seconds=0, {calm=false}={})` | Deterministic local pose. Pass finite seconds, clamp to clip duration for a final hold. No implicit loop. Calm holds the settled curl or loaf and uses a quiet seat for the other clips. |
+| `blend(a,b,u)` | Mix corresponding local landmarks before solving. Linear fraction from 0 to 1, exact endpoint poses. |
+| `interrupt(from,clip,age,{duration=.2,calm=false}={})` | Snapshot the displayed pose once at the change. Use elapsed seconds since that change on every frame. Eases toward the new clip at its running age. Capture the current result for a second interruption. Zero duration or Calm selects the target immediately. Continuity is positional. Route incompatible supports through release or landing in the stage. |
+| `reset(clip="sit", options={})` | Returns a fresh time-zero pose. Drop the stage's previous snapshot, timers and pins on reset. There is no hidden cat instance. |
+| `draw(ctx,q,view={})` | Paints to the supplied Canvas 2D context at its current transform. Saves and restores drawing state. Finish pending paths first. Returns the same points as `anchors(q,view)`, which can run before draw. |
+| `hitTest(ctx,q,x,y,view={})` | Returns nose, chin, ear, head, back, tummy, tail, LF, RF, LH, RH or null. Uses body geometry. Handle prop and UI interception separately. |
+
+**Space.** Defaults are `{x:0,y:0,scale:1,flip:false,coat:"k",outfit:{},targets:{}}`. The floor origin is the final placement in logical stage coordinates, y down, before the context transform. One local unit spans `scale` stage units. Convert pointer and contact positions to this space once. For a stage with its own route, use its floor coordinates directly. To play the demonstration path instead, add `(flip ? -1 : 1) * scale * q.root` to x and `scale * q.height` to y. Keep the same flip throughout a turn. Let the head and hips change direction in the clip.
+
+**Contacts.** Both `hat` (skull centre) and `neck` carry x, y, angle in radians and radius. Mouth and nose use `mouth` and `nose` points. Each of `paws.LF`, `RF`, `LH`, `RH` has x, y, planted, socket and joint. L/R are persistent rig labels, F/H mean front/hind. A flip reflects space and preserves labels. Planted reports authored support relative to the floor or a supplied target. A raking paw slides along the rail. To hold a contact, copy its centre into e.g. `view.targets = {LF:{x,y}}` for each supported frame, including blends. Remove it on release. The inverse transform and IK run after blending. Keep goals within reach of the authored pose. The socket follows a distant target and cannot keep an arbitrarily far paw attached. Move the cat closer first.
+
+**Appearance.** Pass a built-in key, the record used by today's `catCoat` painter (`CATS[key]`), or an immutable plain `coatSpec` record. Once the maker is loaded, IDs and immutable drafts work too. Replace the record on edit. Unknown IDs fall back to Bean. The adapter uses Bean's proportions for made cats, preserves distinct eyes, markings and socks, and reverses asymmetric masks back on flip. Both `outfit.hat` and `outfit.neck` take inventory IDs or an empty string. Sweater is a neck item. Version 47 has 14 hats and eight neck items, including the sleep mask. There is no glasses slot.
+
+**Stage example.** On a pet, store `from = lastPose` and `started = now` once. Each update computes `lastPose = CatRig.interrupt(from, "rub", now - started, {calm: S.calm})`. Retain placement across the handoff. Store the returned anchors for particles or scoring contacts. Fire events only from the stage update.
 
 ## A. What to borrow from a cat
 
@@ -177,31 +207,17 @@ In the original experiment [the three alternatives](.shots/methods.png) share th
 
 **The approved combination is C plus A.** Keep the experiment above in [.shots/first-study.js](.shots/first-study.js) as a record of why. Its low walk, wide curl and raster outline are retired. The corrected drawings are in [poses](.shots/poses.png). Read the black row first. Pose sheets isolate the character. Use the film for the load against the rope, ball or cushion.
 
-**Move only the block between BEGIN CatRig and END CatRig** at [tools/cat-prototype.js lines 193–786](tools/cat-prototype.js#L193-L786) into js/cat-rig.js in the build phase. It is plain Canvas code. Keep it in the same script scope as ctx, the palette, shape and attachment tables, shared head, gradient, shade, paw and hat painters, easing functions and the room helpers petCycles, petRake, petPoint and petPostAngle. Invoke after those scripts initialize. The Node driver, fixture loader, old scene playback and ffmpeg stay in tools. No auto-registration, shared state writes to the save, new libraries or browser startup.
-
-~~~js
-const q = CatRig.pose("walk", elapsedSeconds, S.calm)
-ctx.save()
-ctx.translate(floorX, floorY)
-ctx.scale(catScale, catScale)
-ctx.translate(q.root, q.height)
-CatRig.draw(q, S.hero, { hat: "santa", sweater: true })
-ctx.restore()
-~~~
-
-The [extraction test](.shots/portable.log) moves the marked block outside the studio wrapper into the game script scope in memory. All 1,040 comparison frames matched byte for byte and all 2,262,656 sampled interior torso pixels were opaque. This checks scope and rendering without registering a script in the app.
-
-The explicit clothes above exercise the stress case. Pass the equipped slots from the adapter. A pose is disposable and draw adds solved landmarks to it. base and toward are available for key inspection. Choose **one** root owner. A room that already translates the pet must supply its distance and sample the gait there, omitting the demo root. Current proofs include their own camera-independent travel clocks. Hit tests, a general action mixer, wardrobe selection and prop events remain stage work.
+The implementation now lives in [js/cat-rig.js](js/cat-rig.js). See [Interface](#interface) for the shared contract. The CLI in tools/cat-prototype.js loads the same code as the app. The [legacy comparison](.shots/legacy.log) matched 2,970 before/after drawCat images across the whole built-in wardrobe at wake 0 and 1.
 
 | Drawing decision | Evidence and rule going forward |
 |---|---|
 | Clean silhouette | Match six cubic spans at the rump, dorsal crest, withers, breast, brisket and belly. Translate each knot with both adjacent handles. Soft tapered foreleg, continuous thigh–hock–foot curve, normal-offset tail ribbon and exact catHead path complete the envelope. Paint the round dilations behind **all** opaque interiors. Their union leaves one visible outside border. This uses several vector paths and a neck exclusion clip, with no sampled grid or marching squares. Match the 2.7-unit head ink at large scale. Keep the flank and elbow creases light. |
 | Seat and walk | Show two short front legs with a narrow centre fold and two haunch curves at rest. In profile draw all four legs. The 5-unit higher far plane, tinted socks and independent wrists give depth. A natural crossing can briefly hide a toe. The guard that rewarded the two-mitten side view is obsolete. See [one stride](.shots/walk-strip.png) at 0, 12, 24 and 36. Track the central opening even with all dye removed. |
-| Rump and tail | Start inside the upper rump. Core width 7.16 plus 3.37 ink gives 10.53 units against about 20 before. Taper to a round cap. In happy gait the S rises and the last tip control follows .132 s late. Clip the wrap to the front of the resting cat so the hip covers the root. |
-| Resting shapes | A loaf has high chest, hidden wrists and partly lowered lids. Sleep is a separate arch, about 87 units across vs 69 seated excluding the loose tail and whiskers. Fold under the chin, leave one ear high, wrap the tip near the muzzle. Breathe through the back over 3 s. Check that the front tuck and the back still read in black. |
-| Dye and clothing | Reuse the shipped head shape and shading, including cheek width, ear geometry, muzzle and facial markings. Reuse catPaint body, bib, iris and paw gradients. Bind cached torso patches to the moving flank bounds and shear them in a reach. Slide bib position with facing. Keep both flanks striped, the calico’s four patches and tail band, coloured points, Butter’s patch, Magic’s stars, Eda’s sprout, socks, rings and tips. Cuffs follow wrists, the Santa mount follows skull roll. [All 11 coats](.shots/coats.png) show four bare keys and two dressed keys. This is a low-order surface fit. It can stretch a patch unevenly under twisting. Use a finer bind for large torsion if the ink moves relative to a landmark. The knit is a test garment. |
+| Rump and tail | Start inside the upper rump. Core width 7.16 plus 3.37 ink gives 10.53 units against about 20 before. Taper to a round cap. In happy gait the S rises and the last tip control follows .132 s late. Open the sit and walk hooks into a broad curve. Project the turning tail behind the rump while it crosses. Ease the back down behind the withers and round off the hip. Shade the low brace by only 11% over the chest fur. |
+| Resting shapes | A loaf has high chest, hidden wrists and partly lowered lids. Sleep is a separate arch, about 87 units across vs 69 seated excluding the loose tail and whiskers. Hide the tail in loaf. In sleep keep both ears legible against the arch, round the lower haunch and rest the tapered tip beside the paws. Breathe through the back over 3 s. Check that the front tuck and the back still read in black. |
+| Dye and clothing | Reuse the shipped head shape and shading, including cheek width, ear geometry, muzzle and facial markings. Reuse catPaint body, bib, iris and paw gradients. Bind cached torso patches to the moving flank bounds and shear them in a reach. Slide bib position with facing. Keep both flanks striped, the calico’s four patches and tail band, coloured points, Butter’s patch, Magic’s stars, Eda’s sprout, socks, rings and tips. Cuffs follow wrists, the Santa mount follows skull roll. [All 11 coats](.shots/coats.png) show four bare keys and two dressed keys. This is a low-order surface fit. It can stretch a patch unevenly under twisting. Use a finer bind for large torsion if the ink moves relative to a landmark. Fit the knit to the moving flank, roll the cuff back for the face wipe and cut the scarf around the passing paws. |
 
-### Pose contract and evaluation order
+### Future stage layers and evaluation order
 
 Keep seconds and continuous unwrapped angles in simulation. Use local cat units, y down, 100 units per scale reference and y = 0 at the floor. Translate once at the stage. Here is the proposed authoring format. At runtime, load named keys into reused numeric buffers.
 
@@ -233,9 +249,9 @@ One scene owns a clock, seed, pending intent, final transforms, current pose, ca
 
 **IK.** In the constraint pass, invert the current world transform to find each planted point. Move the shoulder or hip socket toward unreachable targets and then step the body if needed. With equal links L = 16 for a foreleg or 18 for a hind leg, midpoint M and endpoint distance d, elbow = M ± perpendicular(unit direction) × √(L² − d²/4). Limit d to 2L − .05, choose the previous bend side through near-zero spans and keep the elbow back and stifle forward in profile. Suggest the hock by heel tangent inside the rear flesh. Avoid a third visible hinge. The proof moves the socket to preserve reach. Cap production socket excursion anatomically, then replan a closer stance. Length checks alone cannot detect a floating shoulder.
 
-**Views and contact changes.** Keep distinct frontal, left and right side chest paths with shared knot identities. Draw halfway poses at roughly 30° and 60°. At 30° compress the far shoulder and show the supporting prints. At 60° expose the flank, shorten the far ear and turn the muzzle. Left and right keep their own dye, ear identity and hat orientation. The [turn strip](.shots/turn.png) samples both directions with the clock above each frame. The second pivot begins at 1.13 s. The nose crosses first, the chest narrows through front, the pelvis takes the new bearing and the tail passes behind. Hide the depth order change behind the body. Ease the last step short, plant the front, fold the hocks in sequence and bring the pelvis down before tucking the neck. A seated reversal can route through neutral front. A moving one needs an inside pivot and outside recovery step.
+**Views and contact changes.** Keep distinct frontal, left and right side chest paths with shared knot identities. Draw halfway poses at roughly 30° and 60°. At 30° compress the far shoulder and show the supporting prints. At 60° expose the flank, shorten the far ear and turn the muzzle. Left and right keep their own dye, ear identity and hat orientation. The [turn strip](.shots/turns.png) samples both directions with the clock above each frame. The second pivot begins at 1.13 s. The nose crosses first, the chest narrows through front, the pelvis takes the new bearing and the tail passes behind. Hide the depth order change behind the body. Ease the last step short, plant the front, fold the hocks in sequence and bring the pelvis down before tucking the neck. A seated reversal can route through neutral front. A moving one needs an inside pivot and outside recovery step.
 
-**Interruptions.** Capture the last evaluated pose, velocities, tail samples, mask weights, prop frame and pin owners. Resolve competing requests by contact safety, touch, travel, then idle. For matching supports, cubic Hermite from captured position and velocity to the incoming clip sampled .16–.24 s ahead. Limit tangents near extrema and take the shortest angle. For conflicting supports insert a bridge. Release a rope perpendicular to its surface, put the paw under the chest, then step. Land before a rub, unfold a sleeping wrist before a bat. Keep any common pin in world space throughout. Recompute IK and material after mixing. Interrupting an interruption replaces one snapshot. No accumulation of old actions. Cancel a queued sound or prop event only under existing game rules. Redraw, pause and tab return must never replay a contact.
+**Future velocity matching.** For a more elaborate stage transition, capture the last evaluated pose, velocities, tail samples, mask weights, prop frame and pin owners. Resolve competing requests by contact safety, touch, travel, then idle. For matching supports, cubic Hermite from captured position and velocity to the incoming clip sampled .16–.24 s ahead. Limit tangents near extrema and take the shortest angle. For conflicting supports insert a bridge. Release a rope perpendicular to its surface, put the paw under the chest, then step. Land before a rub, unfold a sleeping wrist before a bat. Keep any common pin in world space throughout. Recompute IK and material after mixing. Interrupting an interruption replaces one snapshot. No accumulation of old actions. Cancel a queued sound or prop event only under existing game rules. Redraw, pause and tab return must never replay a contact.
 
 **Springs and clothes.** Step at 1/120 s with a fixed accumulator or exact damped solution. For residual offset x use x″ = ω²(target − x) − 2ζωx′. Start tail at 3 Hz, ears 7, cheek 9, hat 5, damping ratio .8–1.0. Bound ear overshoot to 4°, cheek to .6 unit, hat to 4°. Prevent overshoot on the contact axis. Keep the last two samples for display interpolation. Reset velocities on pause, fit change and Calm. Stiffen cloth at the collar and allow 1–2 units of hem lag. Sleeve follows the smoothed upper and lower contours, cuff normal follows the wrist tangent and the toes stay visible. Fit hats using catFit before freezing targets. Keep the accessory mount above the eyes and outside the working paw. Preserve slot-only fades, existing collar IDs and cached art. The clip demonstration uses deterministic lag curves and the existing hat drawing. These independent production springs and arbitrary action bridges are design work.
 
@@ -260,49 +276,52 @@ Use the current owning finger and inverse hit tests. Hit visible nose and paw fi
 
 ### Work order with separate owners
 
-| When | A, body and ink | B, performance and touch | C, room and verification |
-|---|---|---|---|
-| Contract first | Own js/cat-rig.js and publish CatRig.pose, solve, surface, draw and a hit-map result. Make one test fixture for scale, pins and y-up stage conversions into y-down cat space. | Own js/cat-actions.js and agree on clip tracks, mask bits and event IDs. | Own js/cat-room.js and specify read-only stage anchors, desired stance and returned contact transforms. |
-| Parallel proof | Move the marked rig block. Pool scratch arrays, cache fixed paths, test skin landmarks and check both directions on all 11 coats. Own all changes to js/art.js including catCoat and a new large-cat adapter. | Author stand, seat, listen, turn, walk and curl. Adapt beanLife, beanDecide, beanOffsets, beanHit, beanDraw, drawHomeCat and drawMyCat only in js/screens.js. First connect a single seated Home pose. | Keep petCycles, petProgress and petTracks in js/room.js. Add read-only fixtures for petPostPoint, petMuzzle, petContact, petActivity and the shelf, meal and toy masks. Own headless numbers and visual baselines. |
-| Meet on contact | Finish the shoulder and elbow envelope, head and tail masks, sprite cache policy, catMount, sleeve, hat, collar and whisker mounts. | Add stroking, invitations, wash, knead, stretch, yawn and mat. Connect setup, then result cards only if the same small-size check passes. Own the clip curves for reach, jump and turn. | Adapt petMotion and drawPetBody to pass constraints once. Verify post then cushion, jumps, room travel, meals, feather and toys in that order. Retain kitchen and garden prop drawings. Own room-specific offsets and face occlusion. |
-| Integration last | Only A changes script registration, load order and any shared art entry. Gate by large stage, leaving puzzle cats unchanged. | Test cancellation from every clip and gesture on each surface. Deliver fixtures to C. | Only C edits tests/selftest.js and tools/check-catanim.js during implementation. Add a focused block beside companion checks. Keep unrelated guards. Replace the old side-view mitten count with the four-foot test and add a separate low-brace post test. |
+| Stage | Portrait worker | Room worker |
+|---|---|---|
+| First placement | Own js/screens.js. Adapt beanDraw and beanHit at the same floor origin, then drawHomeCat. Keep beanLife, attention, gestures and outfit selection on the existing clock. | Own js/room.js. Pass petMotion placement through drawPetBody. Keep petCycles, petProgress, petTracks, petPoint, petPostAngle and petRake compatible. CatRig shares the gait and post math. |
+| Contact | Connect drawMyCat and try-on. Check head, chin, back, tummy and tail touches in both orientations. Then handle setup and the win card. Keep board sleepers separate. | Use petContact, petPostPoint and petMuzzle to place props. Check the sliding post paw, cushion, then kitchen and garden masks in js/kitchen*.js and js/garden*.js. Keep room props and travel under one owner. |
+| Join | Check portrait cancellation, Calm, preview changes and small card framing. Supply isolated tests for the joiner. | Check landing, interruption, meal contacts, toys, pause and resume. Supply isolated tests for the joiner. |
 
-With two workers, A keeps the rig, art and registrations. B owns the other two columns. No parallel edits in js/screens.js, js/room.js or shared test files. No need for save migration. The release joiner alone handles the manifest and cache version. Coordinate with any simultaneous outfit or Home layout work before changing catFit, beanHit or drawMyCat.
+Keep the shared rig, art and interface stable during parallel work. Coordinate js/art.js with the maker worker, especially catFace and catPaint. Keep the explicit brush when merging those changes. One joiner combines tests, script lists and generated manifest. No save migration. The layers and spring ideas above are future stage design. This interface already handles pose sampling, blending, direct interruptions, contacts, outfit projection and picking.
 
 ### Performance and acceptance
 
 **Budget.** At 60 Hz allow less than 2.0 ms p95 for one active dressed phone cat. Start with .35 ms for sampling and constraints, .65 for contours and 1.0 for paint and clothing. Leave 8 ms for stage and UI, 2 ms for effects and input and 4.67 ms margin. Test 120 Hz separately. Keep stills cached for board sizes. Retest a 10-minute idle, touch and room sequence on the owner's phone, including p99, missed refreshes and heat.
 
-**Measurement.** [Dressed results](.shots/v2-bench.log), Node 24.15, macOS arm64, the project’s existing headless Canvas backend. Same timed loop as the first study, now dressed throughout. Logical 375 × 812, backing 750 × 1624, scale 3.4 backing pixels per unit. Seed 34. Fifty warmups, then two batches of 50 sampled every .05 s from zero to 2.45 s. Time clear, sample, constraints and draw including the common prop. Exclude the stage tick, setup, video, readback and I/O. This measures desktop CPU submission and omits presentation. The benchmark misses the ends of longer clips. All 13 dressed p95s cleared 2.0 ms here. No phone was available for profiling.
+**Measurement.** [Dressed results](.shots/rig-bench.log), Node 24.15, macOS arm64, the project’s existing headless Canvas backend. Same timed loop as the first study, now dressed throughout. Logical 375 × 812, backing 750 × 1624, scale 3.4 backing pixels per unit. Seed 34. Fifty warmups, then two batches of 50 sampled every .05 s from zero to 2.45 s. Time clear, sample, constraints and draw including the common prop. Exclude the stage tick, setup, video, readback and I/O. This measures desktop CPU submission and omits presentation. The benchmark misses the ends of longer clips. All 13 dressed p95s cleared 2.0 ms here. No phone was available for profiling.
 
-| Dressed clip | Current p50 / p95 ms | Prototype p50 / p95 ms |
+| Dressed clip | Current p50 / p95 ms | CatRig p50 / p95 ms |
 |---|---:|---:|
-| Sit | .218 / .275 | .242 / .298 |
-| Walk | .301 / .728 | .300 / .669 |
-| Post | .397 / .560 | .349 / .520 |
-| Rub | .218 / .342 | .238 / .455 |
-| Curl | .191 / .369 | .348 / .663 |
-| Jump | .276 / .622 | .302 / .677 |
-| Loaf | | .269 / .468 |
-| Groom | .221 / .317 | .258 / .661 |
-| Knead | .226 / .583 | .218 / .295 |
-| Bow | | .259 / .383 |
-| Pounce | | .304 / .420 |
-| Trot | | .278 / .561 |
-| Two turns | | .285 / .403 |
+| sit | 0.185 / 0.211 | 0.204 / 0.226 |
+| walk | 0.234 / 0.277 | 0.241 / 0.297 |
+| reach | 0.319 / 0.339 | 0.271 / 0.372 |
+| rub | 0.173 / 0.188 | 0.199 / 0.221 |
+| curl | 0.171 / 0.189 | 0.272 / 0.376 |
+| jump | 0.217 / 0.273 | 0.254 / 0.328 |
+| loaf |  | 0.203 / 0.302 |
+| groom | 0.191 / 0.215 | 0.222 / 0.243 |
+| knead | 0.190 / 0.198 | 0.193 / 0.231 |
+| stretch |  | 0.231 / 0.345 |
+| pounce |  | 0.262 / 0.343 |
+| trot |  | 0.241 / 0.318 |
+| turn |  | 0.237 / 0.307 |
 
-The earlier dressed reach cost 3.917 ms p95 in the [first study](.shots/isolated.log). Reuse shape.paint for palette gradients and a coat-keyed Map for local Path2D marks. Replace the dense coverage field, blur, isoline tracing and resampling with direct cubic ink. Keep readback entirely in the offline tests. Cache stills by hero, clothes, scale and pose if profiling justifies it. Dynamic paths and pose arrays still allocate. Pool these before increasing active cat count.
+The earlier dressed reach cost 3.917 ms p95 in the [first study](.shots/isolated.log). Use surface-local brushes and weak caches keyed by context and immutable coat for gradients and local Path2D markings. Replace the dense coverage field, blur, isoline tracing and resampling with direct cubic ink. Keep readback entirely in the offline tests. Cache stills by hero, clothes, scale and pose if profiling justifies it. Dynamic paths and pose arrays still allocate. Pool these before increasing active cat count.
 
 | Gate | What the prototype measures and what to keep checking |
 |---|---|
-| Contacts | [Verification](.shots/v2-verify.log) compares shared 30/60/120 Hz pose samples and checks Calm invariance. 801 adjacent planted pairs per pass in walk, trot and turns. Maximum world-target drift 6.67 × 10⁻¹⁵ units or less. At least two pins through every pivot. The 48-frame walk strikes LH, LF, RH, RF. The average of the two belly knot heights divided by dorsal height stays at 31.27–34.23% before ink. Check actual screen drift ≤.25 logical px with room perspective. |
+| Contacts | [Verification](.shots/rig-verify.log) compares shared 30/60/120 Hz pose samples and checks Calm invariance. 2,571 adjacent planted pairs per 13-clip pass. Measure the sliding forepaws in the post frame separately. Maximum world-target drift 6.67 × 10⁻¹⁵ units or less. At least two pins through every pivot. The 48-frame walk strikes LH, LF, RH, RF. The average of the two belly knot heights divided by dorsal height stays at 30.74–33.65% before ink. Check actual screen drift ≤.25 logical px with room perspective. |
 | Skeleton | Maximum two-link error 1.43 × 10⁻¹⁴ units or less. Transverse error against both moving rope targets below 1.25 × 10⁻¹⁴. Retain tolerance .1 unit and inspect the shoulder socket before approving a longer reach. These measurements concern targets and the hidden links. The hock and loaded elbow have separately directed silhouette controls. |
-| Connection | [Coverage](.shots/v2-coverage.log) rendered 18,128 masks at one pixel/unit, 60 Hz including clip endpoints where sampled, k/f/o/g bare and Santa plus knit. All had one eight-connected alpha component above 127, ignoring islands of four pixels or fewer. Four-neighbour tracing split a five-pixel diagonal whisker tip in 16 frames. Inspected its coordinates before using diagonal adjacency. A connected mask can still contain holes. The extraction test checks torso coverage independently. Inspect negative spaces at 3× and reject any new hole inside the torso, sleeve or neck. |
-| Pops and volume | Largest observed adjacent projected area step 3.76% in the jump load. Reject ≥3% for quiet actions and locomotion or ≥5.2% for jump, pounce and turns. Also reject paw jumps of ≥7 or ≥10 units per 60 Hz frame respectively. Projected area includes changing occlusion. For pure same-view squash preserve torso area within 3% with reciprocal width. Plot velocities and inspect ±1 frame on every contact or layer change. Reject unexplained steps >.5 logical px or angular pops >3°. |
+| Connection | [Coverage](.shots/rig-coverage.log) rendered 18,128 masks at one pixel/unit, 60 Hz including clip endpoints where sampled, k/f/o/g bare and Santa plus knit. All had one eight-connected alpha component above 127, ignoring islands of four pixels or fewer. Four-neighbour tracing split a five-pixel diagonal whisker tip in 16 frames. Inspected its coordinates before using diagonal adjacency. A connected mask can still contain holes. The earlier extraction study checked torso coverage independently. Inspect negative spaces at 3× and reject any new hole inside the torso, sleeve or neck. |
+| Pops and volume | Largest observed adjacent projected area step 4.62% in Meowsy’s turn. Reject ≥3% for quiet actions and locomotion or ≥5.2% for jump, pounce and turns. Also reject paw jumps of ≥7 or ≥10 units per 60 Hz frame respectively. Projected area includes changing occlusion. For pure same-view squash preserve torso area within 3% with reciprocal width. Plot velocities and inspect ±1 frame on every contact or layer change. Reject unexplained steps >.5 logical px or angular pops >3°. |
 | Character and fit | Check the 60 px black silhouettes without captions. Inspect each colour at 3× for sliding patches, tail pinches, arm bars, hat overlap and exposed slivers. Test 320×568, 375×812, 430×932 and 820×1180 in the integrated layout. Require four working side legs. Replace side-view assumptions in the future companion test block. Keep unrelated pose, wardrobe and gameplay checks intact. |
-| Behavior | Compare seeds after redraw, pause, resume and hour changes. Exhaust all ordered clip pairs at 10%, impact and 90%. Check hit geometry and still images in Calm. Require zero duplicate events and no change to audio, reward or movement clocks. Full pairwise checks require the production mixer. |
+| Behavior | Compare seeds after redraw, pause, resume and hour changes. Exhaust all ordered clip pairs at 10%, impact and 90%. Check hit geometry and still images in Calm. Require zero duplicate events and no change to audio, reward or movement clocks. The new catRigCheck covers all 169 ordered pairs for finite blended geometry. Full event tests belong to the stages. |
 
-## D. Proof and art review
+**Wardrobe.** [Fit results](.shots/fit.log) cover the 11 built-ins × 15 head choices × 9 neck choices × 4 poses, plus 22 individual items at 10 samples in each of 13 clips. All 8,800 retained the same anchors and passed the eye-patch comparison. The visual review caught a hanging scarf and the pixel test caught the grooming cuff. The maker comparison renders each of seven patterns at four keys from an ID and a draft with maker loaded, then a plain record with and without maker.
+
+## D. Earlier film and art review
+
+The owner rated this film's walk about 8.5. The table preserves the earlier self-review. The updated [pose sheet](.shots/poses.png) and [wardrobe](.shots/outfits.png) supersede the film for drawing and fit.
 
 [Watch the 13 shots](.shots/compare.mp4) or inspect [22 pairs of keys](.shots/poses.png), [the 12-frame walk](.shots/walk-strip.png) and [the 3× joint row](.shots/compare.png). The MP4 is silent H.264, 1280 × 640, 60 fps, 2,255 frames, 37.583 s and 4,340,744 bytes. The comparison sheet is 1760 × 2356 with 3.39 px/unit close-ups vs 1.13 in the corresponding rows. The camera follows the root on sheets and stays fixed in each film shot. The marks below walking paws indicate contacts. The large pose pairs are fitted independently for inspection. The black reductions are 60 px high.
 
@@ -324,7 +343,7 @@ The earlier dressed reach cost 3.917 ms p95 in the [first study](.shots/isolated
 | 32.25 | Trot | 9.0 | Diagonal strikes, .50 s cycle and .45 duty. Stronger suspension and faster recoveries distinguish the trot from the walk. Check the near toes against a dark floor. |
 | 35.23 | Half-turns | 9.0 | Nose leads the narrowing shoulders. Two supports survive the weight transfer. The tail is briefly hidden behind the head. The coat and hat retain their handedness. |
 
-The left side calls the current drawHomeCat or drawPetBody in shots 1–6, 8 and 9. In the other five, both panes are labelled prototypes showing Bean and Frieda. Each clip is an independent test. The walk covers 124 room units at .65 scale. The low cushion target is 77 cat units across and 14 higher. The rope shares the game pivot and angle. The one-working-paw direction supersedes the two-high-paw routine for this study. The game remains unchanged.
+The left side calls the current drawHomeCat or drawPetBody in shots 1–6, 8 and 9. In the other five, both panes are labelled prototypes showing Bean and Frieda. Each clip is an independent test. The walk covers 124 room units at .65 scale. The low cushion target is 77 cat units across and 14 higher. The rope shares the game pivot and angle. The one-working-paw direction supersedes the two-high-paw routine for this study. This film predates registration.
 
 ### Reproduce from the worktree
 
@@ -335,7 +354,6 @@ export NODE_PATH="$HOME/.cache/codex-runtimes/codex-primary-runtime/dependencies
 mkdir -p .shots
 node tools/cat-prototype.js list
 node tools/cat-prototype.js audit
-node tools/cat-prototype.js draft
 node tools/cat-prototype.js poses
 node tools/cat-prototype.js walk
 node tools/cat-prototype.js detail
@@ -343,10 +361,14 @@ node tools/cat-prototype.js coats
 node tools/cat-prototype.js strips
 node tools/cat-prototype.js verify
 node tools/cat-prototype.js coverage
-node tools/cat-prototype.js portable
+node tools/cat-prototype.js turns
+node tools/cat-prototype.js outfits
+node tools/cat-prototype.js drape
+node tools/cat-prototype.js fit
+node tools/cat-prototype.js maker ../maker/js/cat-maker.js
 node tools/cat-prototype.js bench
 node tools/cat-prototype.js board
 node tools/cat-prototype.js movie
 ~~~
 
-Strip names use k, f, o, g for Bean, Frieda, Tigger and Meowsy, with 0 bare and 1 dressed. Run node --check on both script copies, node tools/check.js, node tests/selftest.js and node tools/run-selftest.js --part 10. Current game tests stay unchanged during this phase. The new checks are isolated in the prototype. See the [cat motion skill](tools/cat-motion/SKILL.md) for the drawing checklist.
+Strip names use k, f, o, g for Bean, Frieda, Tigger and Meowsy, with 0 bare and 1 dressed. Run node --check on changed scripts, node tools/make-manifest.js after shell edits, node tools/check.js, node tests/selftest.js and node tools/run-selftest.js --part N for parts 1 through 10. The new catRigCheck runs in part 2. See the [cat motion skill](tools/cat-motion/SKILL.md) for the drawing checklist.

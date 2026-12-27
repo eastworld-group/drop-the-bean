@@ -7,7 +7,7 @@ const CACHE = "drop-the-bean-v47";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
-const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/kitchen.js", "js/kitchen-things.js",
+const FILES = ["release-manifest.json", "./", "index.html", "levels-data.js", "js/core.js", "js/art.js", "js/board-art.js", "js/play.js", "js/screens.js", "js/fun.js", "js/room.js", "js/cat-rig.js", "js/kitchen.js", "js/kitchen-things.js",
   "js/garden.js", "js/garden-things.js", "js/notes.js", "js/album.js", "js/access.js", "js/main.js",
   "manifest.webmanifest", "icon-bean-180.png", "icon-bean-512.png", "images/real-bean.jpg", "sounds/meow-mrow.wav", "sounds/meow-soft.wav", "sounds/meow-kitten.wav",
   // recorded sound effects (first picks only; see sounds/manifest.json)
@@ -28,7 +28,7 @@ function good(res, url) {
 // Pin the manifest itself in the worker. A server midway through deployment
 // cannot substitute a different, internally consistent set of files.
 const MANIFEST = "release-manifest.json";
-const MANIFEST_HASH = "b28321fcbe314fe12103950bc7ee342c914f39941d1159dbeec157a6baf64018";
+const MANIFEST_HASH = "78e5305d2071d733cb98ad52b093e7dcb62977cd998f343f9affea8e91d127ec";
 const BACKUP = CACHE + "-good";
 const required = FILES.filter(path => !path.startsWith("sounds/"));
 const paths = new Map(required.map(path => [new Request(path).url, path]));
