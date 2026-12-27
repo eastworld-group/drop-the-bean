@@ -149,6 +149,11 @@ function hammock(fabric, dark, stripes, clipDrop) {
     cloth(); fs(null, dark, 2.4);
   } else fs(fabric, dark, 2.4);
 }
+function gardenKoi(t, phase = 0) {
+  const a = S.calm ? phase : t * .5 + phase;
+  return { x:Math.cos(a) * 36, y:Math.sin(a) * 9 };
+}
+const gardenSwing = () => wob(.6) * .04;
 function pond(lily, koi) {
   oval(0, 0, 70, 24); fs("#B9AE9C", "#8A7E6C", 2.4);
   oval(0, 0, 62, 19); fs("#7FC6E8", "#2F7FA8", 2);
@@ -158,8 +163,8 @@ function pond(lily, koi) {
   if (lily) for (const [x, y, r] of [[22, -4, 9], [-30, 5, 7], [6, 8, 6]]) { ctx.beginPath(); ctx.arc(x, y, r, 0.4, Math.PI * 2); ctx.lineTo(x, y); ctx.closePath(); fs("#6CC35E", "#2F7D32", 1.6); }
   if (lily) { oval(22, -6, 3.5, 3.5); fs("#FFB3C6", "#D46A8E", 1.2); }
   if (koi) for (const [k, col] of [[0, "#FF8A3D"], [2.5, "#FFFFFF"]]) {
-    const a = S.calm ? k : time * 0.5 + k, fx = Math.cos(a) * 36, fy = Math.sin(a) * 9;
-    fishShape(fx, fy, 6, Math.sin(a) > 0 ? -1 : 1); fs(col, "#C25E12", 1.4);
+    const {x:fx, y:fy} = gardenKoi(time, k);
+    fishShape(fx, fy, 6, fy > 0 ? -1 : 1); fs(col, "#C25E12", 1.4);
   }
 }
 Object.assign(THINGS, {
@@ -185,7 +190,7 @@ Object.assign(THINGS, {
   gn_swing: () => {
     for (const d of [-1, 1]) { line([[d * 50, 0], [d * 44, -56]], "#8A5A2E", 5); }
     line([[-48, -56], [48, -56]], "#8A5A2E", 5);
-    const sw = wob(0.6) * 0.04;
+    const sw = gardenSwing();
     ctx.save(); ctx.translate(0, -56); ctx.rotate(sw);
     for (const x of [-34, 34]) line([[x, 0], [x, 30]], "#C9A27A", 1.6);
     rr(-38, 26, 76, 8, 3); fs("#FFB7C5", "#C2456E", 2.2); rr(-38, 10, 76, 16, 4); fs("#FFE3EE", "#C2456E", 2);

@@ -47,12 +47,17 @@
       "sha256": "a4923fe5144bed9beccd712bdee21324f3cef250ea7140d16e7b81c145c2780c"
     },
     "js/room.js": {
-      "size": 217376,
-      "sha256": "a6a41f3d0a28c2f16307fd918824af1adf6be633b7338f8aed4f7653a5bdf50c"
+      "size": 223725,
+      "sha256": "0fc08b2b7ce3d884445baf62e516f39fe0f51fafcba90e7978d5ad41d1f4c8b3"
     },
     "js/cat-rig.js": {
+<<<<<<< HEAD
       "size": 45431,
       "sha256": "ace81bd87f52a7e213ae0fb86f4613092404a733e1cf8d3f27012afde26d7933"
+=======
+      "size": 45240,
+      "sha256": "2dd48d878d01b3755dd57fc480b19202b9cbf2b912d214c75428078a704539ea"
+>>>>>>> codex-room5
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -67,8 +72,8 @@
       "sha256": "7942ffb65ad8a3f951c637476a2c569828681ba24c8eaa3516b00d4e1cfc6794"
     },
     "js/garden-things.js": {
-      "size": 19233,
-      "sha256": "e114d603a1ea4f4d68ae6730275f800c02a4a3f619c50bba0a32689d225adb1d"
+      "size": 19354,
+      "sha256": "4803b890cd17128f2f1e9d5ebfbcd4145ac8585913f99dbb4628030d84be67d6"
     },
     "js/notes.js": {
       "size": 9485,
