@@ -1,14 +1,13 @@
 "use strict";
 /* ==================================================================
    DROP THE BEAN - album: chapter chests, love notes, and the Album tab
-   with two tabs: Chapters (each chapter's picture and its love note) and
-   Stickers (stickers, the twists she has met, and her stats).
+   with Notes, Stickers and Stats.
 =================================================================== */
 
 Object.assign(WORDS.en, {
   notes_none: "Clear a chapter’s last bed to unlock a note.", pic_locked: "Clear level {0} to unlock this note.",
-  open_chest: "Open me", chest_coins: "+{0} coins", chest_extra: "Every outfit is yours, so: extra coins!",
-  st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "Perfect levels", st_chapters: "Chapters done",
+  open_chest: "Chest", chest_coins: "+{0} coins", chest_extra: "Every outfit is yours, so: extra coins!",
+  st_levels: "Levels done", st_stars: "Stars", st_cats: "Cats tucked in", st_perfect: "3 stars unaided", st_best: "Best chain", st_run: "Best perfect run", st_chapters: "Chapters done",
   st_streak: "Best daily streak", st_gifts: "Gifts opened", st_time: "Time played", stats_title: "My stats",
   time_hm: "{0} h {1} min", time_m: "{0} min", finished_with: "Finished with {0}",
 });
@@ -28,7 +27,7 @@ function wrapLines(text, maxW, size, weight) {
 
 /* ---------- chapter chests ----------
    When every level of a chapter has 3 stars, a chest shows on its row in the chapter list.
-   Opening it (once) gives coins and a hat or neckwear she does not own yet, picked at random.
+   Opening it (once) gives coins and a hat or neckwear she does not own yet, in order.
    With every outfit already hers, it gives extra coins instead. */
 const CHEST_COINS = 300, CHEST_EXTRA = 500;
 function chapterDone(n, required = 1) {
@@ -42,8 +41,15 @@ const chestReady = n => chapterFull(n) && !S.chests.includes(n);
 function openChest(n) {
   if (!chestReady(n) || overlay) return;
   const left = HATS.filter(h => !S.hats.includes(h.id)).map(h => ["hat", h.id]).concat(NECKS.filter(q => !S.necks.includes(q.id)).map(q => ["neck", q.id]));
-  const item = left.length ? left[Math.floor(Math.random() * left.length)] : null;
+  const item = left[0] || null;
   const coins = CHEST_COINS + (item ? 0 : CHEST_EXTRA);
+  overlay = { kind: "treasure", t: 0, delay: 0, n, coins, item };
+  buttons = [];
+}
+function claimChest(o) {
+  if (overlay !== o || o.kind !== "treasure" || !chestReady(o.n)) return;
+  const { n, coins, item } = o;
+  if (item && S[item[0] + "s"].includes(item[1])) { overlay = null; openChest(n); return; }
   if (item) (item[0] === "hat" ? S.hats : S.necks).push(item[1]);
   S.coins += coins;
   S.chests = chapList(S.chests.concat([n]));
@@ -181,6 +187,16 @@ function drawChestCard() {
   scrollCard(x, y, cw, ch, 70);
   label(t("chest_title"), cx, y + 34, 24, INK, 900);
   fitLabel(t("note_from", o.n + 1, chapterName(o.n)), cx, y + 58, 14, cw - 30, SOFT, 800);
+  if (o.kind === "treasure") {
+    drawChest(cx, y + 154, 70, false);
+    fitLabel(t("chest_coins", o.coins), cx, y + 189, 19, cw - 32, "#914B10", 800);
+    if (o.item) rewardLabel(t("chest_got", t(o.item.join("_"))), cx, y + 221, cw - 30);
+    const foot = y + ch - 66 - cardFoot(), w = (cw - 42) / 2;
+    pillButton(x + 16, foot, w, 48, t("buy_no"), () => { overlay = null; }, false);
+    pillButton(cx + 5, foot, w, 48, "Open chest", () => claimChest(o), true);
+    if (o.t < .3) buttons = [];
+    return;
+  }
   parcel(o, y, beat => {
     drawChest(cx - 54, y + 156, 62, true);
     const item = beat.landed && o.item;
@@ -213,6 +229,13 @@ function closeNote() {
   overlay = o.prev || null;                     // back to the win card first, so "Home" or "Next" act as before
   if (o.then) o.then();
 }
+function envelope(x, y, w) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(w / 24, w / 24);
+  rr(-12, -9, 24, 18, 4); fs("#FFE8CE", "#A33960", 2);
+  line([[-11, -6], [0, 2], [11, -6]], "#B34063", 2);
+  oval(0, 2, 3, 3); fs("#E65376");
+  ctx.restore();
+}
 function drawNote() {
   const o = overlay;
   buttons = [];
@@ -223,7 +246,7 @@ function drawNote() {
   scrollCard(x, y, cw, ch, 70);
   const beat = rewardBeat(o.fresh ? o.t : REWARD_END);
   const hx = W / 2 - 66 * (1 - beat.u), hy = y + 40 - beat.arc * 12;
-  ctx.fillStyle = "#FF5C8A"; drawHeart(hx, hy, 34 * beat.scale);
+  envelope(hx, hy, 34 * beat.scale);
   if (o.fresh) {
     glints(hx, hy, 29, 16, o.t - 0.21, 5, 5);
     glints(hx, hy, 29, 16, o.t - REWARD_LAND, 6, 5, 0.20);
@@ -300,7 +323,15 @@ function finishStickers() {
   if (stickerEnd) for (const n of stickerAt.keys()) stickerAt.set(n, -Infinity);
   stickerEnd = 0;
 }
-function openAlbum() { albumTab = "chapters"; albumPage = 0; go("album"); }
+function openAlbum() { albumTab = "chapters"; albumPage = -1; go("album"); }
+function latestNote() {
+  let latest = 0;
+  for (let i = chapterCount() - 1; i >= 0; i--) if (noteUnlocked(i)) {
+    if (!S.notes.includes(i)) return i;
+    latest = Math.max(i, latest);
+  }
+  return latest;
+}
 // One painted chapter picture: her cat asleep on a cushion, in that chapter's colors.
 function drawChapterCard(n, x, y, w, h, done) {
   if (!done) {
@@ -322,7 +353,7 @@ function drawChapterCard(n, x, y, w, h, done) {
   drawCat(x + w / 2, y + h * 0.6, m * 0.6, cat, { wake: 0, still: true, noShadow: true, seed: n, hat, neck });
   ctx.restore();
   rr(x, y, w, h, 14); ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 3; ctx.stroke();
-  if (!S.notes.includes(n)) { ctx.fillStyle = "#FF5C8A"; drawHeart(x + w - 13, y + 15, 16); }     // a note not read yet
+  if (!S.notes.includes(n)) envelope(x + 16, y + 14, 21);     // a note not read yet
 }
 // A paged grid: works out how many fit, draws the page arrows, and calls "cellAt" for each.
 // "extra" pages (after the grid's own) are drawn by the caller; returns { pages, onExtra }.
@@ -331,6 +362,7 @@ const PAGER_SPACE = 52 + 8;
 function albumGrid(count, colsN, cw, chh, gap, top, bottom, cellAt, extra) {
   const rowsN = Math.max(1, Math.floor((bottom - top - PAGER_SPACE + gap) / (chh + gap))), per = colsN * rowsN;
   const gridPages = Math.max(1, Math.ceil(count / per)), pages = gridPages + (extra || 0);
+  if (albumPage < 0 && albumTab === "chapters") albumPage = Math.floor(latestNote() / per);
   albumPages = pages;
   albumPage = Math.max(0, Math.min(pages - 1, albumPage));
   const gw = colsN * cw + (colsN - 1) * gap, x0 = (W - gw) / 2;
@@ -359,11 +391,11 @@ function albumPreview(text, width, weight = 700) {
   } while (line && ctx.measureText(line + "…").width > width);
   return line + "…";
 }
-// The Chapters tab: each chapter's picture, and the first line of its love note under it.
+// The Notes tab: each chapter's picture, and the first line of its love note under it.
 function drawAlbumChapters(top, bottom) {
   const count = chapterCount();
   let open = 0; for (let n = 0; n < count; n++) if (noteUnlocked(n)) open++;
-  fitLabel(open ? t("notes_count", open, count) : t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
+  if (!open) fitLabel(t("notes_none"), W / 2, top + 6, 13, W - 40, SOFT, 800);
   const gap = 10, colsN = Math.max(2, Math.min(4, Math.floor((W - 32 + gap) / (150 + gap))));
   const cw = Math.max(60, Math.min(180, (W - 32 - gap * (colsN - 1)) / colsN)), ph = Math.min(Math.round(cw * .46), Math.max(48, bottom - top - PAGER_SPACE - 30 - 3 * (17 + S.textSize * 2)));
   const pitch = 17 + S.textSize * 2, chh = ph + 5 + pitch * (Object.keys(S.mem).length ? 3 : 2);
@@ -377,7 +409,7 @@ function drawAlbumChapters(top, bottom) {
       if (S.mem[n]) fitLabel(S.mem[n][1], x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
     }
     const ready = done && chestReady(n);
-    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? ", read note" + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
+    buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? (S.notes.includes(n) ? ", read note" : ", unread note") + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
     if (ready) {
       const cx = x + cw - 24, cy = y + ph - 24;
       oval(cx, cy, 20, 20); fs("#FFF3C4", "#FFFFFF", 2);
@@ -390,7 +422,7 @@ let albumPages = 1, albumStats = null;
 function statsRows() {
   const secs = Math.floor(S.stats.time), hrs = Math.floor(secs / 3600), mins = Math.floor((secs % 3600) / 60);
   return [["st_levels", levelsDone()], ["st_stars", totalStars()], ["st_cats", S.stats.cats], ["st_perfect", perfectCount()],
-    ["st_chapters", chaptersDone()], ["st_streak", S.stats.best], ["st_gifts", S.stats.gifts], ["st_time", hrs ? t("time_hm", hrs, mins) : t("time_m", mins)]];
+    ["st_best", S.stats.bestChain], ["st_run", S.rollBest], ["st_chapters", chaptersDone()], ["st_streak", S.stats.best], ["st_gifts", S.stats.gifts], ["st_time", hrs ? t("time_hm", hrs, mins) : t("time_m", mins)]];
 }
 function statsLayout() {
   const rows = statsRows(), w = Math.min(shortWide() ? 560 : 424, W - 24);
@@ -414,8 +446,7 @@ function drawStatsBlock(y, stats) {
     label(String(val), cx + width - 12, cy, 14, "#9C3A00", 900, "right");
   });
 }
-// The Stickers tab: the twists she has met, the stickers, and her stats. When it all fits it is
-// one page; on a smaller screen the stickers are paged and the stats get the last page.
+// Stickers and lessons share the same pager.
 function drawAlbumStickers(top, bottom) {
   const met = TWISTS.map((_, i) => i).filter(i => S.twists.includes(i));
   const perRow = Math.max(1, Math.floor((W - 12) / MIN_TAP)), size = Math.min(50, (W - 12) / Math.max(1, Math.min(perRow, met.length)));
@@ -424,8 +455,7 @@ function drawAlbumStickers(top, bottom) {
   const available = bottom - top - PAGER_SPACE;
   const cw = Math.max(52, Math.min(84, (W - 24 - gap * (colsN - 1)) / colsN, (available - 37) / .68));
   const chh = cw * .68 + 37;
-  const stats = statsLayout(), statsH = stats.h;
-  const separate = available < stripH + Math.max(chh, 22 + statsH);
+  const separate = available < stripH + chh;
   const gTop = separate ? top : top + stripH, rowsAll = Math.ceil(STICKERS.length / colsN);
   function drawTwists(top) {
     fitLabel(met.length ? t("twists_met") : t("twists_none"), W / 2, top + 6, 13, W - 32, SOFT, 800);
@@ -465,31 +495,35 @@ function drawAlbumStickers(top, bottom) {
     rewardLabel(st.name, cx, y + r * 2 + 23, cw - 2, got ? INK : SOFT);
     buttons.push({ x, y, w: cw, h: chh, label: st.name + (got ? ", earned" : ", locked"), onTap: () => toast(st.name + ": " + st.how) });
   };
-  if (gTop + gridH + 12 + statsH <= bottom) {                // everything on one page
+  if (!separate && gTop + gridH <= bottom) {
     albumPage = 0;
     const gw = colsN * cw + (colsN - 1) * gap, x0 = (W - gw) / 2;
     STICKERS.forEach((_, n) => sticker(n, x0 + (n % colsN) * (cw + gap), gTop + Math.floor(n / colsN) * (chh + gap)));
-    drawStatsBlock(Math.max(gTop + gridH + 12, bottom - statsH - 4), stats);
     return;
   }
-  const grid = albumGrid(STICKERS.length, colsN, cw, chh, gap, gTop, bottom, sticker, separate ? 2 : 1);
-  if (separate && grid.extraIndex === 0) drawTwists(top + Math.max(0, (available - stripH) / 2));
-  else if (grid.onExtra) {
-    label(t("stats_title"), W / 2, gTop + 8, 15, INK, 900);
-    drawStatsBlock(gTop + 22, stats);
-  }
+  const grid = albumGrid(STICKERS.length, colsN, cw, chh, gap, gTop, bottom, sticker, separate ? 1 : 0);
+  if (grid.onExtra) drawTwists(top + Math.max(0, (available - stripH) / 2));
 }
 function drawAlbum() {
   albumStats = null; albumPages = 1;
   const wide = shortWide(), ty = topY + (wide ? 5 : 52);
   starPill(W - 16 - 86, topY + 11);
   if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
-  if (albumTab !== "chapters" && albumTab !== "stickers") albumTab = albumTab === "stats" ? "stickers" : "chapters";   // the old tab names
-  const tabs = ["chapters", "stickers"], tw = Math.max(80, Math.min(140, (W - 32 - 8) / 2));
-  tabs.forEach((id, i) => pillButton(W / 2 + (i - 0.5) * (tw + 8) - tw / 2, ty, tw, 40, t("tab_" + id), () => { if (albumTab !== id) { albumTab = id; albumPage = 0; } },
-    albumTab === id, { state: albumTab === id, fill: "#FFFFFF", text: 0.38 }));
-  chipIndicator("album", tabs.indexOf(albumTab), W / 2 - (tw + 8) / 2, ty + 46, tw + 8);
+  const tabs = ["chapters", "stickers", "stats"];
+  if (!tabs.includes(albumTab)) albumTab = "chapters";
+  const mid = wide ? (W - 96) / 2 : W / 2;
+  const tw = Math.min(132, (mid * 2 - 40) / 3);
+  tabs.forEach((id, i) => pillButton(mid + (i - 1) * (tw + 8) - tw / 2, ty, tw, 40, t("tab_" + id), () => {
+    if (albumTab !== id) { albumTab = id; albumPage = id === "chapters" ? -1 : 0; }
+  }, albumTab === id, { state: albumTab === id, fill: "#FFFFFF", text: 0.38 }));
+  chipIndicator("album", tabs.indexOf(albumTab), mid - tw - 8, ty + 46, tw + 8);
   const top = ty + 52, bottom = tabTop() - (wide ? 2 : 8);
   if (albumTab === "chapters") drawAlbumChapters(top, bottom);
-  else drawAlbumStickers(top, bottom);
+  else if (albumTab === "stickers") drawAlbumStickers(top, bottom);
+  else {
+    albumPage = 0;
+    const stats = statsLayout();
+    if (stats.h > bottom - top) { stats.cols = 2; stats.h = 124; }
+    drawStatsBlock(top + Math.max(0, Math.min(34, (bottom - top - stats.h) / 2)), stats);
+  }
 }

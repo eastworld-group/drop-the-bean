@@ -14,8 +14,8 @@
       "sha256": "fc8a9e7f23072a215ae773754c9b8315ae98d2bfa33c914510bc6b28f74dcc75"
     },
     "js/core.js": {
-      "size": 147275,
-      "sha256": "813ecf2dedce69a4004dbd57f583c9821607fc02b7542e55f16835c543b67503"
+      "size": 148864,
+      "sha256": "411ddac12169236ebfcdd26a799b8d0b481d149533e4c40343f2ecf3f50323e3"
     },
     "js/art.js": {
       "size": 149806,
@@ -26,20 +26,20 @@
       "sha256": "43762c442b2687b96da48d6be2dbb12d0ed6d7514ae37273a4dc55ad5f623997"
     },
     "js/play.js": {
-      "size": 75665,
-      "sha256": "2fca9ec52c66a8cc814747638423d5b37852893a8f7ee04bbbb923cfc383e3eb"
+      "size": 80059,
+      "sha256": "f46d37e76ec0e4973483d9cefbf14d115df6d8cd55bcef1cd02027b1d236be76"
     },
     "js/screens.js": {
-      "size": 214888,
-      "sha256": "705d6e6d245188639b3e82012f2bcf1d7aa32662a3aa784647b299eb8d55fd39"
+      "size": 220000,
+      "sha256": "cec98608bc48565e68b2e159a5ee7cb0101d7c51debddbf4a72ce965a555190c"
     },
     "js/fun.js": {
-      "size": 18128,
-      "sha256": "213b37834eeecd2803734c6c16cb68a846271df5508729170207f9f9ee3adcde"
+      "size": 18174,
+      "sha256": "17a1cbddccc21303e822bf220be4fb75dd055c3df358517c3b3c2f749d122afd"
     },
     "js/room.js": {
-      "size": 212744,
-      "sha256": "942b4ac3fdfb6c036379f6a2a8ca7fc51b78df84a9e529020b006124da4e45dd"
+      "size": 217380,
+      "sha256": "b74533bb6c2d6c51d05f1f60ddfd9c1259e8529f60cab922c74e174b726a626c"
     },
     "js/kitchen.js": {
       "size": 9468,
@@ -62,16 +62,16 @@
       "sha256": "6bc6c4feab35b43fb68caf771e0d5f9c31c9521df06631a0c598877f7189a489"
     },
     "js/album.js": {
-      "size": 29975,
-      "sha256": "d2e020c170650709f117b25fb294918ee18e93487c613e0997dc12da61a86a90"
+      "size": 30991,
+      "sha256": "f07e2ba013183fcdb0d451d699accd3cdb55b20c410f367cc2dcd3234459299a"
     },
     "js/access.js": {
-      "size": 31539,
-      "sha256": "fc41b441a43176334543daca5635bc1dfbe4a6477c49745c485702b083bc45a2"
+      "size": 31755,
+      "sha256": "a23447c9db3efb978d6abbfbd17dae8b0bf52f3e875611cbc47e52cdcba33662"
     },
     "js/main.js": {
-      "size": 33788,
-      "sha256": "85adec5ab3b02339758cd54efe19f0ad708f589ce067b3321f221ae95a9276f7"
+      "size": 33756,
+      "sha256": "c939e558fd40cc4b9df48d2d5145e45abbff388970dfeb48942230939bc8abc4"
     },
     "manifest.webmanifest": {
       "size": 488,

@@ -638,7 +638,7 @@
         if (!stuck || toastMsg || thinking) throw new Error("dead end needs just the stuck banner");
         expect("dead end", "no"); overlay = null; recovery = null; stuck = false;
         for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
-        tap(() => openChest(0)); expect("chest", "magic");
+        openChest(0); tap(() => claimChest(overlay)); expect("chest", "magic");
         go("home"); S.gift.day = 7; S.gift.waiting = 1;
         tap(openGift); expect("gift", "magic");
         S.setup = true; maybeRemindSave();
@@ -714,7 +714,13 @@
         check(S.coins === before - cost, "charged twice for " + q.id);
         if (q.kind !== "pu") {
           check(shopOwned(q), "missing purchase " + q.id);
+          const toggle = shopUsing(q) && (shopWear(q) || q.kind === "room");
           shopAction(q.id);
+          if (toggle) {
+            check(!shopUsing(q), "could not take off or remove " + q.id);
+            shopAction(q.id);
+            check(shopUsing(q), "could not wear or place " + q.id);
+          }
           check(!overlay && S.coins === before - cost, "duplicate offer for " + q.id);
         }
       };
@@ -736,7 +742,7 @@
         check(!cost || (cost >= 130 && cost <= 720), "style price " + style.id + " " + cost);
       }
       const sets = shopList("sets");
-      check(sets.map(shopPrice).join() === "75,210,420", "collection prices");
+      check(sets.map(shopPrice).join() === "75,210,420,1800,1800", "collection prices");
       const bow = pick("hat", "bow"), collar = pick("neck", "collar");
       this.frames(1);
       check(!S.hat && !S.neck && shopTry.hat === bow.id && shopTry.neck === collar.id, "try-on changed her outfit");
@@ -770,8 +776,8 @@
       shopFavorite(fave); shopAction(fave.id);
       check(!overlay && S.coins === 35 && !shopOwned(fave), "unaffordable purchase");
       toastMsg = null;
-      S.coins = 120; noticeFavorite({});
-      check(homeFavorite?.id === fave.id, "favorite after a win");
+      S.coins = 120;
+      check(!pinnedItem() && S.favorites.includes(fave.id), "favorite pinned itself");
       S.room.own.push("p_bean");
       check(shopOwned(pick("bedroom", "p_bean")), "owned secret missing");
       this.frames(1); shopScroll(98); save();
@@ -796,7 +802,8 @@
       if (screen !== "room" || !decorating || rowScroll.decor !== 85) throw new Error("lost Decorate");
       goTab("album"); albumTab = "stickers"; albumPage = 1;
       goTab("home"); goTab("album");
-      if (albumTab !== "stickers" || albumPage !== 1) throw new Error("album reset");
+      this.frames(1);
+      if (albumTab !== "chapters" || albumPage !== 0) throw new Error("Album should open on Notes");
       for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
       for (const tab of ["home", "levels"]) {
         goTab(tab); this.frames(1);
@@ -804,7 +811,10 @@
         const y = topY + (tab === "home" ? (H < 600 ? 98 : 110) : 18);
         const chest = buttons.slice().reverse().find(b => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
         if (!chest || chest.w < 44 || chest.h < 44) throw new Error("missing chest on " + tab);
+        const balance = S.coins;
         chest.onTap();
+        if (overlay?.kind !== "treasure" || !chestReady(0) || balance !== S.coins) throw new Error("missing chest preview");
+        claimChest(overlay);
         if (chestReady(0) || overlay?.kind !== "chest" || overlay.item?.includes("p_bean")) throw new Error("chest on " + tab);
         if (tab === "home") { S.chests = []; overlay = null; }
       }
@@ -1010,13 +1020,15 @@
       check(!overlay && exitFrame, "gift dismissal");
       this.frames(1, 0.22);
       check(!exitFrame, "dismissed pixels still live");
-      openAlbum();
+      openAlbum(); albumPage = 0; // exercise the chapter-one chest even when the newest note is on a later page
       S.chests = [];
       for (let i = 0; i < CHAPTER_SIZE; i++) S.stars[i] = 3;
       this.frames(1, 0.4);
       const claim = buttons.find(b => b.w === 48 && b.h === 48 && b.y > topY + (shortWide() ? 54 : 105));
       check(claim, "Album chest target");
       tap(claim.x + 24, claim.y + 24);
+      check(overlay?.kind === "treasure" && chestReady(0), "Album chest preview");
+      this.frames(1, .4); buttons.at(-1).onTap();
       check(overlay?.kind === "chest", "Album chest");
       sample();
       const paid = S.coins;
@@ -1316,7 +1328,7 @@
       requestRestart();
       if (!overlay || overlay.kind !== "restart" || slides !== 65) return "no restart confirmation";
       this.frames(1, 0.4); buttons[1].onTap();
-      if (loadSave().spot || usedPowerup || snoozed || slides) return "restart kept an old attempt";
+      if (loadSave().spot?.restart?.board.slides !== 65 || usedPowerup || snoozed || slides) return "restart lost its undo or kept an old attempt";
       doStep(beds[0], 1, 0); goHome(); startLevel(1);
       if (!overlay || overlay.kind !== "replace" || !loadSave().spot) return "silent loss of a saved level";
       this.frames(1, 0.4); buttons[0].onTap(); resumeSpot();
@@ -1586,7 +1598,7 @@
           tick(2);
           check(tucks.join() === "0,1,2,3,4,5,6,7,8,9,10" && voices === 1 && runs.join() === "11", hz + " Hz win");
           check(words.join() === "Mew!,Purrfect!,Pawsome!,Meowvelous!", "combo tiers");
-          check(winNews(overlay).includes("Best chain x11") && loadSave().stats.bestChain === 11, "record missing");
+          check(!winNews(overlay).includes("Best chain x11") && statsRows().some(([k, v]) => k === "st_best" && v === 11) && loadSave().stats.bestChain === 11, "record belongs under Stats");
           check(readCode(makeCode()).stats.bestChain === 11, "record lost from backup");
           startLevel(24);
           runs.length = 0;
@@ -1672,9 +1684,9 @@
       startLevel(0); useHint(); hintBed(beds[0], "hint"); this.settleSearch();
       const balance = S.pu.hint, path = guideRuns;
       requestRestart();
-      if (slides || overlay?.kind !== "restart" || !usedPowerup) return "no confirmation after a Hint";
-      this.frames(1, .4); buttons[0].onTap();
-      if (overlay || guideRuns !== path || S.pu.hint !== balance) return "cancel lost the route";
+      if (slides || overlay || usedPowerup || !restartBefore) return "zero steps should restart without asking";
+      undo();
+      if (overlay || JSON.stringify(guideRuns) !== JSON.stringify(path) || S.pu.hint !== balance || !usedPowerup) return "undo restart lost the route";
       for (const g of path) doStep(beds[0], ...g.path[0]);
       if (overlay?.stars !== 3 || overlay.perfect || overlay.coins !== 1) return "assisted scoring";
       const words = [], original = label;
@@ -1762,7 +1774,9 @@
       this.reset(this.fullSave()); render();
       const album = buttons.find(b => b.onTap === openAlbum);
       homeUI.play.box.onTap();
-      if (screen !== "levels" || !album) return "ending did not offer levels and Album";
+      if (overlay?.kind !== "complete" || !album) return "ending did not offer the finished page and Album";
+      render(); buttons.find(b => b.label === "Play a favourite again").onTap();
+      if (screen !== "levels") return "ending lost replays";
       album.onTap();
       if (screen !== "album") return "Album link";
     },
@@ -1945,7 +1959,7 @@
             release();
             if (albumPage || !toastMsg?.text.startsWith("10 chapters")) return "label advanced the pager";
           }
-          if (i === 3 && buttons.length !== TWISTS.length + 2) return "missing twist page";
+          if (i === 3 && (albumPages !== 4 || buttons.length !== TWISTS.length + 1 || !buttons.some(b => b.label === "Previous page"))) return "missing twist page";
         }
       } finally { [W, H] = size; layout(); }
     },
@@ -2117,12 +2131,14 @@
       key.keyUntil = 0; toastMsg = null;
       drag = { bed, offX: 0, offY: 0, snap: snapshot() };
       dragTo(gx + bed.c * cell, gy + (bed.r + 1) * cell); render(); drag = null;
-      if (slides || !(key.keyUntil > time) || !toastMsg || cat.joltT !== undefined) return "gate bump";
+      if (slides || !(key.keyUntil > time) || obstruction?.r !== 2 || obstruction.c !== 4 || !toastMsg || cat.joltT !== undefined) return "gate bump";
     },
     boardLessons(solutions) {
       S.twists = []; startLevel(1225);
+      if (slides || toastMsg?.text !== "Pink hearts show where cats slept. Any bed can cross them.") return "late heart explanation";
       if (TWISTS[overlay?.tw]?.[1] !== "lock") return "jar before lock";
       closeTwist();
+      if (noticeLayout()?.lines.length !== 1) return "heart explanation must fit on one line";
       if (overlay || newRules.join() !== "gate" || boardRules.join() !== "lock,gate") return "skipped gate";
       render(); buttons[0].onTap(); render(); buttons.at(-1).onTap(); render();
       if (overlay?.kind !== "rules" || !paused) return "no help";
@@ -2517,10 +2533,10 @@
         const order = () => Array.from(nameInput.parentNode.children);
         check(order().includes(find("Start playing")) && order().indexOf(nameInput) < order().indexOf(find("Start playing")), "Name after Start");
         S.setup = true; go("backup"); showCode = true; draw();
-        check(codeBox.nextSibling === find("Copy code") && restoreBox.nextSibling === find("Restore"), "Code field order");
+        check(codeBox.nextSibling === find("Copy backup code") && restoreBox.nextSibling === find("Restore"), "Code field order");
         touch(); size(320, 568); S.textSize = 2;
         go("levels"); page = 48; S.stars[1200] = 3; S.perfect[1200] = true; walk();
-        check(find("Level 1201, 3 stars, Perfect"), "Perfect stamp missing");
+        check(find("Level 1201, 3 stars") && S.perfect[1200] === true, "Perfect should stay saved under Stats");
         check(chapterName(24) !== chapterName(53) && t("h_swipe")[1].includes("Tap Swipe"), "Ambiguous labels");
         S.stats.time = 1800600; check(statsLayout().cols === 1, "Crowded stats");
         for (const [w, h, t, b] of [[320, 568, 0, 0], [390, 844, 47, 34], [820, 1180, 24, 20], [750, 390, 0, 21]]) {
@@ -2804,6 +2820,88 @@
         if (reached.size !== choices.length || !find("Scroll up")) return "unreachable recovery copy";
         goBack(); draw();
       } finally { document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })); }
+    },
+  });
+  /* ----- Clarity for returning players ----- */
+  Object.assign(playChecks, {
+    steadyHelpersAndRestart(solutions) {
+      S.twists = TWISTS.map((_, i) => i); S.peekGift = true; S.pu.peek = 0;
+      startLevel(1460); render();
+      const seats = () => buttons.filter(b => [useHint, useTreat, useSwipe, useBell].includes(b.onTap)).map(b => b.x + b.w / 2).join();
+      const before = seats();
+      if (!before || !buttons.some(b => b.label === "Peek, 5 coins")) return "missing helper price";
+      for (const row of floorCats) for (const cat of row) if (cat) cat.hidden = false;
+      setGuide(runsOf(solutions[1460].slice(0, 1)), true); render();
+      if (buttons.some(b => b.onTap === usePeek)) return "exhausted Peek still live";
+      setGuide([]); render();
+      if (before !== seats()) return "helpers moved";
+      startLevel(2, false, false, true);
+      for (const [id, dr, dc] of solutions[2]) {
+        doStep(beds.find(b => b.id === id), dr, dc);
+        if (catsLeft < levelCats) break;
+      }
+      const stamp = boardStamp();
+      requestRestart();
+      if (overlay?.kind !== "restart" || slides >= 5) return "a tuck needs confirmation";
+      restartLevel(); this.reset(localStorage.getItem(SAVE_KEY)); resumeSpot(); undo();
+      if (boardStamp() !== stamp) return "Continue lost restart undo";
+      startLevel(101, false, false, true); this.closeStartCard();
+      if (doStep(beds[2], 1, 0) || obstruction?.r !== 2 || obstruction.c !== 3) return "wrong blocking cat";
+      const gate = hintTarget(beds[2]);
+      if (gate?.r !== 2 || gate.c !== 4) return "Hint missed gate";
+    },
+    gentleRecovery() {
+      S.timer = true; startLevel(2);
+      for (let i = 0; i < 3; i++) {
+        timeLeft = 0; finish("lose", 0); render();
+        if (!buttons.some(b => b.label === "Go on without the timer") || freePawReady() !== (i === 2)) return "timer choices";
+        if (i < 2) startLevel(2);
+      }
+      const bank = S.coins, stock = S.pu.treat;
+      offerFreeTuck(); this.settleSearch();
+      if (!overlay?.free || overlay.cost || !S.timer || attemptTimer) return "free preview or timer";
+      confirmRoute(overlay); while (assist) assistStep();
+      if (S.coins !== bank || S.pu.treat !== stock || !usedPowerup || catsLeft >= levelCats || freePawReady()) return "free tuck";
+      undo(); requestRestart();
+      if (readCode(makeCode()).pawHelp[2] !== 4 || freePawReady()) return "second free Paw";
+    },
+    roomGoalsAndRewards() {
+      S.setup = true; openShop(); shopFilter("sets");
+      const sets = shopList("sets").filter(bedroomSet);
+      if (sets.length !== 2) return "missing bedroom sets";
+      for (const q of sets) {
+        if (q.parts.length !== 6 || new Set(q.parts.map(p => p.item.spot)).size !== 6) return "missing set pieces";
+        pinGoal(q);
+        if (readCode(makeCode()).shop.goal !== q.id || pinnedItem()?.id !== q.id) return "lost goal";
+        const first = q.parts[0];
+        S.room.own.push(first.id);
+        if (shopPrice(q) !== 1800 - first.item.price) return "set credit";
+        S.coins = 1800; shopAction(q.id); buyYes(); shopAction(q.id);
+        const copy = readCode(makeCode());
+        if (pinnedItem() || q.parts.some(p => !copy.room.own.includes(p.id) || copy.room.put[p.item.spot] !== p.id)) return "set backup";
+        shopAction(q.id);
+        if (q.parts.some(shopUsing)) return "remove set";
+      }
+      S.daily.last = "2020-01-01"; S.gift.day = 4;
+      if (!markDaily() || S.gift.day !== 5 || markDaily()) return "missed gift day";
+      const random = Math.random;
+      try {
+        Math.random = () => { throw new Error("random gift"); };
+        for (let i = 1; i <= 7; i++) if (!Object.values(rollGift(i)).some(Boolean)) return "empty gift";
+      } finally { Math.random = random; }
+      for (let i = 0; i < 25; i++) S.stars[i] = 3;
+      openChest(0); const preview = overlay, coins = S.coins;
+      if (preview.kind !== "treasure" || !preview.item || preview.coins !== 300 || !chestReady(0)) return "unknown chest";
+      claimChest(preview); claimChest(preview);
+      if (S.coins !== coins + 300 || !S.hats.includes(preview.item[1])) return "wrong chest";
+      S.stars[1199] = S.stars[1224] = S.stars[699] = 1; S.notes = [48];
+      openAlbum(); render();
+      if (latestNote() !== 47 || !buttons.some(b => b.label.includes("Chapter 48,") && b.label.includes("unread"))) return "unread note buried";
+      S.notes.push(47, 27, 0);
+      if (latestNote() !== 48) return "latest note";
+      go("home"); openKeepsakes(); render();
+      buttons.find(b => b.label === "Music box, visit Bedroom").onTap();
+      if (screen !== "room" || S.roomView || overlay?.focus !== "s_music") return "keepsake destination";
     },
   });
   Object.assign(LIB, playChecks);
@@ -4020,6 +4118,11 @@
     card("win", "Opening, Calm, skips and scroll timing", g => g.lib.motionChecks(LAST_LEVEL_GUESS.first, LAST_LEVEL_GUESS.crowded));
     card("gift", "Gift, chest, note, calendar and result transitions", g => g.lib.rewardFrames());
     card("buy", "Coin and item flights, wear and place", g => g.lib.purchaseFrames());
+    card("complete", "Finished page", g => { g.ev("go('home'); openComplete()"); g.lib.frames(1, .4); });
+    card("treasure", "Preview chest contents", g => {
+      g.ev("go('home'); overlay = { kind: 'treasure', n: 0, coins: 300, item: ['hat', 'bow'], t: 1, delay: 0 }");
+      g.lib.frames(1, .4);
+    });
     card("chest", "Treasure chest cards", g => g.lib.chest());
     card("gift", "Daily gift cards", g => g.lib.gift());
     card("calendar", "Gift week card, every day", g => g.lib.calendar());

@@ -200,6 +200,16 @@ const KEEPSAKES = [
 ];
 const ROOM_OWN_BYTES = Math.ceil(ROOM_ITEMS.length / 8);
 ROOM_ITEMS.push(...KEEPSAKES);
+// New bedroom sets use numbers beyond the keepsakes. Keep the old ownership
+// bytes intact, including their padding, for the original BEAN codes.
+const ROOM_SETS = [
+  { id: "moonlight", price: 1800, ids: ["p_lake", "h_moons", "s_sky", "m_star", "u_dusk", "d_night"] },
+  { id: "strawberry", price: 1800, ids: ["p_berry", "h_berries", "s_jam", "m_berry", "u_berry", "d_berry"] },
+];
+ROOM_SETS.forEach((set, i) => set.ids.forEach((id, j) => ROOM_ITEMS.push({
+  n: 165 + i * 6 + j, id, spot: ["pic", "hang", "shelf", "lamp", "rug", "bowl"][j],
+  price: [280, 340, 310, 480, 440, 250][j],
+})));
 const ALL_SPOTS = ROOM_SPOTS.concat(KITCHEN_SPOTS, GARDEN_SPOTS);
 // A room opens once she has passed this level (counted from 1): the Bedroom at once,
 // the Kitchen at the end of season 1, the Garden at the end of season 3.
@@ -439,9 +449,14 @@ function cleanShop(shop = {}) {
   }
   const outfits = ["hat", "neck", "sets"].includes(shop?.outfits) ? shop.outfits : "hat";
   const room = ["bedroom", "kitchen", "garden"].includes(shop?.room) ? shop.room : "bedroom";
-  return { filter, outfits, room, picks, scroll, affordable: shop?.affordable === true };
+  return { filter, outfits, room, picks, scroll, ...(shopId(shop?.goal) ? { goal: shop.goal } : {}), affordable: shop?.affordable === true };
 }
 const cleanFavorites = ids => Array.isArray(ids) ? [...new Set(ids.filter(shopId))].slice(0, 256) : [];
+// Three unsuccessful attempts earn a choice. Four means the free tuck was used.
+function cleanPawHelp(raw) {
+  return Object.fromEntries(Object.entries(raw || {}).filter(([i, n]) =>
+    String(+i) === i && Number.isInteger(+i) && LEVELS[i] && Number.isInteger(n) && n >= 1 && n <= 4));
+}
 function fixTextSize(n) { return n === 1 || n === 2 ? n : 0; }
 function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
   return { generation: 0, spent: 0, stars: {}, coins: 60, pu: { hint: 3, snooze: 2, treat: 1, hammer: 0, peek: 0, swipe: 0, bell: 0 }, purr: 0, peekGift: false, hammerGot: false, perfect: {}, hero: "k", cats: [], names: {}, hat: "", hats: [], wear: {},
@@ -457,8 +472,8 @@ function freshSave(calm = !!window.matchMedia?.("(prefers-reduced-motion: reduce
     // roll: perfect levels in a row now (3 stars, no powerups). rollBest: the most ever in a row.
     roll: 0, rollBest: 0,
     // twists: the twist cards she has seen (numbers into TWISTS in play.js). relaxSeen: the
-    // "Play without the clock?" offer was shown once.
-    twists: [], relaxSeen: false, feather: false };
+    // "Go on without the timer" offer was shown once.
+    pawHelp: {}, twists: [], relaxSeen: false, feather: false };
 }
 // Save loading runs before SONGS and TRACK_FILES are initialized.
 const TRACK_IDS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
@@ -537,7 +552,7 @@ function dropRetiredSpots(game) {
   }
   return game;
 }
-function cleanSpot(p) {
+function cleanSpot(p, nested = false) {
   if (!p || !Number.isInteger(p.level) || !LEVELS[p.level] || typeof p.daily !== "boolean" ||
       (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
@@ -592,6 +607,8 @@ function cleanSpot(p) {
       Array.isArray(a) && a.length === 2 && occupy(a[0], a[1]) && !"c^v<>".includes(l.map[a[0]][a[1]]));
   }
   if (!valid(p.board)) return null;
+  if (p.restart && (nested || p.restart.level !== p.level || p.restart.daily !== p.daily ||
+      p.restart.version !== p.version || !cleanSpot(p.restart, true))) delete p.restart;
   if (p.safe && !valid(p.safe)) delete p.safe;
   p.pending = Array.isArray(p.pending) ? p.pending.slice(-SPOT_UNDO).filter(valid) : [];
   if (typeof p.timer !== "boolean") delete p.timer;
@@ -743,6 +760,7 @@ function unpackSave(got, raw) {
   base.roll = Math.max(0, Math.floor(Number(base.roll) || 0));          // saves from before the perfect streak: 0
   base.rollBest = Math.max(base.roll, Math.floor(Number(base.rollBest) || 0));
   base.twists = (Array.isArray(base.twists) ? base.twists : []).map(Number).filter((n, i, all) => Number.isInteger(n) && n >= 0 && n < 32 && all.indexOf(n) === i);
+  base.pawHelp = cleanPawHelp(base.pawHelp);
   base.relaxSeen = !!base.relaxSeen;
   base.feather = base.feather === true;
   base.saved = { at: Math.max(0, Number(base.saved.at) || 0), levels: Math.max(0, Math.floor(Number(base.saved.levels) || 0)), reminded: String(base.saved.reminded || "") };
@@ -1193,7 +1211,8 @@ function makeCode(game = S) {
   if (game.shapesSeen || game.keepsakesSeen || game.firstPlay) data.intro = +game.shapesSeen + 2 * game.keepsakesSeen + 4 * game.firstPlay;
   if (Number.isInteger(game.daily.zone)) data.d.push(game.daily.zone);
   // the room: one bit per thing she owns (by its fixed number), then what stands in each spot (-1: nothing)
-  const own = new Uint8Array(ROOM_OWN_BYTES);
+  const extended = game.room.own.some(id => roomItem(id)?.n >= 165);
+  const own = new Uint8Array(extended ? Math.ceil(ROOM_ITEMS.length / 8) : ROOM_OWN_BYTES);
   for (const id of game.room.own) { const it = roomItem(id); if (it && !it.level) own[it.n >> 3] |= 1 << (it.n & 7); }
   data.rm = b64(own);
   const spotNums = list => list.map(spot => { const it = roomItem(game.room.put[spot]); return it ? it.n : -1; });
@@ -1210,6 +1229,7 @@ function makeCode(game = S) {
   data.st = [game.stats.cats, Math.floor(game.stats.time), game.stats.best, game.stats.gifts, game.stats.bestChain];
   data.ro = [game.roll, game.rollBest];                                    // perfect levels in a row: now, and the best
   data.tw = packBits(game.twists);                                      // twist cards seen
+  if (Object.keys(game.pawHelp || {}).length) data.pa = cleanPawHelp(game.pawHelp);
   data.rx = game.relaxSeen ? 1 : 0;                                     // the relaxed-mode offer was shown
   if (game.favorites.length) data.fav = game.favorites;
   data.shop = cleanShop(game.shop);
@@ -1312,6 +1332,7 @@ function readCode(text) {
   const ro = Array.isArray(d.ro) ? d.ro : [];                         // older codes have no "ro": no streak yet
   out.roll = count(ro[0], 99999); out.rollBest = Math.max(out.roll, count(ro[1], 99999));
   out.twists = unpackBits(d.tw, 32);                                  // older codes: no twist cards seen yet
+  out.pawHelp = cleanPawHelp(d.pa);
   out.relaxSeen = d.rx === 1;
   out.favorites = cleanFavorites(d.fav);
   out.shop = cleanShop(d.shop);
@@ -1412,10 +1433,10 @@ const WORDS = {
     next: "Next level", again: "Play again", retry: "Try again", home: "Home", resume: "Resume", restart: "Restart",
     done: "Done", back: "Back", start: "Start playing",
     need_bed: "{0} cats still need a bed.", need_bed1: "1 cat still needs a bed.", use_snooze: "Snooze +30 sec", snooze_cap: "Maximum 2 stars",
-    s_sound: "Sound: {0}", s_music: "Music: {0}", m_0: "Lullaby", m_1: "Sunny Window", m_2: "Tiptoe", m_3: "Dreamy", m_4: "Zoomies", m_5: "Hot Springs Town", m_6: "Happy Adventure", m_7: "Flowerbed Fields", m_8: "Catmint", m_9: "Cozy Puzzle", m_10: "Hush Hamlet", m_17: "Calm mix",
+    s_sound: "Sound effects: {0}", s_music: "Music: {0}", m_0: "Lullaby", m_1: "Sunny Window", m_2: "Tiptoe", m_3: "Dreamy", m_4: "Zoomies", m_5: "Hot Springs Town", m_6: "Happy Adventure", m_7: "Flowerbed Fields", m_8: "Catmint", m_9: "Cozy Puzzle", m_10: "Hush Hamlet", m_17: "Calm mix",
     pick_music: "Music", pick_meow: "Meow sound",
     s_meow: "Meow: {0}", w_0: "Mrow", w_1: "Soft mew", w_2: "Kitten", s_timer: "Timer: On", s_timer_off: "Timer: Off (relaxed)",
-    s_shapes: "Color shapes: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
+    s_shapes: "Shapes on cats: {0}", s_calm: "Calm motion: {0}", on: "On", off: "Off",
     next_cat: "Next cat: {0} at {1} stars", all_cats: "All cats are yours!", cat_locked: "{0} joins you at {1} stars",
     stars_of: "{0} of {1} stars",
     pu_hint: "Hint", pu_snooze: "Snooze", pu_treat: "Helping Paw", pu_peek: "Peek", pu_swipe: "Paw Swipe", pu_bell: "Jingle Bell", pu_short_treat: "Paw", pu_short_swipe: "Swipe", pu_short_bell: "Bell",
@@ -1431,11 +1452,11 @@ const WORDS = {
     jar_wait: "Jar full! Finish this level to get your {0}.",
     open_gate: "Fill this bed to open the gate.", open_lower: "Fill both bunks to open the gate.",
     h_picture: ["A hidden picture", "Beds slide over the prints as usual."],
-    picture_tip: "A hidden picture! Beds slide over it as usual.",
-    how_play: "How to play", free_step: "Show one free step",
+    picture_tip: "Pink hearts show where cats slept. Any bed can cross them.",
+    how_play: "How to play", free_step: "Show one free step", free_paw: "Paw can tuck one in for free",
     bed_count: "The number shows how many cats still fit.",
     teal_bed: "Drag the teal bed to {0}.",
-    pu_hint_d: "Shows the next move for a bed", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
+    pu_hint_d: "Shows steps to the next cat", pu_snooze_d: "Adds 30 seconds", pu_treat_d: "Slides a bed for you", pu_peek_d: "See under blankets for 5 seconds",
     peek_free: "2 free Peeks! Tap the eye to see under blankets.",
     move_goal: "{0} moves for 3 stars", move_count: "{0} / {1} moves", move_done: "Solved in {0} moves",
     try_three: "Try for 3 stars", guide_again: "Show me again", go_back: "Go back",
@@ -1447,15 +1468,15 @@ const WORDS = {
     refund_one: "Your Hammer became {0} coins", refund_many: "Your Hammers became {0} coins",
     bought: "Bought 1 {0}", bought_item: "It's yours: {0}!", need_coins: "You need {0} more coins",
     buy_q: "Buy {0}?", buy_yes: "Buy", buy_no: "Not now", buy_have: "You have {0} coins",
-    aim_treat: "Tap a bed to see its path", aim_hint: "Tap a bed to see its next move", aim_swipe: "Tap a block to knock it away", aim_cancel: "Tap anywhere else to cancel",
+    aim_treat: "Pick a bed. Paw slides it.", aim_hint: "Pick a bed. Hint shows steps.", aim_swipe: "Tap a block to remove it.", aim_cancel: "Tap away to cancel",
     bed_wait: "This bed has to wait. Try this first.", no_hint: "No hint right now",
     thinking: "Thinking", hint_lost: "Try undo or restart",
     pick_cat: "Pick your cat", name_cat: "Tap the name to change it", no_hat: "None",
-    tab_cats: "Cats", tab_hats: "Hats", tab_neck: "Neck", wear_tip: "Tap one to try it on or wear it.", buy_tip: "Tap it again to buy it.", outfits: "Outfits",
-    shop_help: "Help", neckwear: "Neckwear", collections: "Collections", favorites: "Favorites",
-    first_nap: "First nap", rainy_afternoon: "Rainy afternoon", little_royalty: "Little royalty",
+    tab_cats: "Cats", tab_hats: "Hats", tab_neck: "Neck", wear_tip: "Try or wear. Tap again to take off.", buy_tip: "Tap again to buy and wear.", outfits: "Outfits",
+    shop_help: "Helpers", neckwear: "Neckwear", collections: "Collections", favorites: "Favorites",
+    moonlight: "Moonlight", strawberry: "Strawberry", first_nap: "First nap", rainy_afternoon: "Rainy afternoon", little_royalty: "Little royalty",
     affordable: "I can afford", owned: "Owned", wearing: "Wearing", placed: "In room",
-    shop_short: "Need {0} more", shop_need: "Need {0} more coins", shop_wear: "Wear it", shop_place: "Place it",
+    shop_short: "{0} more", shop_need: "Need {0} more coins", shop_wear: "Wear", shop_place: "Place", take_off: "Take off", remove: "Remove", try: "Try",
     buy_wear: "Buy and wear", buy_place: "Buy and place", shop_buy: "Buy {0}", buy_left: "{0} coins left after buying",
     shop_fave: "{0} · {1} coins", shop_empty: "Nothing in this price range yet",
     no_faves: "Tap a heart to save a favorite", all_items: "Show all", shop_open: "Finish level {0} to open the {1}",
@@ -1465,7 +1486,7 @@ const WORDS = {
     neck_collar: "Bell collar", neck_bowtie: "Bow tie", neck_scarf: "Scarf", neck_sweater: "Christmas sweater",
     hat_frog: "Frog hat", hat_bee: "Bee tips", hat_berry: "Berry", hat_mask: "Eye mask", hat_egg: "Fried egg",
     neck_cape: "Star cape", neck_daisy: "Daisies", neck_bib: "Paw bib", neck_pearl: "Pearls",
-    backup: "Name and saving", your_name: "Your name", your_code: "Your backup code", copy: "Copy code",
+    backup: "Name and saving", your_name: "Your name", your_code: "Your backup code", copy: "Copy backup code",
     copied: "Copied! Send it to yourself to keep it safe.", code_note: "It holds your stars, coins, cats, outfits and room.",
     code_note2: "Copy a fresh one now and then.", have_code: "New phone? Paste your code here", restore: "Restore",
     restore_sure: "Tap Restore again to replace this phone's progress", bad_code: "That code doesn't look right",
@@ -1502,9 +1523,9 @@ const WORDS = {
     h_bell: ["Jingle Bell", "One ring opens every lock and gate on the board."],
     rug_hint: "Slide the matching bed over the rug.",
     h_yarn: ["New: yarn balls.", "A bed pushes a ball one square. A ball in a corner stays stuck."],
-    t_levels: "Levels", t_home: "Home", t_room: "Room", chapter_line: "Chapter {0}, {1} · {2} of {3}",
+    t_levels: "Levels", t_home: "Home", t_room: "Room", chapter_line: "Chapter {0} · {1}",
     on_roll: "{0} perfect levels in a row!", twist_new: "A new twist!", ok: "OK", twists_met: "Twists you have met. Tap one to see it again.",
-    twists_none: "New twists you meet will show here.", relax_q: "Play without the clock?", chest_ready: "Chest ready!",
+    twists_none: "New twists you meet will show here.", relax_q: "Go on without the timer", chest_ready: "Chest ready!",
     search_limit: "I’m unsure. Undo can help if you’re stuck.",
     stuck: "The beds can't reach their cats now.", stuck2: "Go back for free. Your clock is paused.", stuck_free: "Go back for free to try a new way.",
     room: "My room", room_tip: "Tap a spot to decorate", room_none: "Nothing here", in_room: "In your room",
@@ -1512,15 +1533,15 @@ const WORDS = {
     new_room: "New room: the {0}!",
     note_title: "A note for you", note_from: "Chapter {0}: {1}", note_where: "Read it again any time in the Album.",
     notes_none: "Finish a chapter to unlock your first note.", notes_count: "{0} of {1} notes unlocked",
-    save_now: "Save my progress", save_file_note: "Keep the file in Files or Notes.",
+    save_now: "Back up to Files", save_file_note: "Keep the file in Files or Notes.",
     backup_skip: "Backups leave out unfinished boards", backup_photo: "and your custom room photo.",
-    load_file: "Load a saved file", or_code: "Or use a code", last_saved: "Last saved: {0}", never_saved: "Not saved yet",
+    load_file: "Load a saved file", or_code: "Or use a code", last_saved: "Last backup: {0}", never_saved: "No backup made",
     saved_ok: "Saved! Keep that file somewhere safe.", saved_copy: "Saved as a code. Paste it somewhere safe.",
     load_sure: "Replace this phone's progress?",
     load_current: "On this phone · {0}", load_incoming: "In this backup · {0}", load_yes: "Yes, load it", load_no: "Not now",
     bad_file: "That file doesn't have a save in it", save_remind: "It has been a while. Save your progress in Settings.",
     today: "today", yesterday: "yesterday", days_ago: "{0} days ago",
-    album: "Album", tab_chapters: "Chapters", tab_stickers: "Stickers",
+    album: "Album", tab_chapters: "Notes", tab_stats: "Stats", tab_stickers: "Stickers",
     page_of: "{0} of {1}", pic_locked: "Finish chapter {0} to paint this one",
     chest_title: "Treasure!", chest_got: "For your cat: {0}", chest_tip: "3 stars on every level of a chapter opens its chest",
   },

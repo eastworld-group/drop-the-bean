@@ -192,11 +192,11 @@ const gameAccess = (() => {
       case "win": return [t("win") + " " + stars(o.stars), [winSummary(o), counted(o.coins, "coin"), ...winNews(o)].join(". ")];
       case "lose": return [t("lose"), t("use_snooze") + ". " + t("snooze_cap")];
       case "pause": return [t("paused"), attemptTimer ? t(snoozed ? "star_snooze" : "star_rule") : t("move_goal", starMarks(L.best)[0])];
-      case "restart": return [t("restart_q"), t("level", levelIndex + 1)];
+      case "restart": return [t("restart_q"), "You can undo a restart."];
       case "replace": return [t("replace_spot", S.spot.level + 1), t("replace_warn")];
       case "stuck": return [t("stuck"), t(attemptTimer ? "stuck2" : "stuck_free")];
       case "twist": return t(TWISTS[o.tw][0]);
-      case "route": return [t("pu_" + o.id), (o.id === "treat" || o.wait ?
+      case "route": return o.free ? ["Free Paw", "Paw tucks in the next cat for free." + (o.warn ? " " + t("route_warn") : "")] : [t("pu_" + o.id), (o.id === "treat" || o.wait ?
         bedName(layers[o.path[0][0]]) + (o.wait ? " first, " : ", ") +
         (o.id === "treat" ? o.path.slice(0, o.count).map(([, r, c]) => dirs[wayOf(r, c)]).join(", ") + ". " : "") +
         t(o.count === 1 ? "paw_one" : "paw_moves", o.count) + ". " : "") + (o.warn ? t("route_warn") : "")];
@@ -204,7 +204,7 @@ const gameAccess = (() => {
       case "rules": return [t("how_play"), o.detail];
       case "stars": return ["Stars and treasure", o.detail];
       case "keepsakes": return [t("keepsakes"), o.detail];
-      case "choose": return o.what === "shapes" ? ["Color shapes", "Match each cat to its bed. Try turning shapes on or off."] : [t("pick_" + o.what), o.detail || (!S.sound && o.what === "meow" ? "Turn on Sound to hear a preview." : "")];
+      case "choose": return o.what === "shapes" ? ["Shapes on cats", "Match each cat to its bed. Try turning shapes on or off."] : [t("pick_" + o.what), o.detail || (!S.sound && o.what === "meow" ? "Turn on Sound effects to hear a preview." : "")];
       case "buy": return [t("buy_q", o.item.name), counted(o.item.price, "coin") + ". " + t("buy_have", S.coins)];
       case "loadsave":
         if (o.exportIndex != null) return ["Backup code for game " + (o.exportIndex + 1), t("backup_skip") + " " + t("backup_photo")];
@@ -213,8 +213,9 @@ const gameAccess = (() => {
         ". " + t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
       case "roompick": return [chipName(decorOf(o.spot)), o.detail || t("try_tip")];
       case "note": return [t("note_from", o.n + 1, chapterName(o.n)), noteText(o.n)];
+      case "complete": return [t("win"), S.stars[nextUnsolved()] ? "All 1,800 levels complete." : "You reached the last bed!"];
       case "calendar": return [t("gift_week"), calendarDay() + " of 7 days"];
-      case "chest": return [t("chest_title"), t("chest_coins", o.coins) + (o.item ? ", " + t(o.item.join("_")) : "")];
+      case "treasure": case "chest": return [t("chest_title"), t("chest_coins", o.coins) + (o.item ? ", " + t(o.item.join("_")) : "")];
       case "gift": return o.christmas ? [t("xmas_title"), t("xmas_set")] : [t("gift_from", catName(o.key)),
         [o.got.coins && t("gift_coins", o.got.coins), o.got.pu && t("pu_" + o.got.pu), o.got.item && t("ri_" + o.got.item)].filter(Boolean).join(", ")];
     }
@@ -231,7 +232,7 @@ const gameAccess = (() => {
         t("backup_skip") + " " + t("backup_photo"), showCode ? t("your_code") + ". " + t("have_code") : ""].join(" ")];
       case "room": return [t("room"), t("room_" + S.roomView) + (decorating ? ". " + t("room_tip") : "")];
       case "album": return [t("album"), t("tab_" + albumTab) + ", page " + t("page_of", albumPage + 1, albumPages) +
-        ". " + stars(totalStars()) + (albumTab === "stickers" ? ". Best chain " + S.stats.bestChain + ". " +
+        ". " + stars(totalStars()) + (albumTab === "stats" ? ". " +
         (albumStats || []).map(([key, value]) => t(key) + " " + value).join(". ") : "")];
       case "game": return [isDaily ? t("daily") : t("level", levelIndex + 1), assist ? t("paw_busy") : aim ? t("aim_" + aim) :
         "Choose a bed. Use arrow keys or direction buttons to reach matching cats. " +
