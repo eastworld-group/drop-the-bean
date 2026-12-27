@@ -822,7 +822,7 @@ function finish(kind, delay) {
   if (first && chapterEnd && pageOf(levelIndex) < MAX_CHAPTERS) {
     const n = pageOf(levelIndex);
     if (!S.notes.includes(n)) overlay.note = n;
-    if (!S.mem[n]) S.mem[n] = [S.hero, catName(S.hero), S.hat, S.neck];
+    if (!S.mem[n]) S.mem[n] = [madeCat(S.hero) || S.hero, catName(S.hero), S.hat, S.neck];
   }
   const chestBefore = chestReady(pageOf(levelIndex));
   S.stats.cats += layers.reduce((total, b) => total + b.need, 0);      // every cat in the level went to bed

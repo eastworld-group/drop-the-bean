@@ -131,6 +131,7 @@ function beginMenu(noticeHeight = 0) {
   if (screen === "shop") min = short ? 314 : 510;
   if (screen === "home") min = short ? 360 : 412;
   if (screen === "room") min = 320;
+  if (screen === "maker" || screen === "goodnight") min = short ? 344 : 516;
   const minH = min + safeArea().b + topY - 8;
   if (H >= minH || screen === "game" || screen === "chapters") {
     menuScroll = null;
@@ -150,6 +151,8 @@ function endMenu() {
   H = height;
   const input = b => b && b.y >= top + offset && b.y + b.h <= end + offset ? { ...b, y: b.y - offset } : null;
   if (screen === "mycat") nameBox = input(nameBox);
+  if (screen === "maker" || screen === "goodnight") makerBox = input(makerBox);
+  if (screen === "goodnight" && night.hold) night.box = input(night.box);
   if (screen === "backup") {
     playerBox = input(playerBox); codeBoxAt = input(codeBoxAt); restoreBoxAt = input(restoreBoxAt);
   }
@@ -699,7 +702,7 @@ function beanDraw(b, x, y, size, key, o) {
   if (S.calm) o.sway = 0; // sample the same plume joints, with no oscillation
   o.touchPaws = h.mittens || (h.mittens = { "-1": {}, 1: {} });
   h.mittens[-1].rx = h.mittens[1].rx = 0;
-  h.ratio = ratio; h.nose = CATS[key].mark === "bean" ? 6 : 8.5;
+  h.ratio = ratio; h.nose = coatSpec(key).mark === "bean" ? 6 : 8.5;
   o.expression = h.expression || (h.expression = pose => {
     const face = ctx.getTransform(), ratio = h.ratio, nose = h.nose;
     h.nx = (face.e + face.c * nose + face.a * (pose.nose || 0)) / ratio;
@@ -711,7 +714,7 @@ function beanDraw(b, x, y, size, key, o) {
     petExpression(pose);
   });
   drawCat(x, y, size, key, o);
-  const fit = o.fit ?? catFit(CAT_SHAPES[key], o.hat, o.wake);
+  const fit = o.fit ?? catFit(catShape(key), o.hat, o.wake);
   const co = Math.cos(o.lean || 0), si = Math.sin(o.lean || 0);
   const sx = size * (o.sx || 1) / 100, sy = size * (o.sy || 1) / 100;
   const X = x + sx * si * 37 * fit, Y = y + sy * (37 - (o.hop || 0) - co * 37 * fit);
@@ -1214,6 +1217,11 @@ function drawKeepsakes() {
   pillButton(x + 26, y + h - 64 - cardFoot(), w - 52, 48, t("done"), () => { overlay = null; }, true);
 }
 
+function weekIcon(wr) {
+  ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(0, 3, wr, wr); ctx.fill();
+  ctx.fillStyle = "#FFF3D6"; oval(0, 0, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
+  drawPresent(0, wr * 0.5, wr * 0.9, false);
+}
 function drawHome() {
   const next = nextUnsolved();
   const { small, playH, playY, lineY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
@@ -1225,6 +1233,7 @@ function drawHome() {
   if (!opening) logo("Drop the Bean", cx, topY + (small ? 56 : 64), small ? 17 : 21);
   const wide = shortWide(), mid = wide ? W * .73 : W / 2, panel = wide ? W * .52 : W;
   stageBackdrop(16, stageTop, cx * 2 - 32, stageH);
+  if (!opening) nightButton(18, topY+45, 48);
   const warmth = S.calm ? 0 : catPulse(time - screenAt, 0.55);
   if (warmth) {
     animateUntil(screenAt + .55);
@@ -1245,13 +1254,13 @@ function drawHome() {
     drawPresent(gpx, gpy, gs, giftDay() === 7);
   }
   if (!S.calm) for (const f of h.fx) particle("heart", f.x, f.y, 18, 1 - f.life / f.max, 2);
-  fitLabel(gift ? t("open_gift") : catName(S.hero), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
+  fitLabel(gift ? t("open_gift") : catCaption(catName(S.hero), W-200, 800), cx, stageTop + stageH - (small ? 11 : 15), 15, W - 200, gift ? "#9C3A00" : INK, 800);
   homeUI.cat.bean = gift ? null : h.life;
   homeUI.cat.label = gift ? "Open gift" : "Pet " + catName(S.hero);
   homeUI.cat.onTap = gift ? openGift : purrHome;
   // The present and cat are one action. Keep clear of the corner buttons.
-  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - (homeFavorite ? 68 : 20) : cx - 108));
-  const start = Math.max(stageTop + (homeFavorite && !wide && !menuScroll ? 50 : 0), catY - cs * .55);
+  const half = Math.max(24, Math.min(cs * (gift ? .5 : .36), wide ? cx - 68 : cx - 108));
+  const start = Math.max(homeFavorite && !wide && !menuScroll ? Math.max(stageTop+50,topY+141) : stageTop, catY - cs * .55);
   placeButton(homeUI.cat, cx - half, start, 2 * half, Math.max(48, cushY + cs * .1 - start));
   // the daily nap: a small pillow at the bottom left of the stage, glowing softly when it is ready
   const ui = homeUI;
@@ -1261,7 +1270,7 @@ function drawHome() {
     ui.ready = !dailyDone(); ui.days = dailyStreak();
   }
   const ready = ui.ready && (next !== 0 || S.stars[0] || levelsDone() > 0 || existingDaily(ui.day) >= 0);
-  const px = wide ? mid - 85 : 62, py = wide ? Math.max(topY + 70, lineY - (roomOpen(2) ? 108 : 60)) : stageTop + stageH - 58, ps = small ? 44 : 56;
+  const px = wide ? mid - 85 : 62, py = wide ? Math.max(topY + 70, lineY - (roomOpen(2) ? 108 : 60)) : Math.max(topY+115, stageTop + stageH - 58), ps = small ? 44 : 56;
   if (ready && warmth) {
     ctx.globalAlpha = warmth * 0.55;
     glow(px, py, ps * 0.9, "#FFDC82");
@@ -1280,9 +1289,7 @@ function drawHome() {
   // the gift week: a small present at the bottom right of the stage, the pillow's partner.
   // Tapping it shows the week (one day for each Daily nap won; day 7 is a big one).
   const wx = wide ? mid + 16 : W - 62, wr = ps * 0.36;
-  ctx.fillStyle = "rgba(20, 28, 90, 0.16)"; oval(wx, py + 3, wr, wr); ctx.fill();
-  ctx.fillStyle = "#FFF3D6"; oval(wx, py, wr, wr); ctx.fill(); ctx.strokeStyle = "#E0B866"; ctx.lineWidth = 2; ctx.stroke();
-  drawPresent(wx, py + wr * 0.5, wr * 0.9, false);
+  homeStamp(ui.week, wx, py, wr, weekIcon);
   fitLabel(WORDS.en.gift_week, wx, py + ps * 0.3 + 12, 13, 84, INK, 800);
   ui.week.label = WORDS.en.gift_week;
   placeButton(ui.week, wx - 36, py - ps * .5, 72, ps + 30);
@@ -1290,7 +1297,7 @@ function drawHome() {
   if (!menuScroll || wide) readyChest(W - 58, wide ? topY + 52 : stageTop + 8);
   const fav = !menuScroll && homeFavorite;
   if (fav && S.favorites.includes(fav.id) && !shopOwned(fav) && shopPrice(fav) <= S.coins) {
-    const fw = wide ? 48 : Math.min(212, W - 126), fy = stageTop + 9;
+    const fw = wide ? 48 : Math.min(212, W - 126), fy = Math.max(stageTop + 9, topY + 101);
     rr(25, fy, wide ? 34 : fw, 32, 16); fs("#FFFDF9");
     ctx.fillStyle = "#DB426D"; drawHeart(42, fy + 17, 20);
     if (!wide) fitLabel(t("shop_fave", fav.name, shopPrice(fav)), 35 + fw / 2, fy + 16, 14, fw - 38, INK);
@@ -1456,7 +1463,7 @@ function rememberLook() {
   previousLook = S.calm || !pose ? null : {
     at: stageTime(), hero: S.hero, size: portraitLife.size,
     hat: pose.hat, neck: pose.neck, hatAlpha: pose.hatAlpha, neckAlpha: pose.neckAlpha,
-    fit: pose.fit ?? catFit(CAT_SHAPES[S.hero], pose.hat, 1),
+    fit: pose.fit ?? catFit(catShape(S.hero), pose.hat, 1),
   };
 }
 const OUTFITS = HATS.map(h => ({ slot: "hat", ...h })).concat(NECKS.map(q => ({ slot: "neck", ...q })));
@@ -1482,8 +1489,7 @@ function pickCat(k) {
   if (S.hat || S.neck) S.wear[S.hero] = [S.hat, S.neck]; else delete S.wear[S.hero];
   tryOn = null; wiggleT = -9;
   S.hero = k; [S.hat, S.neck] = S.wear[k] || ["", ""]; delete S.wear[k]; save();
-  nameInput.value = S.names[k] || "";
-  nameInput.placeholder = CATS[k].name;
+  catField();
   sfx.meow(0, VOICE[k]);
 }
 // Put on something she owns, take off the one she wears (tap it again), or try on and then buy.
@@ -1596,13 +1602,15 @@ function drawMyCat() {
     coinPill(16, topY + 11);
     buttons.push({ x: 16, y: topY + 4, w: 86, h: 48, label: t("shop"), onTap: () => openShop("mycat") });
   }
-  label(setup ? t("pick_cat") : t("mycat"), W / 2, topY + 28, 26, INK, 900);
+  if (catFromShop) nightButton(66,topY+3,48);
+  else nightButton(W-104,topY+2,94);
+  fitLabel(setup ? t("pick_cat") : t("mycat"), setup ? (W-86)/2 : W/2, topY+28, 26, W-(setup ? 118 : 212), INK, 900);
 
   // Everything sits between the title and the tab bar (or the Start button). The big cat takes
   // whatever room is left, and no size can drop below its smallest value.
   const top = topY + 56 + (H >= 700 ? 18 : 4), bottom = setup ? H - s.b - 76 : tabTop() - 8, room = Math.max(0, bottom - top);
   const wide = shortWide(), panel = wide ? Math.min(300, W * .39) : W, tight = room < 300;
-  const cw = choosing ? Math.min(104, (W - (wide ? panel : 0) - 32) / 3) : S.textSize ? 92 : Math.max(68, Math.min(76, (W - 24) / 5.4));
+  const cw = choosing ? Math.min(104, (W - (wide ? panel : 0) - 32) / 4) : S.textSize ? 92 : Math.max(74, Math.min(82, (W - 24) / 4.8));
   const cellH = wide ? Math.max(48, Math.min(76, room / (choosing ? 1 : 2) - 30)) : Math.max(tight ? 44 : 50, Math.min(choosing ? 96 : 80, room * (choosing ? .21 : .13))), head = tight ? 18 : 22, gap = tight ? 6 : 10;
   const tipH = !choosing && room >= 420 ? 24 : 0, bioH = choosing && room >= 220 || room >= 520 ? 22 : 0;
   const fixed = 50 + bioH + (choosing ? 1 : 2) * (head + cellH + gap) + tipH;
@@ -1662,7 +1670,7 @@ function drawMyCat() {
   }
   pose.hatAlpha = slotAlpha("hat", tryHat);
   pose.neckAlpha = slotAlpha("neck", tryNeck);
-  pose.fit = old ? lerp(old.fit, catFit(CAT_SHAPES[S.hero], tryHat, 1), blend) : undefined;
+  pose.fit = old ? lerp(old.fit, catFit(catShape(S.hero), tryHat, 1), blend) : undefined;
   pose.breathe = 1 + .014 * Math.sin((now + 3) * 1.5);
   pose.sway = S.calm ? undefined : .7; pose.clock = now + 3;
   pose.lean = wiggle * Math.sin(age * 22) * .095; pose.blink = pose.smile = wiggle;
@@ -1681,19 +1689,29 @@ function drawMyCat() {
   y = base + 8;
 
   // her cat's name: a real text box placed over the canvas (see main.js)
-  const nameW = Math.min(210, panel - 20);
-  nameBox = { x: (panel - nameW) / 2, y, w: nameW, h: 48 };
+  const own = madeCat(S.hero), nameW = Math.min(own ? 296 : 210, panel - 20);
+  nameBox = { x: (panel - nameW) / 2, y, w: nameW - (own ? 70 : 0), h: 48 };
+  if (own) pillButton(nameBox.x+nameBox.w+6,y,64,42,"Edit",()=>openMaker(S.hero),false,{label:"Edit cat"});
   y += 50;
-  if (bioH) { fitLabel(t(choosing ? "name_cat" : "b_" + S.hero), panel / 2, y + 6, 14, panel - 28, SOFT, 700); y += bioH; }
+  if (bioH) { fitLabel(choosing ? t("name_cat") : catBio(), panel / 2, y + 6, 14, panel - 28, SOFT, 700); y += bioH; }
   y = wide ? top : y + more;
   const headingX = 20 + (wide ? panel : 0);
 
   // the cats: her own shows the name she gave it, the others their own names
-  const choices = choosing ? PICKER_CATS.filter(catOpen) : PICKER_CATS;
+  const ownKeys = Object.keys(S.ownCats);
+  const choices = choosing ? [...PICKER_CATS.filter(catOpen), "", ...ownKeys] : ["", ...ownKeys, ...PICKER_CATS];
   if (!choosing) label(t("tab_cats"), headingX, y + head / 2 - 1, 15, INK, 800, "left");
   y += head;
   drawRow("cats", choices.length, Math.max(0, choices.indexOf(S.hero)), y, cw, cellH, (i, cx, yy) => {
     const k = choices[i], on = k === S.hero, locked = !catOpen(k), ly = yy + cellH - 9;
+    if (!k) {
+      cellBox(cx, yy, cw, cellH, false, false, false);
+      const cy = yy+(cellH-16)/2;
+      oval(cx,cy,Math.min(17,cellH*.24),Math.min(17,cellH*.24)); fs("#B34A05");
+      line([[cx-7,cy],[cx+7,cy]],"#FFFFFF",3); line([[cx,cy-7],[cx,cy+7]],"#FFFFFF",3);
+      fitLabel("Make a cat",cx,ly,14,cw-2,INK,800);
+      return { id:"make", label:"Make a cat", onTap:()=>openMaker() };
+    }
     cellBox(cx, yy, cw, cellH, on, false, locked);
     ctx.globalAlpha = locked ? 0.5 : 1;
     const was = previousLook ? previousLook.hero === k : on;
@@ -1701,8 +1719,8 @@ function drawMyCat() {
     drawCat(cx, yy + cellH * 0.42, Math.min(cw * 0.62, cellH * 0.54) * 1.1, k,
       { seed: HEROES.indexOf(k) * 1.7, wake, still: true, noShadow: true, wag: 0 });
     ctx.globalAlpha = 1;
-    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(albumPreview(catName(k), cw - 6), cx, ly, 14, cw - 6, INK, 700);
-    const same = choices.some(key => key !== k && catName(key) === catName(k));
+    if (locked) cellPrice(cx, ly, String(CAT_STARS[k]), true); else fitLabel(catCaption(catName(k), cw - 6), cx, ly, 14, cw - 6, INK, 700);
+    const same = choices.some(key => key && key !== k && catName(key) === catName(k));
     return { id: "cat" + k, label: (locked ? t("cat_locked", CATS[k].name, CAT_STARS[k]) : catName(k)) + (same ? ", " + coatName(k) : ""), state: on, onTap: () => pickCat(k) };
   });
   y += cellH + gap + more;
@@ -1722,14 +1740,15 @@ function drawMyCat() {
   y += head;
   const outfits = OUTFITS.filter(q => !q.season || S[q.slot + "s"].includes(q.id));
   const wornAt = Math.max(0, outfits.findIndex(q => q.id === (S.hat || S.neck)));
-  drawRow("outfits", outfits.length, wornAt, y, cw, cellH, (i, cx, yy) => {
+  const outfitW = S.textSize ? 92 : Math.max(68, Math.min(76, (W - 24) / 5.4));
+  drawRow("outfits", outfits.length, wornAt, y, outfitW, cellH, (i, cx, yy) => {
     const q = outfits[i], hat = q.slot === "hat", ly = yy + cellH - 9;
     const on = (hat ? S.hat : S.neck) === q.id, owned = (hat ? S.hats : S.necks).includes(q.id);
     const trying = !!tryOn && tryOn.slot === q.slot && tryOn.id === q.id;
-    cellBox(cx, yy, cw, cellH, on, trying, false);
-    drawCat(cx, yy + cellH * 0.46, Math.min(cw * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5, wag: 0,
+    cellBox(cx, yy, outfitW, cellH, on, trying, false);
+    drawCat(cx, yy + cellH * 0.46, Math.min(outfitW * 0.62, cellH * 0.5), S.hero, { wake: 1, still: true, noShadow: true, seed: 5, wag: 0,
       hat: hat ? q.id : "", neck: hat ? "" : q.id });
-    if (owned) fitLabel(q.id === "sweater" ? "Sweater" : t((hat ? "hat_" : "neck_") + q.id), cx, ly, 14, cw - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
+    if (owned) fitLabel(q.id === "sweater" ? "Sweater" : t((hat ? "hat_" : "neck_") + q.id), cx, ly, 14, outfitW - 6, INK, 700); else cellPrice(cx, ly, String(q.price), false);
     return { id: q.slot + q.id, label: t(q.slot + "_" + q.id) + (owned ? "" : (trying ? ", buy for " : ", preview, ") + q.price + " coins"), state: on, onTap: () => pickWear(q.slot, q.id) };
   });
   y += cellH + 4;
@@ -1991,7 +2010,7 @@ function drawLoadCard() {
   const cw = Math.max(220, Math.min(332, W - 32)), ch = 350;
   const x = (W - cw) / 2, y = Math.max(4, (H - ch) / 2);
   scrollCard(x, y, cw, ch, 128);
-  drawCat(W / 2, y + 42, 52, o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
+  drawCat(W / 2, y + 42, 52, madeCat(o.got.hero, o.got) || o.got.hero, { wake: cardWake(o), still: true, noShadow: true, hat: o.got.hat, neck: o.got.neck });
   fitLabel(t("load_sure"), W / 2, y + 88, 18, cw - 26, INK, 900);
   fitLabel(t("load_current", stars(starSum(S))), W / 2, y + 117, 16, cw - 26, INK, 700);
   fitLabel(t("load_incoming", stars(starSum(o.got))), W / 2, y + 140, 16, cw - 26, INK, 800);
@@ -2439,10 +2458,10 @@ function shopPreview(q, x, y, w, h) {
   const priceLine = shopPrice(q) > S.coins && textW < 150 ? t("shop_short", shopPrice(q) - S.coins) : shopStatus(q) || t("shop_cost", shopPrice(q));
   if (shopWear(q)) {
     if (!small) {
-      fitLabel(catName(S.hero), tx, mid - 10, 18, textW, INK, 800);
+      fitLabel(catCaption(catName(S.hero),textW,800), tx, mid - 10, 18, textW, INK, 800);
       fitLabel(priceLine, tx, mid + 12, 14, textW, SOFT);
     }
-    pillButton(tx - 55, y + h - 48, 110, 36, small ? catName(S.hero) : t("mycat"), visitMyCat, false, { text: 0.42 });
+    pillButton(tx - 55, y + h - 48, 110, 36, small ? catCaption(catName(S.hero),94,800) : t("mycat"), visitMyCat, false, { text: 0.42 });
   } else {
     const lines = set ? q.parts.map(p => p.name) :
       help ? wrapLines(WORDS.en["pu_" + q.id + "_d"] || "", textW, 15, 700) :
@@ -3326,7 +3345,7 @@ function drawTwistPic(kind, cx, cy, s) {
     drawMotif(L?.picture || "heart", s * .32); ctx.restore();
   }
   else {                                                    // a little bed: rails (arrows) or a padlock with its key
-    const C = CATS[kind === "number" ? S.hero : kind === "rail" ? "o" : "b"], m = s * 0.1;
+    const C = coatSpec(kind === "number" ? S.hero : kind === "rail" ? "o" : "b"), m = s * 0.1;
     rr(x + m, y + m, s - 2 * m, s - 2 * m, s * 0.24); ctx.fillStyle = C.dark; ctx.fill();
     rr(x + m * 1.6, y + m * 1.6, s - 3.2 * m, s - 3.2 * m, s * 0.2); ctx.fillStyle = C.bed; ctx.fill();
     ctx.fillStyle = "#FFFFFF";

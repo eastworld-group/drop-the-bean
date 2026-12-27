@@ -206,10 +206,20 @@ cv.addEventListener("pointercancel", e => {
 
 // The cat's name is typed into a real text box, so the phone keyboard works.
 nameInput.addEventListener("input", () => {
+  if (madeCat(S.hero)) {
+    const name = catText(nameInput.value);
+    if (name !== nameInput.value) nameInput.value = name;
+    S.ownCats[S.hero] = { ...madeCat(S.hero), name: name.trim() };
+    save(); return;
+  }
   const v = nameInput.value.trim().slice(0, 12);
   if (v) S.names[S.hero] = v; else delete S.names[S.hero];
   save();
 });
+makerInput.addEventListener("input", e => { if (!e.isComposing) makerTyping(); });
+makerInput.addEventListener("compositionend", makerTyping);
+makerInput.addEventListener("blur", () => { if (maker) maker.typing = false; });
+makerInput.addEventListener("keydown", e => { if (e.key === "Enter") makerInput.blur(); });
 nameInput.addEventListener("keydown", e => { if (e.key === "Enter") nameInput.blur(); });
 playerInput.addEventListener("input", () => { S.player = playerInput.value.trim().slice(0, 16); save(); codeBox.value = makeCode(); });
 playerInput.addEventListener("keydown", e => { if (e.key === "Enter") playerInput.blur(); });
@@ -423,6 +433,8 @@ function render() {
     if (screen === "home") drawHome();
     else if (screen === "game") drawGame();
     else if (screen === "mycat") drawMyCat();
+    else if (screen === "maker") drawMaker();
+    else if (screen === "goodnight") drawGoodnight();
     else if (screen === "backup") drawBackup();
     else if (screen === "room") drawRoomScreen();
     else if (screen === "chapters") drawChapters();
@@ -459,6 +471,8 @@ function render() {
   drawToast(notice);
   if (fade > 0) { ctx.globalAlpha = easeInOutSine(fade); ctx.fillStyle = look().bg[0]; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 
+  placeBox(makerInput, (screen === "maker" || screen === "goodnight") && !overlay && makerBox);
+  placeBox(nightImage, screen === "goodnight" && !overlay && night.hold && night.box);
   placeBox(nameInput, screen === "mycat" && !overlay && nameBox);
   placeBox(playerInput, screen === "backup" && !overlay && playerBox);
   placeBox(codeBox, overlay?.exportIndex != null ? overlay.codeBox : screen === "backup" && !overlay && codeBoxAt);
@@ -496,7 +510,7 @@ function frame(now) {
       effects.length || popups.length || leaving.length || confetti.length || (!S.calm && introT < 2) ||
       !S.calm && !overlay && (time - lastPushT < 0.6 || time - lastTuckT < 0.52));
     const stageBusy = !overlay && ((screen === "home" && homeBusy()) ||
-      (screen === "mycat" && (!S.calm || beanBusy(portraitLife))) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel) ||
+      (screen === "maker" && !S.calm) || (screen === "mycat" && (!S.calm || beanBusy(portraitLife))) || (screen === "chapters" && chapVel) || (screen === "shop" && shopVel) ||
       (screen === "room" && (roomFx.length || roomBusy())));
     const busy = fade > 0 || feedbackBusy() || time - lastInput < 0.6 || (!overlay && time >= nextCatMotion) ||
       boardBusy || stageBusy;
@@ -515,8 +529,7 @@ function frame(now) {
 try { if (navigator.audioSession) navigator.audioSession.type = "ambient"; } catch (e) { /* older phones: nothing to set */ }
 function showSavedGame() {
   welcomePending = S;
-  nameInput.value = S.names[S.hero] || "";
-  nameInput.placeholder = CATS[S.hero].name;
+  maker = night = null; catField();
   screen = S.setup ? "home" : "mycat";      // first visit: pick and name your cat
   layout();
 }

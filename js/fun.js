@@ -224,7 +224,7 @@ function drawSwipe() {
   drawWallBlock(-cell / 2, -cell / 2, cell, look());
   ctx.restore();
 
-  const C = CATS[S.hero], edge = f.side < 0 ? -30 : W + 30;
+  const C = coatSpec(S.hero), edge = f.side < 0 ? -30 : W + 30;
   const inward = catEase(age, .20) - .22 * catPulse(age - .10, .20), back = catSine((age - .46) / .34);
   const reach = (inward + .16 * catPulse(age - .20, .34)) * (1 - back);
   if (reach > 0) {

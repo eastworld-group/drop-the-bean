@@ -2806,6 +2806,77 @@
       } finally { document.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch" })); }
     },
   });
+  /* ----- Make a cat and Goodnight card ----- */
+  Object.assign(playChecks, {
+    makerAndCard() {
+      this.reset(this.emptySave(), true);
+      S.setup = true; S.hats = ["bow"]; S.necks = ["scarf"];
+      const check = (ok, msg) => { if (!ok) throw Error(msg); };
+      const draw = () => { gameAccess.invalidate(); render(); this.checkAccessLabels(); };
+      const tap = label => {
+        draw();
+        const b = buttons.find(b => b.label === label);
+        check(b, screen + " missing " + label);
+        b.onTap();
+      };
+      go("mycat"); tap("Make a cat"); tap("Black"); tap("Next choice"); tap("Siamese points");
+      tap("Surprise me"); tap("Undo last change");
+      check(maker.q.fur === "Black" && maker.q.pattern === "Siamese", "undo");
+      tap("Start over"); check(sameValue(maker.q, maker.start), "reset");
+      tap("Undo last change");
+      makerInput.value = "abcdefghijkl".slice(0,11) + "🐾extra"; makerTyping(); tap("Save");
+      const k = S.hero;
+      check(catName(k) === "abcdefghijk🐾" && catOpen(k) && CAST.every(c => skin(c) === c), "name, hero or puzzle");
+      pickHat("bow"); pickWear("neck","scarf");
+      S.mem[0] = [madeCat(k),catName(k),S.hat,S.neck];
+      pickCat("k"); pickCat(k);
+      check(S.hat === "bow" && S.neck === "scarf", "outfit");
+      for (const from of ["mycat","home","album"]) {
+        go(from); tap("Goodnight card"); tap("Next line"); draw();
+        check(night.picture.width === 1080 && night.picture.height === 1350 && night.words === nightLines[1], "card");
+        makerInput.value = "Sleep well"; makerTyping(); draw();
+        check(night.words === "Sleep well" && homeScreenPhone({standalone:true,userAgent:"iPhone"}), "message or fallback");
+        makerBack(); check(screen === from,"return");
+      }
+      for (S.roomView of [0,1,2]) { go("room"); draw(); go("home"); draw(); }
+      drawResultCat(90,90,k,1,true,.5,3);
+      go("mycat"); tap("Edit cat"); tap("White"); tap("Save");
+      check(madeCat(k).fur === "White" && S.mem[0][0].fur === "Black", "chapter coat changed");
+      tap("Edit cat"); tap("Delete"); tap("Keep cat"); tap("Delete"); tap("Delete cat");
+      const backup = readCode(makeCode());
+      check(!madeCat(k) && backup.catGone.includes(k) && backup.mem[0][0].fur === "Black", "delete or backup");
+      tap("Undo");
+      check(S.hero !== k && madeCat(S.hero).fur === "White" && S.neck === "scarf", "undo deletion");
+      for (let i=1;i<6;i++) { openMaker(); saveMaker(); }
+      openMaker();
+      check(screen === "mycat" && Object.keys(S.ownCats).length === 6 && S.coins === 60, "free limit");
+    },
+    coatContrast() {
+      // Every distinct face palette. Paws, tail and chest never change face paint.
+      for (const key of HEROES) {
+        const C = coatSpec(key);
+        if (coatRegion(C,"body").color !== CATS[key].fur || C.name !== CATS[key].name) return key;
+      }
+      for (const fur of makerOptions.fur) for (const pattern of makerOptions.pattern) {
+        const colors = secondFurs({fur,pattern});
+        for (const second of colors.length ? colors : [""]) for (const eyes of makerOptions.eyes)
+          for (const nose of makerOptions.nose) for (let flags=0;flags<8;flags++) {
+            const q = {fur,pattern,second,eyes,nose,cheeks:!!(flags&1),chin:!!(flags&2),freckle:!!(flags&4)};
+            const C = coatSpec(q), rim = contrast(C.face,coatRim);
+            const mask = C.mark === "points", tux = C.mark === "tux";
+            const eyeGrounds = [C.base], mouthGrounds = [mask || tux ? C.light : C.base];
+            if (mask || ["patches","tortie","cow"].includes(C.mark)) eyeGrounds.push(C.patchA);
+            if (C.mark === "tortie") { eyeGrounds.push(C.patchB); mouthGrounds.push(C.patchA,C.patchB); }
+            if (q.chin) mouthGrounds.push("#FFFFFF");
+            const eye = C.eyes.every(iris => contrast(iris,C.face) >= 4.5) &&
+              eyeGrounds.every(bg => (C.rim ? rim : contrast(bg,C.face)) >= 3);
+            const mouth = mouthGrounds.every(bg => (C.mouthRim ? rim : contrast(bg,C.face)) >= 3);
+            const snout = C.nose === C.face ? mouth : contrast(C.nose,C.face) >= 3;
+            if (!eye || !mouth || !snout) return JSON.stringify(q);
+          }
+      }
+    },
+  });
   Object.assign(LIB, playChecks);
 
   /* ----- end PLAYFIX regression checks ----- */
@@ -3989,6 +4060,12 @@
     const add = (key, name, run) => { has.add(key); list.push({ name, run }); };
     add("home", "Home, every chapter page", g => g.lib.home());
     for (const tab of ["cats", "hats", "neck"]) add("mycat", `My cat, ${tab} tab`, g => g.lib.mycat(tab));
+    add("maker", "Make a cat, every choice", g => {
+      g.ev("openMaker()");
+      for (const key of g.ev("makerPages()")) { g.ev("maker.tab = " + JSON.stringify(key)); g.lib.frames(1); }
+      g.ev("makerBack()");
+    });
+    add("goodnight", "Goodnight card", g => { g.ev("openGoodnight()"); g.lib.frames(2); g.ev("makerBack()"); });
     add("backup", "Name and saving", g => g.lib.backup(false));
     add("backup", "Name and saving, with the code boxes", g => g.lib.backup(true));
     for (const [v, name] of [[0, "Bedroom"], [1, "Kitchen"], [2, "Garden"]]) {

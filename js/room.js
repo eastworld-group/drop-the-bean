@@ -420,7 +420,7 @@ const THINGS = {
     // One patch per cat, and a second one for her own.
     for (let i = 0; i < 12; i++) {
       const x = -42 + i % 6 * 14, y = i < 6 ? -23 : -11;
-      ctx.fillStyle = CATS[HEROES[i] || S.hero].bed;
+      ctx.fillStyle = coatSpec(HEROES[i] || S.hero).bed;
       ctx.fillRect(x, y, 14, 12);
       if (i % 2) { poly([[x, y], [x + 14, y], [x, y + 12]]); fs("#FFFFFF80"); }
     }
@@ -1521,7 +1521,7 @@ function petProgress(m, cycle, out) {
 const PET_CONTACTS = [0.25, 0.75, 0, 0.5], PET_DUTY = 0.62;
 function petTracks(p, m, cycle) {
   m.phase = cycle * 2 * Math.PI;
-  const fit = catFit(CAT_SHAPES[S.hero], S.hat, 1);
+  const fit = catFit(catShape(S.hero), S.hat, 1);
   for (let i = 0; i < 4; i++) {
     const foot = m.paws[i], rear = i >= 2, d = i % 2 ? 1 : -1;
     const offset = cycle - PET_CONTACTS[i], phase = offset - Math.floor(offset);
@@ -1997,7 +1997,7 @@ function petPoint(a, x, y, angle, out = {}) {
 }
 // A tall hat makes her a little smaller. Bring the post's marks down and
 // her feet in by the same amount, so every outfit gets the same short reach.
-const petPostFit = () => catFit(CAT_SHAPES[S.hero], S.hat, 1);
+const petPostFit = () => catFit(catShape(S.hero), S.hat, 1);
 const PET_POST_FEET = 5, PET_POST_HOLD = 73, PET_POST_PULL = 26;
 function petPostPoint(id, side, rake, angle, out) {
   // Both mittens stay on the shaft, on the half that faces her. The far one
@@ -2487,7 +2487,7 @@ function petMealPose(p, t, action, a) {
 // The post and the captured feather retain A's two-hand solver.
 function petActivityHand(p, m, out) {
   if (m.bow) {
-    const unit = m.s * catFit(CAT_SHAPES[S.hero], S.hat, m.wake) / 100;
+    const unit = m.s * catFit(catShape(S.hero), S.hat, m.wake) / 100;
     const pair = out.mat || (out.mat = { "-1": { planted: true }, 1: { planted: true } });
     for (let d = -1; d <= 1; d += 2) {
       const pt = pair[d];
@@ -2512,7 +2512,7 @@ function petActivityHand(p, m, out) {
       const pt = pair[d];
       pt.ledge = false;
       if (m.peek) {
-        const unit = m.s * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+        const unit = m.s * catFit(catShape(S.hero), S.hat, 1) / 100;
         pt.x = p.x - 11 * d * unit; pt.y = p.fy - 2 * unit;
         petLocal(m, pt, pt); pt.amount = 1; pt.ledge = true;
       } else if (m.brace) {
@@ -2788,7 +2788,7 @@ function petMotion(p) {
   if (bat || nudge || second) {
     // Carry the shoulder into range before unfolding the short foreleg.
     const point = (nudge ? shelf : toy).point;
-    const unit = s * sx * catFit(CAT_SHAPES[S.hero], S.hat, wake);
+    const unit = s * sx * catFit(catShape(S.hero), S.hat, wake);
     x = lerp(x, point.x - p.face * unit * 0.25, bat || nudge || second);
   }
   const y = p.fy - s * (0.37 * sy + rise) + drop;
@@ -2996,7 +2996,7 @@ function roomStroke(x, y) {
 function petLocal(m, point, out = {}) {
   const dx = ((point.wx ?? point.x) - m.x) * 100 / m.s, dy = ((point.wy ?? point.y) - m.y) * 100 / m.s;
   const cos = Math.cos(m.angle), sin = Math.sin(m.angle);
-  const fit = catFit(CAT_SHAPES[S.hero], S.hat, m.wake);
+  const fit = catFit(catShape(S.hero), S.hat, m.wake);
   out.x = -(dx * cos + dy * sin) / (m.sx * fit);
   out.y = ((dy * cos - dx * sin) / m.sy - 37 * (1 - fit)) / fit;
   return out;
@@ -3007,7 +3007,7 @@ function petContact(p, m) {
     // Sample the impact pose analytically so frames straddling touchdown
     // get the same ledge prints. Hold through compression, then lift to sit.
     if (!trip.prints) {
-      const unit = PET_S * trip.to.k * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+      const unit = PET_S * trip.to.k * catFit(catShape(S.hero), S.hat, 1) / 100;
       const knit = S.neck === "sweater" ? PET_LEDGE_REACH : 0;
       trip.prints = {};
       for (let d = -1; d <= 1; d += 2) {
@@ -3051,22 +3051,22 @@ function petMuzzle(p, m) {
   // Lap from just above the surface. Only the tip comes down on the
   // intervening beats, with a small lift between successive laps.
   const lift = petWater(p.at.id) ? 5 * (1 - (m.lap ?? 1)) : 0;
-  const lip = (CATS[S.hero].mark === "bean" ? 15 : 12.5) * lerp(0.92, 1, w);
+  const lip = (coatSpec(S.hero).mark === "bean" ? 15 : 12.5) * lerp(0.92, 1, w);
   const angle = -0.1 * (1 - w) - m.tilt;
   return {
     x: m.dip * (pt.x + 10 * (1 - w) + lip * Math.sin(angle) + 2.7 * m.headLook - 0.5 * m.shift),
-    y: m.dip * (pt.y - lerp(-4, -CAT_SHAPES[S.hero].lift, w) - lip * Math.cos(angle) - m.head - lift),
+    y: m.dip * (pt.y - lerp(-4, -catShape(S.hero).lift, w) - lip * Math.cos(angle) - m.head - lift),
   };
 }
 
 // Extra gestures drawn over the muzzle in head coordinates.
 function petExpression(o) {
   if (o.bite > 0) {
-    oval(0, 12 + o.bite, 3.9, 3.3 * o.bite); fs("#88314B", CATS[S.hero].face, 1);
+    oval(0, 12 + o.bite, 3.9, 3.3 * o.bite); fs("#88314B", coatSpec(S.hero).face, 1);
     oval(0, 14, 2.5, 1.4 * o.bite); fs("#FF96A9");
   }
   if (o.chatter > 0) {
-    oval(0, 12 + 3.2 * o.chatter, 3.6, 4 * o.chatter); fs("#88314B", CATS[S.hero].face, 1.4);
+    oval(0, 12 + 3.2 * o.chatter, 3.6, 4 * o.chatter); fs("#88314B", coatSpec(S.hero).face, 1.4);
     oval(0, 12 + 5.1 * o.chatter, 2.5, 1.6 * o.chatter); fs("#FF96A9");
   }
   if (o.lick > 0) {
@@ -3141,7 +3141,7 @@ function drawPetBody(p, m) {
   pose.hindPrints = null;
   if (trip?.jump && !trip.pounce && m.rearLanding) {
     const feet = pose.hindPrints = trip.hind ||= { "-1": {}, 1: {} };
-    const unit = PET_S * trip.to.k * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+    const unit = PET_S * trip.to.k * catFit(catShape(S.hero), S.hat, 1) / 100;
     for (let d = -1; d <= 1; d += 2) {
       const foot = feet[d];
       foot.wx = trip.to.x - (trip.face * 17 + d * 6) * unit;
@@ -3255,7 +3255,7 @@ function drawBunchedMat(fn, id, m) {
   ctx.restore();
 }
 function drawMatFluff(p, m) {
-  const unit = m.s * catFit(CAT_SHAPES[S.hero], S.hat, 1) / 100;
+  const unit = m.s * catFit(catShape(S.hero), S.hat, 1) / 100;
   for (let i = 0; i < p.at.plan.pulls; i++) {
     const u = (m.matTime - i * PET_RAKE - PET_MAT_PULL) / .51;
     if (u < 0 || u >= 1) continue;

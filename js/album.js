@@ -374,7 +374,7 @@ function drawAlbumChapters(top, bottom) {
     label(albumPreview(title, cw - 4, 800), x + cw / 2, y + ph + 11, 14, SOFT, 800);
     if (done) {
       label(albumPreview(noteText(n), cw - 4), x + cw / 2, y + ph + 11 + pitch, 14, INK, 700);
-      if (S.mem[n]) fitLabel(S.mem[n][1], x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
+      if (S.mem[n]) fitLabel(catCaption(S.mem[n][1], cw - 4), x + cw / 2, y + ph + 11 + pitch * 2, 14, cw - 4, INK, 700);
     }
     const ready = done && chestReady(n);
     buttons.push({ x, y, w: cw - (ready ? 48 : 0), h: chh, label: t("chapter_n", n + 1) + ", " + chapterName(n) + (done ? ", read note" + (S.mem[n] ? ", " + t("finished_with", S.mem[n][1]) : "") : ", locked"), onTap: () => { if (done) openNote(n); else { toast(t("pic_locked", (n + 1) * CHAPTER_SIZE)); sfx.no(); } } });
@@ -482,6 +482,7 @@ function drawAlbumStickers(top, bottom) {
 function drawAlbum() {
   albumStats = null; albumPages = 1;
   const wide = shortWide(), ty = topY + (wide ? 5 : 52);
+  nightButton(10,topY+2,wide ? 48 : 94);
   starPill(W - 16 - 86, topY + 11);
   if (!wide) fitLabel(t("album"), W / 2, topY + 28, 26, W - 2 * 108, INK, 900);
   if (albumTab !== "chapters" && albumTab !== "stickers") albumTab = albumTab === "stats" ? "stickers" : "chapters";   // the old tab names
