@@ -21,7 +21,7 @@ Shorter boards give players a break.
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
-idea. Average difficulty rises through each of the five runs below.
+idea. Late chapters alternate shorter routes with more involved puzzles.
 
 ## Chapters 41–72
 
@@ -51,7 +51,7 @@ picture stays visible even after the beds leave.
 | 57 · Twin Beds | 1401–1425 | Beds come in pairs with the same shape and orientation. |
 | 58 · Moon and Stars | 1426–1450 | A crescent with two stars, drawn by fourteen cats. |
 | 59 · Winding Paths | 1451–1475 | Alternating walls leave a winding two-cell passage. |
-| 60 · Cozy Reunion | 1476–1500 | All seven colors on the big boards. Golden 1500 combines a family bed and matching rugs with three safe opening slides. |
+| 60 · Cozy Reunion | 1476–1500 | All seven colors on the big boards. Golden 1500 combines a family bed and matching rugs with four beds to choose from at the start. |
 | 61 · Top Bunk | 1501–1525 | Five small puzzles teach just bunks. Then two wide bays give the beds room to slide past each other. |
 | 62 · Spare Keys | 1526–1550 | Fill both bunks to open a lock with a key on the lower bed. |
 | 63 · Pillow Island | 1551–1575 | Steer around a two-square island between narrow ends. |
@@ -61,7 +61,7 @@ picture stays visible even after the beds leave.
 | 67 · Dream Hourglass | 1651–1675 | Pass through the narrow waist between two wide rooms. |
 | 68 · Stretch and Yawn | 1676–1700 | Make a long clear lane for a straight four-cell bed. |
 | 69 · Bedtime Books | 1701–1725 | Slide around the ends of two bookshelves. |
-| 70 · Shooting Stars | 1726–1750 | Interlock stepped four-cell beds to clear a route. |
+| 70 · Shooting Stars | 1726–1750 | Interlock stepped four-cell beds to clear a route. Four pictures leave trails of stars. |
 | 71 · Family Cuddle | 1751–1775 | Give the six-cat bed space while smaller beds finish their rounds. |
 | 72 · Goodnight, Bean | 1776–1800 | Seven colors on the big bunk boards, three locks on the big rug boards. Golden 1800 brings the family back for one last sleepover. |
 
@@ -125,6 +125,33 @@ whole board whenever it has a bunk.
   and `node tools/check.js` after generation. The checker replays the stored
   solutions and checks the new pacing, crossings, yarn and search bounds.
   The browser self-test in `tests/` plays the solutions with the live game rules.
+
+### Reviewed boards from 1246 to 1800
+
+The chapter JSON files hold the final selections, including hand edits. Keep
+these when rebuilding. Running the original chapter generator from scratch
+would overwrite them. Use `node tools/levels.js merge` after editing a chapter.
+Keep `tools/rhythm.js` stable. The game resolves the v46 slot before checking
+the layout hash on a board marked `refit`. The old boards and paths in
+`tools/retired-levels.json` are test fixtures in v47 order, outside the game.
+
+Run `node tools/quality.js` for both sets of chapter counts. Add `--list` for
+individual findings and the twenty audit examples. Chapter 50 reports just
+its last five levels. The comparison still looks back eight boards across
+chapter boundaries.
+
+- **weak** counts distinct boards flagged by **rev** (four reversals on
+  one bed), **run** (twelve consecutive slides), **end** (ten on the final
+  bed), **long** (over 65 outside finales), **lose** (nearest-cat play
+  fails), **forced** (one opening), **drag** (a straight opening drag loses
+  or exceeds the search budget) or **copy** (at most one eighth of the cat
+  and bed silhouette differs, including rotations and reflections).
+- **triple** counts a third matching size, number of beds and floor or bunk
+  rules. A **hardPair** has two routes of at least 56 slides. **noRest**
+  flags a route after one that long if it is less than 20% shorter.
+- **early** means the first tuck comes within eight slides. **pair** means
+  two or more cats tuck on the same or consecutive slides. Actual combos
+  depend on timing. **mirror** counts symmetric starting bed footprints.
 
 ## Beyond level 1800
 

@@ -10,12 +10,12 @@
       "sha256": "d48b05686c8ef3e8b6ecc8f81efb4f74d60e87f7b22d0e3c0f7bbefc9cb9c8d2"
     },
     "levels-data.js": {
-      "size": 980451,
-      "sha256": "fc8a9e7f23072a215ae773754c9b8315ae98d2bfa33c914510bc6b28f74dcc75"
+      "size": 971303,
+      "sha256": "b7515a0e7636f0d26f1c65bd089042164a763e262efaced840df2abdb5b9da34"
     },
     "js/core.js": {
-      "size": 147275,
-      "sha256": "813ecf2dedce69a4004dbd57f583c9821607fc02b7542e55f16835c543b67503"
+      "size": 149572,
+      "sha256": "5527a6458d679d4faae7fc37a4638a7f33d62354fd911c870e039dc8d99599dc"
     },
     "js/art.js": {
       "size": 149806,

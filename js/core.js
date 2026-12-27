@@ -374,16 +374,20 @@ function bedLayers(level) {
   });
   return layers;
 }
+function layoutHash(value) {
+  const json = JSON.stringify(value);
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
+  return hash;
+}
 // Validate once, before even trying to recover a save. A partial release can't
 // tell a damaged Continue board from a board whose level hasn't loaded.
 function usableLevels(levels) {
   // Synchronous identity guard before any storage access. make-manifest.js
   // checks these constants when preparing a release.
   if (levels.length !== 1800) return false;
-  const json = JSON.stringify(levels);
-  let hash = 2166136261;
-  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
-  if ((hash >>> 0) !== 408631631) return false;
+  const hash = layoutHash(levels);
+  if ((hash >>> 0) !== 3482714716) return false;
   const tiles = ".#cy^v<>" + RUGS + CAST.join("");
   const pos = n => Number.isSafeInteger(n) && n > 0;
   const pair = a => Array.isArray(a) && Number.isInteger(a[0]) && Number.isInteger(a[1]);
@@ -519,10 +523,42 @@ function refittedBoard(i) {
 const movedSpots = new Map(Array.from(window.REORDERED_LEVELS || [], (n, j) =>
   [n - 1, Math.floor((n - 1) / 25) * 25 + (window.V46_SLOTS || "").charCodeAt(j) - 97]));
 const oldSpotVersion = i => +[707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1);
+// A replay may be far from the next unplayed level. Keep Continue pointing
+// at that puzzle, but never carry a drag, helper target or undo across maps.
+function freshSpot(p, level, l) {
+  const balls = [], covered = new Set();
+  let catsLeft = 0;
+  const beds = l.beds.map(({ r, c, need, cells }, id) => {
+    for (const [y, x] of cells) covered.add((r + y) * l.cols + c + x);
+    return { id, r, c, need };
+  });
+  const cats = l.map.map((row, r) => [...row].map((color, c) => {
+    if (color === "y") balls.push([r, c]);
+    if (!CAST.includes(color)) return null;
+    catsLeft++;
+    return { color, seed: (r * l.cols + c) * .19, hidden: false, gate: null, peek: 1 };
+  }));
+  for (const [r, c, key] of l.gates || []) cats[r][c].gate = key;
+  for (const [r, c] of l.blankets || []) {
+    const i = r * l.cols + c;
+    cats[r][c].hidden = ![i - l.cols, i + l.cols, c ? i - 1 : -1, c + 1 < l.cols ? i + 1 : -1].some(k => covered.has(k));
+  }
+  const boards = l.map.map(row => [...row].map(ch => +(ch === "c")));
+  return { level, version: movedSpots.has(level) ? 2 : 0, layout: layoutHash(l) >>> 0,
+    daily: p.daily, day: p.day, timeLeft: l.time, usedPowerup: false, snoozed: false,
+    board: { beds, cats, boards, balls, catsLeft, slides: 0, purrs: 0 }, undo: [] };
+}
 function moveSpot(game, key) {
-  const p = game[key], level = movedSpots.get(p?.level);
-  if (!Number.isInteger(level) || (p.version ?? 0) !== oldSpotVersion(p.level)) return;
-  const next = { ...p, level, version: 2, layout: 1 };
+  const p = game[key];
+  if (!p || !Number.isInteger(p.level)) return;
+  // Resolve v46 numbering first. A v47 spot already uses the destination,
+  // even if it still has layout 1 from the first migration.
+  const version = p.version ?? 0, moved = version === oldSpotVersion(p.level) && movedSpots.has(p.level);
+  const level = moved ? movedSpots.get(p.level) : p.level, l = LEVELS[level];
+  const fresh = l?.refit && (version === 0 || (version === 2 && movedSpots.has(level))) &&
+    (p.layout === undefined || p.layout === 1) && p.board;
+  if (!fresh && !moved) return;
+  const next = fresh ? freshSpot(p, level, l) : { ...p, level, version: 2, layout: 1 };
   if (!cleanSpot(JSON.parse(JSON.stringify(next)))) return; // protectSpots keeps the original
   game.preservedSpots = [...(Array.isArray(game.preservedSpots) ? game.preservedSpots : []), p];
   game[key] = next;
@@ -539,6 +575,7 @@ function dropRetiredSpots(game) {
 }
 function cleanSpot(p) {
   if (!p || !Number.isInteger(p.level) || !LEVELS[p.level] || typeof p.daily !== "boolean" ||
+      (LEVELS[p.level].refit && p.layout !== (layoutHash(LEVELS[p.level]) >>> 0)) ||
       (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
@@ -1041,6 +1078,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
     if (!restored) for (const key of ["spot", "dailySpot"]) {
       const p = game[key];
       if (p && refittedBoard(p.level)) p.layout = 1;
+      if (p && LEVELS[p.level]?.refit) p.layout = layoutHash(LEVELS[p.level]) >>> 0;
     }
     body = saveBody(game);
     data = parseSave(body);
@@ -1145,12 +1183,16 @@ function checkBootSpots(version) {
   const origin = saveOrigins.get(S);
   if (!origin) return;
   protectSpots(S, origin.bootSpots);
-  const old = storedSave(origin.raw)?.spot;
-  if (S.spot && old && old.level !== S.spot.level && !saveNotice)
+  const before = storedSave(origin.raw), old = before?.spot;
+  const renewed = ["spot", "dailySpot"].find(k => before?.[k] && S[k] &&
+    LEVELS[S[k].level].refit && before[k].layout !== S[k].layout);
+  if (renewed && !saveNotice)
+    saveNotice = "Level " + (S[renewed].level + 1) + " has a fresh board. Your stars and coins are safe.";
+  else if (S.spot && old && old.level !== S.spot.level && !saveNotice)
     saveNotice = "Your board moved to level " + (S.spot.level + 1) + ".";
   delete origin.bootSpots;
   origin.clean = saveBody(S);
-  if (hammerRefunds.has(S) || (old && S.spot && old.level !== S.spot.level)) {
+  if (renewed || hammerRefunds.has(S) || (old && S.spot && old.level !== S.spot.level)) {
     // Persist the validated move once, retaining the original in preservedSpots.
     origin.moved = true;
     save();

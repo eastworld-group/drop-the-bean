@@ -3358,7 +3358,7 @@
       if (slides !== 2 || undoStack.length !== 2) return "kill lost progress";
     },
     moveOldBoard() {
-      for (const [from, to] of [[178, 179], [179, 178]]) {
+      for (const [from, to] of [[178, 179], [179, 178], [1254, 1252]]) {
         startLevel(to, false, false, true); this.closeStartCard(); saveProgress();
         const spot = { ...S.spot, level: from, version: 0, layout: refittedBoard(from) ? 1 : undefined };
         const old = JSON.stringify({ ...freshSave(), spot, dailySpot: { ...spot, daily: true, day: todayKey() } });
@@ -3416,6 +3416,48 @@
         for (let i = 0; i < 100; i++) { resize(); roomShade(i, H, "#fff", "#000"); }
         if (roomPaint.size !== 1) return "unbounded gradient cache";
       } finally { [W, H] = dims; layout(); }
+    },
+  });
+  /* ----- Late puzzles: v46 numbers, v47 numbers and current layouts ----- */
+  Object.assign(saveFixChecks, {
+    lateBoardSpots() {
+      const savedVersion = boardVersion, notice = saveNotice;
+      try {
+        for (const [from, to, version, layout] of [[1253, 1255, 0], [1255, 1255, 2],
+          [1255, 1255, 2, 1], [1473, 1473, 0]]) {
+          // Even a spot that fits every cell must not cross a layout revision.
+          this.reset(this.emptySave());
+          startLevel(to - 1); this.closeStartCard();
+          const before = snapshot();
+          pushUndo(before);
+          const b = beds.find(b => canStep(b, 0, 1) || canStep(b, 0, -1) || canStep(b, 1, 0) || canStep(b, -1, 0));
+          if (!b || !(doStep(b, 0, 1) || doStep(b, 0, -1) || doStep(b, 1, 0) || doStep(b, -1, 0))) return "opening";
+          saveProgress();
+          const spot = { ...S.spot, level: from - 1, version, layout, usedPowerup: true, timeLeft: 3 };
+          const raw = JSON.stringify({ ...freshSave(), setup: true, coins: 417, stars: { 1225: 3, 1254: 2 },
+            notes: [50], spot, daily: { day: todayKey(), pick: from - 1 }, dailySpot: { ...spot, daily: true, day: todayKey() } });
+          boardVersion = null; saveNotice = "";
+          this.reset(raw); checkBootSpots(spotVersion);
+          if (!saveNotice.includes("fresh board") || !saveNotice.includes(String(to))) return "missing fresh board message";
+          S = loadSave();
+          if (S.coins !== 417 || S.stars[1225] !== 3 || S.stars[1254] !== 2 || S.notes[0] !== 50 ||
+              S.daily.pick !== to - 1 || !sameValue(S.preservedSpots?.[0], JSON.parse(raw).spot)) return "lost progress or original";
+          for (const p of [S.spot, S.dailySpot]) {
+            if (p?.level !== to - 1 || p.version !== spotVersion(to - 1) || p.layout !== (layoutHash(L) >>> 0) ||
+                p.undo.length || p.usedPowerup || p.timeLeft !== L.time || p.board.slides) return "wrong fresh spot " + to;
+            resumeBoard(p);
+            const shape = s => JSON.stringify(s, (k, v) => k === "seed" ? undefined : v);
+            if (shape(snapshot()) !== shape(before)) return "wrong initial board " + to;
+          }
+        }
+        resumeSpot(); S.shapes = true;
+        const butter = beds.find(b => b.color === "w");
+        pushUndo(snapshot());
+        if (!doStep(butter, 0, 1) || !doStep(butter, 0, 1) || butter.need !== 2 ||
+            !makeSearch(boardForSearch(undefined, true, STUCK_CAP)).run(Infinity).path) return "Butter stranded on 1473";
+        saveProgress(); S = loadSave(); resumeSpot();
+        if (levelIndex !== 1472 || slides !== 2 || undoStack.length !== 1 || !S.shapes) return "new route reset twice";
+      } finally { boardVersion = savedVersion; saveNotice = notice; }
     },
   });
   Object.assign(LIB, saveFixChecks);
@@ -3959,7 +4001,7 @@
     };
     const firstWhere = test => LEVELS.findIndex(test);
     add(firstWhere(l => !l.hint && !l.blankets && !l.gates && l.beds.every(b => !b.axis && b.lock === undefined) && /^[.#]*$/.test(l.map.join("").replace(new RegExp("[" + CAST + "]", "g"), ""))), "plain");
-    for (const picture of ["heart", "moon"]) add(firstWhere(l => l.picture === picture), picture + " picture");
+    for (const picture of ["heart", "moon", "star"]) add(firstWhere(l => l.picture === picture), picture + " picture");
     add(firstWhere(l => /[A-Z]/.test(l.map.join("")) && l.map.join("").includes("y")), "rugs with yarn");
     const tiles = new Set(LEVELS.flatMap(l => l.map.join("").split("")));
     for (const ch of tiles) if (ch !== "." && ch !== "#" && !CAST.includes(ch)) add(firstWhere(l => l.map.join("").includes(ch)), `tile "${ch}"`);

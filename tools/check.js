@@ -192,6 +192,24 @@ function checkBreathers() {
   console.log(`Levels 176–1000: ${replacements.size} replacements, longest run above 35 slides: ${longest}`);
 }
 if (levels.length >= 1000) checkBreathers();
+// The archived pairs are in v47 play order. Restore only these slots before
+// checking BOTH original release pins. Pin the replacement routes separately.
+if (levels.length >= 1800) {
+  const retired = require("./retired-levels.json");
+  const current = [levels.slice(0, 1800), solutions.slice(0, 1800)];
+  const digest = require("node:crypto").createHash("sha256").update(JSON.stringify(current)).digest("hex");
+  if (digest !== "9e931499fa3fb31241edca57f69015a13b1018b0de36f62e3ae77d0e9739f9e5")
+    problem("a board or solution in the reviewed 1800 changed");
+  levels.forEach((lv, i) => {
+    if (!!lv.refit !== !!retired[i + 1]) fail(i, "incorrect layout revision");
+  });
+  for (const [n, [lv, path]] of Object.entries(retired)) {
+    if (+n < 1246 || +n > 1800 || !levels[n - 1]?.refit) throw Error("unexpected retired level " + n);
+    const slot = source[n - 1];
+    originalLevels[slot] = lv;
+    originalSolutions[slot] = path;
+  }
+}
 if (levels.length >= 1500) {
   const first = require("node:crypto").createHash("sha256").update(JSON.stringify(originalLevels.slice(0, 1500))).digest("hex");
   if (first !== "0bf834346895d2bd5a48199fc91bff59862d06881813fb21858fa127c1b5b3ee")
@@ -278,9 +296,9 @@ levels.forEach((lv, i) => {
     const owner = layers.find(b => b.color === lv.map[r][c]);
     if (!owner || !layers.some(b => b.color === key) || key === owner.color || key === owner.under?.color) fail(i, "invalid gate");
   }
-  const compiled = i >= 1500 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
-  if (i >= 1500) {
-    if (!compiled || lv.best > 75 || solveFast(compiled, 75).d !== lv.best) fail(i, "bad best or over 75 slides");
+  const compiled = i >= 1245 || (i >= 1000 && /[c^v<>y]/.test(flat)) ? compile(lv) : null;
+  if (i >= 1245) {
+    if (!compiled || lv.best > 75 || solveFast(compiled, lv.best).d !== lv.best) fail(i, "bad best or over 75 slides");
   }
   if (i >= 1000) {
     if (lv.time < 2.3 * lv.best) fail(i, "short clock");
