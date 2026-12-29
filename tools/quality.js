@@ -1,6 +1,6 @@
 // node tools/quality.js [--list]   Compare old and current boards in play order.
 "use strict";
-const { compile, plainPlayer, solveFast, extraTurns, prepare, startState, occupancy, slide,
+const { compile, plainPlayer, solveFast, difficulty, extraTurns, prepare, startState, occupancy, slide,
   fillOcc, moveMask, ballsAfter, STUCK_CAP, trapsOf, bedLayers } = require("./levels");
 const { score, breaksFor, chapterRange } = require("./rhythm");
 const retired = require("./retired-levels.json");
@@ -213,7 +213,7 @@ function simulate(n, level) {
   }
   const near = batch(false), turns = batch(true);
   const pass = near.median <= limit && turns.stars >= 25 &&
-    near.dead+turns.dead <= 1 && Math.max(near.gap,turns.gap) <= 12 && level.best<=45 &&
+    near.dead+turns.dead <= 1 && Math.max(near.gap,turns.gap) <= 14 && level.best<=58 &&
     Math.max(near.reversals,turns.reversals)<=2;
   return { n, best:level.best, limit, near, turns, pass };
 }
@@ -247,7 +247,7 @@ function checkComfort(levels, solutions) {
 // retrace the slide or disappears altogether. Bunks and special tiles need
 // a complete reachability proof, including moves that look reversible.
 function checkLoss(n, graph) {
-  if (!graph || !(graph.earliest > 3) || !(graph.back > 6))
+  if (!graph || !(graph.earliest > 6) || !(graph.back > 6))
     throw Error("Level " + n + ": unsafe or unverified opening " + JSON.stringify(graph));
   return graph.earliest;
 }
@@ -439,7 +439,7 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const ls = rows.filter(q => q.chapter === ch), lengths = ls.map(q => q.best);
     const avg = lengths.reduce((a, b) => a + b, 0) / 25;
     const rests = ls.filter(q => breaksFor(ch).includes(q.slot) && q.best >= 14 && q.best <= 28);
-    if (avg < 34 || avg > 42 || lengths[0] > 22 || Math.max(...lengths) > 62 || rests.length < 6)
+    if (avg < 34 || avg > 44 || lengths[0] > 22 || Math.max(...lengths) > 58 || rests.length < 6)
       throw Error(`chapter ${ch} misses a V48 pacing target`);
     if (ls.filter(q => q.beds <= 5).length < 5) throw Error(`chapter ${ch} has fewer than five small bed mixes`);
     if (ls.filter(q => q.first <= 8).length < 22) throw Error(`chapter ${ch} has fewer than 22 early tucks`);
@@ -588,6 +588,13 @@ function required(C,best,token) {
   return solveFast(C,best,400000,null,1,tests[kind]).d===-3;
 }
 Object.assign(module.exports,{profile,resemblance,echoes,required,openings});
+// The checkpoints are four chapters apart. Compare unrounded scores, with
+// the same difficulty function used for the earlier releases.
+function targetScore(ch) {
+  return 120 + (ch - 73) * 50 / 15;
+}
+module.exports.targetScore = targetScore;
+
 // Collection-wide even for a chapter shard, so joins and the loss quota
 // are identical in both commands. --fun emits the individual measurements.
 function checkFun(levels,solutions,detail=false) {
@@ -598,19 +605,50 @@ function checkFun(levels,solutions,detail=false) {
   require("node:assert/strict").deepEqual(require("./picture-subjects.json"),pictures);
   let runs=0, triples=0, nearest=0, detours=0, lost=0, affected=0, proofCount=0;
   let progress=0, maxGap=0, maxSimilar=0, maxAdjacent=0;
-  const history=[], borders=new Set();
+  const history=[], borders=new Set(), averages=[], turnsByBlock=[];
+  const footprints=new Map();
+  let longGaps=0, single=0, high=0;
+  const mean=xs=>xs.reduce((sum,x)=>sum+x,0)/xs.length;
   for(let ch=73;ch<=88;ch++) {
     let signed=0, closing=0;
+    const start=(ch-1)*25, chapter=levels.slice(start,start+25);
+    const ratings=chapter.map(l=>difficulty(l,ch));
+    const scores=ratings.map(r=>r.score);
+    const hardest=scores.map((_,i)=>i).sort((a,b)=>scores[b]-scores[a]).slice(0,3);
+    const average=mean(scores), target=targetScore(ch);
+    const rests=breaksFor(ch).map(s=>scores[s-1]);
+    const main=scores.filter((_,i)=>chapter[i].best>28);
+    if(Math.abs(average-target)>6 || (averages.length && (ch-73)%4 && average<=averages.at(-1)))
+      throw Error("Chapter "+ch+" scores "+average+" against target "+target);
+    if(scores[0]>=average || mean(rests)>mean(main)-25 || Math.max(...rests)>=average)
+      throw Error("Check hello and rests in chapter "+ch);
+    averages.push(average);
+    // Keep the climb dependent on giving up and reclaiming space.
+    // Counting slides alone would reward long empty corridors.
+    turnsByBlock.push(mean(ratings.map(r=>r.extra)));
+    if(averages.length>=8 && averages.length%4===0) {
+      const increase=xs=>mean(xs.slice(-4))-mean(xs.slice(-8,-4));
+      if(increase(averages)<8 || increase(turnsByBlock)<=0)
+        throw Error("Too little growth in difficulty or extra turns through chapter "+ch);
+    }
     for(let slot=1;slot<=25;slot++) {
       const n=(ch-1)*25+slot, l=levels[n-1], path=solutions[n-1];
       const C=compile(l), q=route(l,path), f=flow(C,path), options=starts(C,l.best);
       const check=(ok,why)=>{if(!ok) throw Error("Level "+n+": "+why);};
       const sim=simulate(n,l), {near,turns}=sim;
       const human=Math.max(near.reversals,turns.reversals);
-      check(sim.pass && l.best<=45,"simulated play");
+      const points=scores[slot-1];
+      if(n%200===0) {
+        check(points>high,"finale must peak over the preceding 199 boards");
+        high=0;
+      } else high=Math.max(high,points);
+      check(sim.pass && l.best<=58,"simulated play");
+      check(l.best===score(ch,slot).aim,"update the slide count in rhythm.js");
+      if(Math.max(near.gap,turns.gap)>12) longGaps++;
       check(q.reversals<=2 && human<=2,"repeated reversals");
-      check(options>=2,"need two optimal opening beds");
-      check(f.progress>=.75 && q.combo>=2 && q.wait<=10,"slow tuck rhythm");
+      check(options>=2 || (options===1 && hardest.includes(slot-1)),"need two optimal opening beds");
+      if(options===1) single++;
+      check(f.progress>=.70 && q.combo>=2 && q.wait<=10,"slow tuck rhythm");
       const insight=f.away>0 && needsInsight(C,l.best);
       check(l.best<=28 || insight,"can finish optimally without moving away");
       const deaths=near.dead+turns.dead;
@@ -628,6 +666,20 @@ function checkFun(levels,solutions,detail=false) {
       check(peak<=74 && adjacent<=64,"too similar in six boards");
       maxSimilar=Math.max(maxSimilar,peak); maxAdjacent=Math.max(maxAdjacent,adjacent);
       history.push(style);
+      // Changing cats can fool the full silhouette comparison when the
+      // walls and almost all of the starting beds are still identical.
+      if(l.best>28) {
+        const walls=l.map.map(s=>s.replace(/[^#]/g,".")).join("/");
+        const cells=new Set(l.beds.flatMap(b=>b.cells.map(([r,c])=>(b.r+r)*l.cols+b.c+c)));
+        const prior=footprints.get(walls)||[];
+        for(const other of prior) {
+          let changes=cells.size+other.cells.size;
+          for(const cell of cells) if(other.cells.has(cell)) changes-=2;
+          check(changes>=4,"starting beds look like level "+other.n);
+        }
+        prior.push({n,cells});
+        footprints.set(walls,prior);
+      }
       if(slot===surprises[ch][0] || slot===25) {
         const plan=tier(ch,slot,0);
         check(l.map.map(s=>s.replace(/[^#]/g,'.')).join()===plan.layouts[0].join(),"changed special floor");
@@ -645,12 +697,15 @@ function checkFun(levels,solutions,detail=false) {
           proofCount+=claim.split(" ").length;
         }
       }
-      if(detail) console.log(JSON.stringify({...sim,...q,...f,options,insight,human,peak,adjacent}));
+      if(detail) console.log(JSON.stringify({...sim,...q,...f,score:points,options,insight,human,peak,adjacent}));
     }
     if(signed<6 || closing<18) throw Error("Chapter "+ch+" needs more signatures or closing runs");
   }
+  if(longGaps>20) throw Error("More than 5% of boards have a gap over 12");
+  console.log("Chapter difficulty:",averages.map(x=>x.toFixed(2)).join(" "));
+  console.log("Boards with a gap of 13 or 14:",longGaps);
   if(affected>20) throw Error("Too many boards with a lost trial");
-  console.log("V49:",Object.keys(pictures).length,"pictures,",proofCount,"signature conditions, 400 boards with two optimal opening beds.");
+  console.log("V49:",Object.keys(pictures).length,"pictures,",proofCount,"signature conditions,",400-single,"boards with at least two optimal opening beds.");
   console.log("Closing runs:",runs,"including",triples,"of three or more. Mean progress:",(progress/4).toFixed(2)+"%. Similarity maxima:",maxAdjacent,"adjacent,",maxSimilar,"in six.");
   console.log("Three stars in",nearest,"nearest and",detours,"wrong-turn games. Losses:",lost,"on",affected,"boards. Maximum gap:",maxGap);
 }

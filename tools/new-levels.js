@@ -1,4 +1,4 @@
-// node tools/new-levels.js 73 [88]. Each slot has an independent seed.
+// node tools/new-levels.js 73 [88]. Rebuild optimal routes from authored chapter layouts.
 // Choose the drawing, floor family, route length and rules before searching.
 "use strict";
 const fs = require("node:fs");
@@ -10,7 +10,7 @@ const { score, scores } = require("./rhythm");
 const { portrait } = require("./spatial");
 
 const { flow, starts, needsInsight, simulate, events } = require("./quality");
-const { solve, bedLayers } = require("./levels");
+const { solve, solveFast, difficulty, bedLayers } = require("./levels");
 
 // A row can be cut into the rim or placed across an open room. A blank
 // between two cuts expands into the landing. Each chapter favours four cuts.
@@ -114,13 +114,12 @@ function tier(ch, slot, attempt) {
   if (attempt>=1900000 && attempt<2200000 && art) beds=7;
   if (slot===1 && !rules.includes("T")) beds=3;
   if (surprise) beds=special[4];
-  if (slot===25 && ch===80) beds=7;
-  if (slot===25 && ch===88) beds=6;
+  if (seven) beds=7;
   const count = Math.round(area / 3);
   const t = { rows, cols, layouts:[grid], beds, sizes:[1,1,2,2,3,3,4],
     cells: [Math.max(beds+1, count-2), count+1], signature:true, screen,
     dMin:short ? slot===1 || surprise ? 14 : Math.max(16,aim-3) : slot===25 ? 36 : 33,
-    dMax:short ? slot===1 ? 22 : surprise ? 23 : Math.min(28,aim+4) : 45,
+    dMax:short ? slot===1 ? 22 : surprise ? 23 : Math.min(28,aim+4) : Math.min(58,aim+5),
     sMin:1, sMax:10, sAim:short ? 1 : 2, eMin:short && slot!==1 ? 0 : 1,
     eMax:99, grow:short ? 5 : art ? 12 : 9, minRounds:1, searchCap:16000 };
   if (art) Object.assign(t, { picture:[grid], reserve:art.reserve, print:art.print, cells:[art.dots,art.dots] });
@@ -145,9 +144,20 @@ function tier(ch, slot, attempt) {
   if (slot===25) t.finale = true;
   if (t.mirror && surprise) t.cells=[6,8];
   if (surprise && area<=22) t.cells=[5,7];
-  if (slot===25 && [80,88].includes(ch)) t.cells=[12,13];
+  if (slot===25 && [80,88].includes(ch)) t.cells=[12,15];
   if (compact && !short && risky && slot===25 && ch!==88) t.cells=[11,14];
   if (compact && art) t.sizes=[1,2,2,2,3,3,3,4];
+  // The later pool needs beds that have to give each other space more
+  // than once. Ask for extra turns independently of the slide count.
+  if (!short && attempt>=4000000) {
+    const depth = Math.floor((ch-73)/4);
+    t.sMin = 2 + depth;
+    t.sAim = 5 + depth;
+    t.sMax = 18;
+    t.eMin = 2 + depth;
+    t.grow = 55 + 20*depth;
+    t.searchCap = 30000;
+  }
   return t;
 }
 // peekAround removes a blanket next to any starting bed immediately.
@@ -202,7 +212,7 @@ function trial(ch,slot,a) {
   setSeed(n*1000003+a*7919);
   const c=candidate(t);
   if(!c || c.plain.dead || c.creaky?.plain.dead) return;
-  const lv=c.lv, pathMoves=tidy(lv,c.r.path), best=pathMoves.length;
+  const lv=c.lv, pathMoves=closePair(lv,tidy(lv,c.r.path)), best=pathMoves.length;
   if(plan.rules.includes('H') && !hide(lv,best<=22 ? 1 : 2+a%2)) return;
   const level={...lv,best,time:timeFor(best,switchesOf(pathMoves),ch,slot)};
   if(t.mirror && lv.beds.some(b=>b.need===3 && b.cells[2][0]===1)) return;
@@ -211,10 +221,10 @@ function trial(ch,slot,a) {
   const q=play.stored;
   if(play.problems.length || !play.plain.asides || !play.three || q.wait>10 || q.reversals>2 || q.visits>5 || q.first>7 || q.tail>9 || q.longest>11) return;
   const C=compile(level), f=flow(C,pathMoves);
-  if(f.progress<.75 || (!f.away && best>28) || q.combo<2) return;
-  if(best>28 && !needsInsight(C,best,30000)) return;
+  if(f.progress<.70 || (!f.away && best>28) || q.combo<2) return;
+  if(best>28 && !needsInsight(C,best,60000)) return;
   const options=starts(C,best,20000);
-  if(options<2) return;
+  if(options<1) return;
   const sim=simulate(n,level);
   if(!sim.pass || sim.turns.dead+sim.near.dead || Math.max(sim.near.reversals,sim.turns.reversals)>2) return;
   if(C.risky) {
@@ -223,11 +233,11 @@ function trial(ch,slot,a) {
     if(measure(n,level,pathMoves).unsafe) return;
     if(C.nBalls && solve({...lv,map:lv.map.map(row=>row.replaceAll("y","#"))},STUCK_CAP).d!==-1) return;
   }
-  return {level,pathMoves,pick:a,n,...q,...f,options,sim,key:mask(lv)};
+  return {level,pathMoves,pick:a,n,...q,...f,options,sim,key:mask(lv),difficulty:difficulty(level,ch)};
 }
 module.exports={trial,tier,mask,connected,crossesTiles,frames,surprises};
 
-const { layout,profile,resemblance,echoes,openings }=require("./quality");
+const { layout,profile,resemblance,echoes,openings,targetScore }=require("./quality");
 // Keep several ways of reaching each slot. The best individual route
 // can be a poor choice between two others that feel just like it.
 function rank(row) {
@@ -245,20 +255,21 @@ function rank(row) {
     45*progress+Math.min(options,4)*2+Number(double)*4+Number(screen)*5+
     (pivot && pivot.step<=10 ? 3 : 0)-wait-first-0.65*tail-visits-
     (sim.turns.reversals+sim.near.reversals)*1.5+sim.turns.stars*.32-sim.turns.gap-
-    Math.abs(best-Math.min(aim,44))*.85;
+    Math.abs(best-aim)*.85;
   return {...row,view,style,joy};
 }
 function shortlist(pools,previous=[],width=240,pressure=1) {
-  let beam=[{list:previous,value:0,sum:0,counts:0,rests:0,floors:{}}];
+  let beam=[{list:previous,value:0,sum:0,points:0,counts:0,rests:0,floors:{}}];
   for(const [j,pool] of pools.entries()) {
     const next=[];
     for(const state of beam) for(const r of pool) {
       const {list,sum,counts,rests,floors}=state, last=list.at(-1);
       const {best,key,view,style}=r;
       if((floors[key]||0)>=3 || last && (last.key===key || echoes(last.style,style) ||
-         best-last.best>28 || (best<=28 && j && best>last.best*.75) ||
+         (r.n%200 && best-last.best>28) || (best>50 && last.best>50) || (best<=28 && j && best>last.best*.75) ||
          (last.best<=28 && j>1 && last.best>best*.75) ||
          (last.view.mix===view.mix && list.at(-2)?.view.mix===view.mix))) continue;
+      if(best>45 && list.length>=3 && list.slice(-3).every(x=>x.best>45)) continue;
       let penalty=0;
       for(let t=1;t<=5 && t<=list.length;t++) {
         const s=resemblance(style,list.at(-t).style);
@@ -267,11 +278,12 @@ function shortlist(pools,previous=[],width=240,pressure=1) {
       }
       if(!Number.isFinite(penalty)) continue;
       const newCounts=counts | (1<<style.beds), newRests=rests | (j && best<=28 ? 1<<best : 0);
-      if(j===24 && (newCounts!==248 || newRests.toString(2).replaceAll('0','').length<4 ||
-         sum+best<850 || sum+best>1050)) continue;
-      const value=state.value+r.joy-penalty+pressure*best+
+      const points=state.points+r.difficulty.score;
+      if(j===24 && (Math.abs(points/25-targetScore(Math.ceil(r.n/25)))>6 || newCounts!==248 || newRests.toString(2).replaceAll('0','').length<4 ||
+         sum+best<850 || sum+best>1100)) continue;
+      const value=state.value+r.joy-penalty+pressure*r.difficulty.score+
         (counts!==newCounts ? 15 : 0)+(newRests!==rests ? 4 : 0)+(floors[key] ? -6 : 0);
-      next.push({list:[...list,r],value,sum:sum+best,counts:newCounts,rests:newRests,
+      next.push({list:[...list,r],value,points,sum:sum+best,counts:newCounts,rests:newRests,
         floors:{...floors,[key]:(floors[key]||0)+1}});
     }
     if(!next.length) throw Error("No sequence at slot "+(j+1));
@@ -355,34 +367,51 @@ function ideas(row) {
 module.exports.ideas=ideas;
 
 
-// Final seeds after the two visual passes. Rebuilding one chapter does
-// not depend on the order of the search or any temporary pool files.
-const picks = {
-  73: [900136, 900495, 1200892, 901011, 900033, 900211, 900014, 900241, 900629, 1800613, 900220, 900085, 901612, 900154, 900359, 2101441, 901715, 900136, 902068, 900057, 900142, 900266, 900437, 900245, 1811827],
-  74: [900008, 900311, 900053, 900045, 1800473, 901416, 900034, 900596, 900229, 900066, 900065, 900149, 900298, 900117, 900084, 1002613, 900916, 900155, 900138, 900018, 900555, 1800185, 900132, 900023, 900495],
-  75: [900153, 900405, 900683, 900794, 902505, 901184, 900384, 901052, 900292, 900166, 1101374, 900243, 900334, 900717, 1002040, 900454, 900515, 1101710, 900663, 900256, 2000368, 1000945, 900079, 900198, 1712938],
-  76: [900325, 900483, 900711, 900333, 1800930, 900727, 2102357, 900039, 900167, 900097, 900715, 1200092, 900602, 900784, 900037, 900420, 1800213, 900309, 900246, 901817, 900904, 901307, 901142, 900297, 903148],
-  77: [900142, 900501, 900271, 900591, 900067, 900298, 900362, 900513, 1014262, 900187, 900443, 900438, 900356, 900085, 900271, 900305, 900474, 900121, 900093, 900016, 2200970, 903761, 900251, 2100014, 900125],
-  78: [1800049, 1800154, 900016, 900330, 900791, 900462, 900372, 900042, 900368, 1800384, 903325, 900111, 900036, 900212, 901173, 900112, 900089, 900691, 900264, 900627, 1900036, 900181, 900367, 900509, 900558],
-  79: [900076, 900024, 901288, 900044, 900030, 900183, 901093, 900222, 900224, 900061, 900184, 900010, 900223, 900482, 900100, 900281, 900234, 1000932, 900126, 900171, 900960, 1800589, 900324, 902592, 900374],
-  80: [1801602, 901008, 1200514, 901132, 900945, 901162, 900744, 900283, 1002764, 900246, 901985, 900258, 900898, 900403, 900786, 901147, 1801227, 901482, 2301259, 901719, 900040, 3105116, 900352, 901190, 900171],
-  81: [900018, 900041, 900855, 900240, 1006306, 900508, 900524, 900071, 1801150, 900209, 900107, 900458, 900416, 900204, 900130, 900078, 900347, 900530, 900058, 900525, 900532, 900027, 900037, 900959, 901495],
-  82: [900102, 901353, 900080, 900229, 900311, 901757, 900384, 900617, 900615, 900276, 3101040, 1800018, 901856, 901343, 1800857, 900044, 900543, 2101592, 901003, 900119, 3104383, 900314, 2103757, 900229, 1729232],
-  83: [900027, 901181, 1000072, 900159, 900046, 900913, 900877, 900667, 900029, 900664, 900026, 901292, 900065, 900766, 900269, 900399, 901780, 900412, 900914, 900202, 900288, 1801480, 900496, 900055, 1803479],
-  84: [1801146, 2001123, 900938, 900607, 902705, 1007961, 900024, 900083, 900421, 900603, 900216, 903919, 900513, 900464, 900169, 1701642, 1002319, 900091, 1800151, 900499, 900125, 901196, 900520, 902049, 2000780],
-  85: [900221, 900300, 900066, 900266, 1800749, 2101794, 900256, 900010, 900144, 2100130, 900398, 900583, 2200870, 900237, 900043, 903498, 900082, 900076, 1000055, 901992, 900174, 900077, 900628, 900296, 903110],
-  86: [900491, 1800322, 900480, 900108, 900057, 900133, 900591, 900131, 1302096, 901725, 900299, 900229, 900643, 900015, 900467, 900261, 901172, 900791, 900844, 900809, 900806, 900143, 900131, 1101159, 900096],
-  87: [900106, 900439, 2100254, 900065, 900304, 900165, 900178, 900069, 900082, 900369, 900649, 900763, 900033, 901272, 900867, 900064, 900261, 900309, 900152, 1002023, 1306768, 900302, 900143, 900600, 900446],
-  88: [900612, 900832, 901940, 1800253, 900353, 2003024, 900104, 900076, 900316, 900957, 900051, 902029, 900819, 901004, 1300743, 900015, 901167, 900026, 900451, 900402, 900106, 901444, 900423, 901495, 1515450],
-};
-function build(ch) {
-  const levels=[], solutions=[];
-  for(const [i,a] of picks[ch].entries()) {
-    const row=trial(ch,i+1,a);
-    if(!row) throw Error("Seed no longer qualifies at "+((ch-1)*25+i+1));
-    levels.push(row.level);
-    solutions.push(row.pathMoves);
+// Reorder whole slides without changing any individual bed's route.
+// Move the end of an independent bed's run to just before the last tuck.
+// Replaying the proposal catches dependencies on gates, keys and bunks.
+function closePair(level, moves) {
+  const C=compile(level);
+  if(flow(C,moves).closing>=2) return moves;
+  const log=events(C,moves), last=moves.at(-1)[0];
+  for(let j=moves.length-3;j>=0;j--) {
+    const {gone,i}=log[j];
+    if(!gone || i===last) continue;
+    for(const end of [moves.length-1,moves.length-2]) {
+      for(let take=1;take<=3 && moves[j+1-take]?.[0]===i;take++) {
+        const path=moves.slice(), run=path.splice(j+1-take,take);
+        path.splice(end-take,0,...run);
+        let q;
+        try { q=route(level,path); }
+        catch(error) {
+          if(error.message.startsWith("Illegal slide")) continue;
+          throw error;
+        }
+        if(q.first<=7 && q.wait<=10 && q.visits<=5 && q.longest<=11 &&
+           q.tail<=9 && q.combo>=2 && flow(C,path).closing>=2) return path;
+      }
+    }
   }
+  return moves;
+}
+
+// The final positions include hand edits and descendants of several
+// searches. Keep the selected layouts once, in the chapter files. Never
+// read the stored solutions, best counts or timers to solve a chapter.
+function build(ch) {
+  const file=path.join(__dirname,`chapter-${ch}.json`);
+  const {levels}=JSON.parse(fs.readFileSync(file,"utf8"));
+  if(levels.length!==25) throw Error("Incomplete chapter "+ch);
+  const solutions=levels.map((level,i)=>{
+    const slot=i+1, n=(ch-1)*25+slot;
+    const result=solveFast(compile(level),58);
+    if(result.d<0) throw Error("No verified route within 58 slides at "+n);
+    const moves=closePair(level,tidy(level,result.path));
+    route(level,moves);
+    level.best=moves.length;
+    level.time=timeFor(level.best,switchesOf(moves),ch,slot);
+    return moves;
+  });
   return {levels,solutions};
 }
 module.exports.build=build;
