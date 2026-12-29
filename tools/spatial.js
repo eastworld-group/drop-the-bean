@@ -150,3 +150,59 @@ if (require.main === module) {
   }
   console.log(book.length + " spatial puzzles and routes reproduced");
 }
+
+// V48. Read from the top of the phone down. Stars are sleeping cats, never
+// walls. ! keeps the inside free of beds at the start. Only the frame and the vertical placement change on a repeat.
+const drawings = {
+  heart: '.*..*./*.**.*/*....*/.*..*./..**..',
+  moon: '..***./.*..../*....*/*..*../*....*/.*..../..***.',
+  mitten: '..**../.*..*./**..*./*...*./.*..*./.****.',
+  glove: '.**.../*..*../*..**./*....*/*..**./.***..',
+  boat: '..*.../..**../..***./..*.../*....*/.****.',
+  sail: '..*.../.**.../***.../..*.../*....*/.****.',
+  house: '..**../.*!!*./*.!!.*/*.!!.*/*.**.*/**!!**',
+  cap: '..**../.*..*./*....*/******/..**../..**..',
+  cloud: '..**../.*..*./*....*/******/....../.*..*.',
+  puff: '...**./.**..*/*....*/.****./....../..*.*.',
+  lamp: '..**../.****./.*!!*./.*!!*./.****./..**..',
+  flame: '...*../..**../.*..*./.*..*./..**../.****.',
+  flower: '..**../.*..*./..**../..*.../*.*.../.**.../..*...',
+  arch: '..**../.*!!*./*.!!.*/*.!!.*/*.!!.*/**!!**',
+  star: '..**../******/.****./.*..*./*....*',
+  dawn: '*....*/..**../.*..*./*....*/******',
+  arrow: '..**../.****./*.**.*/..**../..**..',
+  cup: '.*.*../....../*****./*..*.*/.***../......',
+  bowl: '.*..*./..**../....../*....*/.****./..**..',
+  wings: '*....*/**..**/*!..!*/..**../.*..*./**..**',
+  bow: '*....*/**..**/*....*/.****./.*..*./.*..*.',
+  basket: '..**../.*..*./*....*/******/.*..*./..**..',
+  shirt: '**..**/*....*/.*..*./.*..*./.****.',
+  checks: '**..**/..**../**..**/..**../**..**',
+  kite: '..**../.*..*./*....*/.*..*./..**../...*../..*...',
+  arc: '..**../.*..*./*.**.*/*....*/*....*',
+  diamond: '..**../.*..*./*....*/*....*/.*..*./..**..',
+  fish: '...**./*.*..*/.*...*/*.*..*/...**.',
+  anchor: '..**../.****./..**../*.**.*/.*..*./..**..',
+  cat: '*....*/**..**/*!!!!*/.*!!*./.****.',
+};
+const albums = {
+  73: ['moon','heart'], 74: ['mitten','glove'], 75: ['boat','sail'],
+  76: ['cap','house'], 77: ['cloud','puff'], 78: ['lamp','flame'],
+  79: ['arch','flower'], 80: ['star','moon','heart','star'],
+  81: ['dawn','arrow'], 82: ['cup','bowl'], 83: ['wings','bow'],
+  84: ['basket','shirt'], 85: ['checks','kite'], 86: ['arc','diamond'],
+  87: ['fish','anchor'], 88: ['cat','dawn','heart','cat'],
+};
+function portrait(ch, index) {
+  const album = albums[ch], name = album[index % album.length];
+  const motif = drawings[name].split('/');
+  const top = [1,0,0,1][index], grid = Array(8).fill('......');
+  grid.splice(top, motif.length, ...motif);
+  const frame = ['......', '#....#', '..##..', '#....#'][index];
+  if (index === 3) grid[0] = frame;
+  else if (index) grid[7] = frame;
+  if (grid.length !== 8 || grid.some(s => s.length !== 6)) throw Error(name);
+  const reserve = grid.flatMap((row,r) => [...row].flatMap((s,c) => s==='!' ? [[r,c]] : []));
+  return { name, reserve, grid: grid.map(row=>row.replaceAll('!','.')), dots: grid.join('').split('*').length - 1 };
+}
+module.exports = { portrait };

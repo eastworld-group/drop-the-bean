@@ -54,7 +54,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { originalSlots, reorder } = require("./rhythm.js");
+const { originalSlots, reorder, breaksFor } = require("./rhythm.js");
 
 const SHAPES = {
   dot: [[0, 0]],
@@ -1133,6 +1133,7 @@ function randomLevel(t) {
   // A picture reserves its cat cells before beds are placed.
   const picture = t.picture ? pick(t.picture) : null;
   if (picture) picture.forEach((row, r) => [...row].forEach((ch, c) => { if (ch === "*") taken[r][c] = true; }));
+  if (t.reserve) for (const [r,c] of t.reserve) taken[r][c] = true;
   if (t.clear) for (const r of [3, 4]) for (const c of [2, 3]) taken[r][c] = true;
   // walls come in mirrored pairs, so boards look designed instead of scattered
   for (let left = between(t.walls); left > 0;) {
@@ -1289,7 +1290,7 @@ const BOARDS = {
   f:  { rows: 8, cols: 6, beds: 7, walls: [4, 8], sizes: [1, 2, 2, 3, 3, 4],    cells: [16, 19], dBase: 34, dTop: 96, minRounds: 4 },
 };
 /* ---------- the road to 2200 levels: seasons ----------
-   The full plan is in PROGRESSION.md. In short: 80 chapters of 25 levels, in
+   The full plan is in PROGRESSION.md. In short: 88 chapters of 25 levels, in
    seasons. A season brings one new twist, teaches it gently, mixes it with the
    older ones and ends on a hard finale. The next season starts a little easier
    than that finale, but harder than the season before it started.
@@ -1310,7 +1311,8 @@ const BOARDS = {
        7     53 to 60  shaped boards, long beds and the reunion
        8     61 to 66  Bunk Beds
        9     67 to 72  Sweet Dreams
-      10     73 to 80  open
+      10     73 to 80  Storybook Nights
+      11     81 to 88  Morning Light (see new-levels.js)
 
    Chapters 1 to 8 are the teaching chapters with a fixed plan (tiersFor, TWISTS).
    Chapters 41 to 72 have individual patterns and pacing.
@@ -1772,12 +1774,12 @@ function squeezeOf(chapter) {
 // Assign the extra fifth of the clock before reordering. For a published
 // slot, look up the board's original place so the allowance travels with it.
 const isBreather = slot => slot > 0 && slot < 25 && slot % 5 === 0;
-const isV48Breather = (chapter, slot) => chapter >= 73 && chapter <= 88 && [4, 8, 12, 16, 20, 24].includes(slot);
+
 function timeFor(d, switches, chapter, slot = 0) {
   return originalTime(d, switches, chapter, slot && originalSlots(chapter)[slot - 1]);
 }
 function originalTime(d, switches, chapter, slot) {
-  const breather = chapter >= 21 && (isV48Breather(chapter, slot) || isBreather(slot)) ? 1.2 : 1;
+  const breather = chapter >= 21 && (chapter >= 73 && chapter <= 88 ? breaksFor(chapter).includes(slot) : isBreather(slot)) ? 1.2 : 1;
   const t = Math.max(30, Math.min(240, Math.ceil((22 + d * 1.9 + switches * 5) * squeezeOf(chapter) * breather / 5) * 5));
   // From chapter 41 on, three stars (half the clock left) always allows at least 1.15 s per slide.
   return chapter >= 41 ? Math.min(240, Math.max(t, Math.ceil(d * 2.3 / 5) * 5)) : t;
@@ -1932,6 +1934,7 @@ function candidate(t) {
     plain = plainPlayer(C);
     if (!plain || plain.asides < t.sMin) return no("too few asides with rugs");
   }
+  if (t.screen && !t.screen(lv, r)) return no("route or opening");
   const th = thinkingFast(C);
   // Keep the original sequence of random choices for the earlier seasons.
   const hasTraps = t.creaky || t.arrows || t.yarn;
@@ -2549,5 +2552,5 @@ if (require.main === module) {
 module.exports = {
   bedLayers, keptBreathers, safeEverywhere, RUGS, STUCK_CAP, solve, thinking, prepare, startState, occupancy, slide, DIRS, SHAPES,
   compile, plainPlayer, solveFast, trapsOf, isLost, silentDeadEnds, fillOcc, moveMask, setBalls, ballsAfter: () => BALLS_AFTER, packBalls, unpackBalls, extraTurns, thinkingFast, tidy, switchesOf,
-  randomLevel, candidate, reasons: () => why, timeFor, squeezeOf, chapterFor, climbOf, seasonOf, difficulty, chaptersOnDisk, PER_CHAPTER, setSeed,
+  LONG_BEDS, ZIGZAGS, randomLevel, candidate, reasons: () => why, timeFor, squeezeOf, chapterFor, climbOf, seasonOf, difficulty, chaptersOnDisk, PER_CHAPTER, setSeed,
 };
