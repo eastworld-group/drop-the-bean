@@ -1,6 +1,6 @@
 "use strict";
 // Run with the same NODE_PATH as run-selftest. --review also writes the
-// phone contact sheet, timing strip and two temporary size comparisons.
+// two phone contact sheets, a timing strip and temporary size comparisons.
 const {page,read} = require("./run-selftest");
 const {createCanvas} = require("@napi-rs/canvas");
 const fs = require("node:fs"), vm = require("node:vm"), assert = require("node:assert/strict");
@@ -79,6 +79,33 @@ for(const calm of [true,false]) for(const hz of [30,60,120]){
   }
 }
 `);
+// Check the actual reveal sequence, including gaps and chapter endings.
+// Compare the rendered stamps too, so an empty switch arm cannot pass.
+const gallery = [];
+for(const subject of names) {
+  const levels=Object.keys(subjects).filter(n=>subjects[n].subject===subject).map(Number);
+  if(!["heart","moon","star","cup"].includes(subject) && levels.length<=4) continue;
+  const min=subject==="heart"?10:subject==="moon"?8:4;
+  const seen=new Map();
+  let last, previous;
+  for(const n of levels) {
+    if(n%25===0) continue;
+    const v=run("pictureVariant("+JSON.stringify(subject)+","+n+").id");
+    assert.notEqual(v,last,"repeated design at "+n);
+    const stamp=run("solve49("+n+",false);advance49(LEAVE+.6);render();overlay.pictureSheet");
+    assert(stamp,"missing "+subject+" at "+n);
+    const pixels=stamp.getContext("2d").getImageData(0,0,640,640).data;
+    assert(pixels.some((value,i)=>i%4===3 && value===255),"empty picture "+n);
+    const hash=require("node:crypto").createHash("sha256").update(pixels).digest("hex");
+    assert.notEqual(hash,previous,"same drawing at "+n);
+    if(!seen.has(v)) seen.set(v,hash);
+    last=v; previous=hash;
+    gallery.push([subject,n]);
+  }
+  assert(seen.size>=Math.min(min,levels.filter(n=>n%25).length),subject+" variants");
+  assert.equal(new Set(seen.values()).size,seen.size,subject+" duplicate drawing");
+  console.log(subject,seen.size,"distinct variants");
+}
 // Real game paints, one frame at a time. Exclude cold stamp creation,
 // input dispatch, screen capture and VM entry from the sample.
 for (const [width,height] of [[375,667],[390,844],[768,1024]]) {
@@ -123,9 +150,12 @@ if (review) {
   for (const [width,height] of [[375,667],[390,844],[768,1024]]) {
     Object.assign(frame.style,{width,height}); run("resize()");
     const columns=9, contact=sheet(columns*204,Math.ceil((samples.size+1)/columns)*286);
+    const specialColumns=10, special=sheet(specialColumns*204,Math.ceil(gallery.length/specialColumns)*286);
+    const overview=[[subjects[1230].subject,1230],...samples];
     let j=0;
-    for(const [name,n] of [["heart",1230],...samples]){
-      const level=n||1230, x=(j%columns)*204, y=Math.floor(j/columns)*286;
+    for(const [name,n] of [...overview,...gallery]){
+      const extra=j>=overview.length, dest=extra?special:contact, perRow=extra?specialColumns:columns;
+      const pos=extra?j-overview.length:j, level=n||1230, x=(pos%perRow)*204, y=Math.floor(pos/perRow)*286;
       const original=run("PICTURE_MAP["+level+"]");
       if(!n) run("PICTURE_MAP[1230]="+JSON.stringify([name,...(previews[name]||[0,1,6,6])]));
       for(const calm of [false,true]){
@@ -136,8 +166,8 @@ if (review) {
           if(k===1) stamp=run("overlay.pictureSheet");
           if(k>1) assert(stamp && stamp===run("overlay.pictureSheet"));
           if(k===5 && !calm) {
-            put(contact,x+3,y+22,198,261);
-            contact.fillText((n||"preview")+"  "+name,x+13,y+17);
+            put(dest,x+3,y+22,198,261);
+            dest.fillText((n||"preview")+"  "+name,x+13,y+17);
           }
           if(!j && width===375) {
             const u=k*225, v=calm?308:0;
@@ -149,6 +179,7 @@ if (review) {
       if(!n) { w.original49=original; run("PICTURE_MAP[1230]=original49"); }
       j++;
     }
+    write(special,width===375?".shots/hearts-moons-49.png":require("node:path").join(require("node:os").tmpdir(),"variants49-"+width+".png"));
     write(contact,width===375?".shots/pictures-49.png":require("node:path").join(require("node:os").tmpdir(),"bean49-"+width+".png"));
   }
   write(strip,".shots/melt-49.png");

@@ -2,15 +2,19 @@
 
 [Play](https://eastworld-group.github.io/drop-the-bean/) · [Code](https://github.com/eastworld-group/drop-the-bean)
 
-This checkout starts with the shipped v48 boards. Rebuild the manifest and rerun every check below after any game or board change. Version 49 keeps the v48 save format.
+This checkout includes the v49 replacements for levels 1801–2200 and their picture assignments. Rebuild the manifest and rerun every check below after any game or board change. Version 49 keeps the v48 save format.
 
 ## Picture wins
 
 The last tuck pays and saves in `finish` as before. During the existing one-second picture pause, the prints fade into one flat drawing from 0.07 to 0.49 seconds. Calm uses the same fade. Tapping skips to the ordinary card. Every 25th level and archived Continue boards keep the original finish. Each win prepares at most one picture canvas. Bad entries, unavailable drawing contexts and drawing errors leave the original prints and card timing in place for that win.
 
-`tools/picture-subjects.json` is provisional until the new board set arrives. Keys are one-based level numbers. Each entry gives a subject and a zero-based rectangle in cells, ordered by column, row, width and height. The 22 null subjects are retired patterns on the shipped v48 boards. They keep their prints. The build rejects null subjects on a replacement catalog. Replace the file alongside the final boards. The manifest tool embeds the table in `js/board-art.js` and leaves out chapter endings. Run the picture review again after replacing it. Labels marked “preview” show drawings without an assigned board on a sample tray.
+`tools/picture-subjects.json` covers all 111 picture levels. Each key is a one-based level number. The rectangle uses zero-based column and row, then width and height in cells. The manifest tool embeds the table in `js/board-art.js` and leaves out chapter endings. The drawing counts earlier reveals of the same subject, so replaying a level gives the same design. Hearts cycle through 12 designs, moons through 10, stars and cups through four. A reassigned subject with more than four reveals also gets four designs. No picture state is saved.
+
+Run `node tools/check-pictures.js --review` after changing pictures or boards. Inspect `.shots/hearts-moons-49.png`, `.shots/pictures-49.png` and `.shots/melt-49.png`. Labels marked “preview” show drawings without an assigned board on a sample tray.
 
 Levels 1801–2200 use value 3 in the existing attempt version field. A changed wall can leave every remaining cat and bed valid in the wrong puzzle. The v48 loader's version check excludes these older attempts from Continue and Daily, even when a parked copy returns. Starting the level gives the new board with all earnings and items kept. The loader can still carry an unplayable record as it did in v48. Levels 1–1800 keep their old versions. The 346 Continue maps in `js/boards-46.js` are unchanged.
+
+**Known rollback limit.** A player who left a level above 1800 unfinished in v48, played its replacement in v49 and then rolled back to v48 or v47 can lose access to the new attempt. After another level takes the slot and is finished, Continue can find the older parked copy first and reject it. Both attempts can remain stored while the new board opens at move zero without Undo. Rolling back after winning the replacement can also offer the old attempt as a replay. Stars and coins survive and the first-clear reward is paid only once. The current player had no such v48 attempt. Version 49 accepts this limitation and keeps the v48 save code.
 
 Save writing, replay and recovery notices follow v48. A slow IndexedDB read can still show “Opened your last good save.” With IndexedDB denied and too little space for a pending turn, closing before the writer finishes can leave the last move to replay. The quota test charges two bytes per UTF-16 code unit. It checks both the interrupted and completed writer against the shipped game.
 
@@ -60,6 +64,6 @@ node tests/selftest.js
 
 The upgrade suite runs the shipped 46, 47 and 48 writers. It compares 47, 48 and 49 storage byte for byte at level 1226 after move 29, a Bell purchase and half a Daily, settings changes and a pending win. It interrupts the final moves and chapter 81 payout at every write, checks both lock orders, branch selection, delayed mirrors, stale data and restores, and rejects mixed scripts. It compares low-space wins at 1230 and 1803, mirror recovery and failed drawings with v48. It plays through 48 → 49 → 48 → 49 and 48 → 47 → 49 at 1230. It checks later rewards and a fresh start after 48 → 47 → 49 at 1803.
 
-`--fresh48` opens all 400 v48 midpoints from campaign, Daily and parked saves against draft `7f061fd` in memory. It also tests a wall change that passes ordinary snapshot validation. After the level merge run `node tools/check-saves.js --fresh48 1801 2200 local` to test the actual release boards. A Git revision can replace `local`.
+`--fresh48` opens all 400 v48 midpoints from campaign, Daily and parked saves against draft `7f061fd` in memory. It also tests a wall change that passes ordinary snapshot validation. Run `node tools/check-saves.js --fresh48 1801 2200 local` to test the current release boards. A Git revision can replace `local`.
 
 Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.

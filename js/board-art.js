@@ -524,6 +524,19 @@ function drawFinishedPicture([subject, x, y, w, h], opacity) {
   }
 }
 
+// Count earlier reveals of this subject, so gaps and chapter endings
+// never repeat a design. Only called when making the win bitmap.
+function pictureVariant(subject, n) {
+  let index = 0, total = 0;
+  for (const key in PICTURE_MAP) {
+    if (PICTURE_MAP[key]?.[0] !== subject) continue;
+    total++;
+    if (+key < n) index++;
+  }
+  const count = subject === "heart" ? 12 : subject === "moon" ? 10 : 4;
+  return { id: index % count, again: index >= count, total };
+}
+
 // Little bedtime drawings. One continuous rounded contour per shape,
 // in a 100 by 100 square. All path construction happens only on first use.
 function paintPicture(g, subject, th) {
@@ -555,40 +568,183 @@ function paintPicture(g, subject, th) {
   const face = (x,y,k=1,awake=false) => at(x,y,k,()=>{
     for (const s of [-1,1]) {
       oval(s*16,4,4,2.4,"#F77D7E");
-      if (awake) oval(s*11,-1,2,2.9,ink);
+      if (awake && (awake!=="wink" || s<0)) oval(s*11,-1,2,2.9,ink);
     }
+    if (awake==="wink") line("M15 -4 L8 -1 L15 1",2.2);
     if (!awake) line("M-15 -2 Q-11 3 -7 -2 M7 -2 Q11 3 15 -2",2.3);
     line("M-3 3 Q0 7 3 3",2);
   });
   const steam = () => line("M34 28 C39 21 27 20 34 12 M53 25 C59 18 47 15 53 7",3);
+  const lilac = "#C3B3F7";
+  const littleStar = (x,y,k,color=gold) => at(x-50*k,y-50*k,k,()=>shape(star,color,1.8/k));
+  const bow = (x,y,k,color) => at(x,y,k,()=>{
+    shape("M0 0 C-17 -14 -20 -10 -19 1 Q-20 16 0 5 Q20 16 19 1 C20 -10 17 -14 0 0Z",color,2);
+    oval(0,2,4.5,5,gold,1.8);
+  });
+  const kitten = (x,y,k) => at(x,y,k,()=>{
+    shape("M-19 0 L-18 -15 Q-17 -19 -13 -16 L-6 -11 Q0 -12 6 -11 L13 -16 Q17 -19 18 -15 L19 0 C23 21 -23 21 -19 0Z",cream,2.3);
+    shape("M-15 -5 L-15 -13 L-9 -8Z M15 -5 L15 -13 L9 -8Z M-5 -10 Q-3 -1 0 -10 Q3 -1 5 -10Z",peach,0);
+    face(0,3,.72);
+  });
+  const stitch = d => {
+    g.setLineDash([2.1,3.1]); line(d,1.4,cream); g.setLineDash([]);
+  };
+  const { id: v, again, total } = pictureVariant(subject, levelIndex + 1);
+  // Leave occasional subjects alone. If the catalog promotes another
+  // one to a recurring picture, give it three little companions.
+  if (total>4 && v && !["heart","moon","star","cup"].includes(subject)) {
+    if (v===1) { littleStar(84,15,.23); face(84,15,.31); }
+    if (v===2) { patch(75,11,.16,coral); patch(91,19,.12,rose); }
+    if (v===3) bow(81,13,.68,rose);
+    g.translate(3,11); g.scale(.87,.87);
+  }
   switch (subject) {
     case "heart": {
       const dye = heartDyes[(levelIndex % CHAPTER_SIZE) % heartDyes.length];
-      shape(heart, mix(dye[1], "#FFACA4", .36));
-      g.setLineDash([2.1,3.1]);
-      line("M50 84 C42 78 12 55 12 34 C12 14 34 7 46 27 Q50 34 54 27 C66 7 88 14 88 34 C88 55 58 78 50 84Z",1.4,cream);
-      g.setLineDash([]);
-      face(50,47,1.12,(levelIndex % CHAPTER_SIZE) % 4 === 1);
+      const color = mix(dye[1], dye[0], .28);
+      if (v===1) {
+        pair(()=>shape("M34 49 Q13 51 4 29 Q-1 47 9 51 Q4 61 17 62 Q19 73 35 65Z",cream,2.2));
+        if (again) {
+          oval(50,11,17,5,gold,1.7);
+          oval(50,11,11,1.8,cream);
+        }
+        g.translate(12,10); g.scale(.76,.81);
+      }
+      if (v===3) {
+        kitten(50,21,1.08);
+        g.translate(5,18); g.scale(.90,.85);
+      }
+      if (v===8) pair(()=>shape("M11 29 L12 6 Q13 1 18 4 L34 17Z",peach));
+      shape(heart,v===10?"#A6614D":color);
+      switch(v) {
+        case 0:
+          stitch("M50 84 C42 78 12 55 12 34 C12 14 34 7 46 27 Q50 34 54 27 C66 7 88 14 88 34 C88 55 58 78 50 84Z");
+          face(50,47,1.12,again);
+          if(again) bow(29,15,.75,sea);
+          break;
+        case 1: face(50,47,1.25,again?false:"wink"); break;
+        case 2:
+          pair(()=>{oval(31,43,4.4,6,cream,0,-.4); oval(43,35,5,6.8,cream);});
+          shape("M34 57 C37 52 40 45 50 45 C60 45 63 52 66 57 Q71 71 50 65 Q29 71 34 57Z",cream,0);
+          if(again) patch(50,56,.15,coral);
+          break;
+        case 3:
+          pair(()=>oval(31,14,6,5,cream,2));
+          if(again) littleStar(50,52,.28); else patch(50,52,.26);
+          break;
+        case 4: face(50,49,1.1,again?"wink":true); bow(again?28:72,17,.94,again?sea:rose); break;
+        case 5:
+          if(again) { g.translate(100,0); g.scale(-1,1); }
+          face(39,42,1,again);
+          at(52,37,.48,()=>shape(heart,cream,4.6));
+          face(74,59,.69);
+          break;
+        case 6:
+          shape("M38 25 L33 8 L44 15 L50 4 L56 15 L67 8 L62 25Z",gold,2);
+          oval(50,18,2.6,2.6,coral); face(50,48,1.12,again?false:"wink");
+          if(again) patch(50,67,.14);
+          break;
+        case 7:
+          g.save(); g.clip(new window.Path2D(heart));
+          g.fillStyle=again?lilac:peach; g.fillRect(0,0,44,51);
+          g.fillStyle=again?gold:sea; g.fillRect(44,51,56,49);
+          stitch("M44 17 V90 M6 51 H94"); g.restore();
+          shape(heart,null); patch(again?70:26,33,.2);
+          break;
+        case 8:
+          pair(()=>{
+            line("M26 48 L5 44 M26 54 L7 58 M30 42 Q35 48 40 42",2.6);
+            oval(34,50,4,2.5,rose);
+          });
+          oval(50,49,3,2,ink); line("M42 53 Q47 59 50 51 Q53 59 58 53",2.3);
+          break;
+        case 9:
+          box(26,32,48,31,4,cream,2.2);
+          line("M27 35 L50 52 L73 35 M28 61 L42 48 M72 61 L58 48",1.8);
+          patch(50,50,.19,coral);
+          break;
+        case 10:
+          shape("M7 34 C7 9 36 2 50 24 C64 2 93 9 93 34 Q88 29 83 35 Q72 47 67 35 Q61 26 54 37 Q44 54 37 35 Q32 26 25 35 Q16 44 7 34Z",rose,2.2);
+          line("M21 23 l4 -3 M34 24 l4 3 M63 25 l4 -4 M77 19 l4 3",2.7,cream);
+          face(50,55,.92,true);
+          break;
+        case 11:
+          face(50,41,1.04);
+          shape("M62 62 Q73 67 86 79 L76 89 Q64 81 59 68Z",coral,2.2);
+          line("M74 71 L66 79 M79 75 L71 83",2,cream);
+          shape("M17 54 Q50 64 83 54 Q88 55 85 65 Q50 77 15 65 Q11 55 17 54Z",coral,2.2);
+          stitch("M18 61 Q50 71 82 61");
+      }
       break;
     }
     case "moon": {
-      const night = levelIndex % CHAPTER_SIZE;
-      const tint = [gold, cream, "#FFD0B2", "#E0CEFA", "#FFE5A5"][night % 5];
-      shape("M57 8 C14 0 -6 54 21 80 C40 99 75 95 88 68 Q90 63 85 65 C46 79 24 32 58 13 Q63 9 57 8Z",tint);
-      line("M16 46 Q22 54 28 46",2.6);
+      const tint = [gold, cream, "#FFD0B2", "#E0CEFA", "#FFE5A5"][levelIndex%5];
+      const crescent = "M57 8 C14 0 -6 54 21 80 C40 99 75 95 88 68 Q90 63 85 65 C46 79 24 32 58 13 Q63 9 57 8Z";
+      if(v===1) {
+        oval(68,56,20,15,peach,2);
+        line("M81 53 Q90 68 62 63",7); line("M81 53 Q90 68 62 63",3,cream);
+        kitten(56,51,.78);
+      }
+      shape(crescent,tint);
+      if(v===6) oval(22,47,2.6,3.9,ink);
+      else line("M16 46 Q22 54 28 46",2.6);
       oval(19,55,4,2.4,rose);
-      const high = night % 2 === 0;
-      at(high?52:61,high?14:13,high ? .30 : .21,()=>shape(star,night%3?gold:peach,high?7:10));
-      at(high?74:51,high?42:35,high ? .19 : .27,()=>shape(star,high?cream:rose,high?10:8));
+      switch(v) {
+        case 0:
+          littleStar(again?78:68,again?22:28,.31,again?rose:gold);
+          littleStar(again?58:82,again?46:50,.19,cream);
+          break;
+        case 1: littleStar(74,21,.22,again?rose:gold); break;
+        case 2:
+          line("M58 12 V35",1.7); littleStar(58,40,.24,again?blue:rose); littleStar(82,24,.21);
+          break;
+        case 3:
+          shape("M14 32 Q29 -6 59 13 Q36 13 34 40Z",again?rose:blue,2);
+          shape("M11 28 Q23 24 39 34 L35 42 Q22 33 9 37Z",cream,2);
+          oval(58,13,5,5,cream,2); littleStar(74,43,.29);
+          break;
+        case 4:
+          littleStar(68,29,.26,peach);
+          shape("M49 87 C33 87 34 66 48 68 C51 48 78 48 79 67 C98 61 101 87 87 87Z",cream,2.2);
+          face(67,73,.8,again);
+          break;
+        case 5:
+          line("M57 11 L69 16 V29",2);
+          box(57,28,24,29,9,again?sea:gold,2); box(60,25,18,6,2,coral,1.8); box(60,54,18,6,2,coral,1.8);
+          patch(69,43,.14,cream);
+          break;
+        case 6:
+          littleStar(68,37,.42,again?peach:gold); face(68,38,.58,again?false:"wink");
+          break;
+        case 7:
+          g.save(); g.clip(new window.Path2D(crescent));
+          shape("M5 70 Q39 54 94 76 V97 H5Z",blue,2);
+          stitch("M8 75 Q41 59 90 81"); g.restore(); shape(crescent,null);
+          littleStar(77,20,.19); littleStar(59,42,.25,cream);
+          break;
+        case 8:
+          bow(29,77,.93,rose); littleStar(61,32,.24); littleStar(84,14,.16,cream);
+          break;
+        case 9:
+          oval(68,44,15,15,rose,2);
+          line("M52 46 C24 71 105 40 85 39",5); line("M52 46 C24 71 105 40 85 39",1.8,cream);
+          littleStar(84,14,.17);
+      }
       break;
     }
     case "star":
       if (pageOf(levelIndex)===69) {
         line("M51 47 Q31 64 9 85 M61 54 L29 91 M44 35 L9 66",6,ink);
-        line("M51 47 Q31 64 9 85 M61 54 L29 91 M44 35 L9 66",3,peach);
+        line("M51 47 Q31 64 9 85 M61 54 L29 91 M44 35 L9 66",3,[peach,rose,sea,blue][v]);
         g.translate(27,0); g.scale(.72,.72);
       }
-      shape(star,gold); face(50,52,1,true);
+      shape(star,[gold,"#FFE59D",peach,gold][v]); face(50,52,1,v===1?"wink":v===0);
+      if(v===1) bow(70,34,.92,rose);
+      if(v===2) { littleStar(79,73,.39,cream); face(79,74,.57,true); }
+      if(v===3) {
+        shape("M34 28 Q45 -11 79 21 Q64 15 63 28Z",lilac,2);
+        box(30,23,37,10,5,cream,2); oval(79,21,6,6,cream,2);
+      }
       break;
     case "sun":
       for (let i=0;i<12;i++) {
@@ -612,13 +768,24 @@ function paintPicture(g, subject, th) {
       oval(43,73,1.6,1.6,ink);
       box(58,55,17,17,3,gold,2); line("M66 55 V72 M58 64 H75",1.6);
       break;
-    case "cup":
-      steam();
-      line("M70 43 C99 31 98 68 65 68",11); line("M70 43 C99 31 98 68 65 68",6,sea);
-      shape("M10 37 H76 Q75 83 55 83 H31 Q10 83 10 37Z",sea);
+    case "cup": {
+      const mug = [sea,rose,blue,lilac][v];
+      if (v<2) steam();
+      line("M70 43 C99 31 98 68 65 68",11); line("M70 43 C99 31 98 68 65 68",6,mug);
+      shape("M10 37 H76 Q75 83 55 83 H31 Q10 83 10 37Z",mug);
       oval(43,37,33,6,cream,2.4); oval(43,38,26,3,"#AC6950");
-      patch(43,62,.24);
+      if(v===0) patch(43,62,.24);
+      if(v===1) {
+        face(36,61,.82); line("M61 37 L64 53",1.7);
+        box(58,52,11,13,2,gold,1.7);
+      }
+      if(v===2) { kitten(43,24,1); littleStar(43,61,.23); }
+      if(v===3) {
+        shape("M17 36 Q12 26 25 25 Q22 17 35 16 Q49 15 49 8 Q63 11 58 21 Q72 24 68 36Z",cream,2.2);
+        oval(35,15,7,7,coral,2); face(43,60,1,true);
+      }
       break;
+    }
     case "boat":
       if (L.map.some(row => CAST.includes(row[0]) && CAST.includes(row[1]) && CAST.includes(row[2]))) {
         g.translate(100,0); g.scale(-1,1);
