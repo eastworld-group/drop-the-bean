@@ -1769,7 +1769,7 @@ function drawToday() {
   pillButton(x + 20, end - 64, w - 40, 44, t("done"), () => { overlay = null; }, true);
 }
 function drawHome() {
-  const ui = homeUI, next = ui.next = nextUnsolved(), all = !!S.stars[next], spot = S.spot;
+  const ui = homeUI, next = ui.next = nextUnsolved(), all = !!LEVELS.length && next === 0 && !!S.stars[0], spot = S.spot;
   const { playH, playY, lineY, todayY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
   const wide = shortWide(), mid = wide ? W * .74 : cx, w = Math.min(360, (wide ? W * .52 : W) - 40), x = mid - w / 2;
   const list = todayItems(), item = list.find(it => it.ready || it.next) || list[0];
@@ -1810,7 +1810,7 @@ function drawHome() {
   ui.line = "Levels · " + (spot && spot.level !== next && !all ? "Next unfinished level: " + (next + 1) : chapterTitle(chapter));
   const caption = spot ? continueCaption() : all ? t("win") : t("play", next + 1);
   const sub = spot ? (S.stars[spot.level] ? "Replay " + (spot.level + 1) : t("level", spot.level + 1)) +
-    (spot.snoozed || (spot.timer ?? S.timer) ? " · Timed" : "") : all ? "All 1,800 levels complete" : t("level", next + 1);
+    (spot.snoozed || (spot.timer ?? S.timer) ? " · Timed" : "") : all ? "All " + LEVELS.length.toLocaleString() + " levels complete" : t("level", next + 1);
   const play = () => {
     const y = playY - (menuScroll?.overflow || 0);
     pillButton(x, y, w, playH, spot ? "Continue" : all ? t("win") : "Play", spot ? resumeSpot : all ? openComplete : ui.start,
@@ -3234,7 +3234,8 @@ function drawChapters() {
     chapterSwatch(n, rx + 8, y + 7 + down, h - 14);
     const [got, max] = chapterStars(n), tx = rx + h + 6, starsW = 84;
     const room = rw - h - starsW - 14;
-    const season = n >= 60 && n < 72 ? " · " + (n < 66 ? "Bunk Beds" : "Sweet Dreams") : "";
+    const season = n >= 72 ? " · " + (n < 80 ? "Storybook Nights" : "Morning Light") :
+      n >= 66 && n < 72 ? " · Sweet Dreams" : n >= 60 && n < 66 ? " · Bunk Beds" : "";
     leftLabel(t("chapter_n", n + 1) + (mine ? (room < 180 ? " · Here" : ".  " + t("you_here")) : room < 200 ? "" : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterTitle(n), tx, y + 38 + down, 16, room, INK);
     const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);

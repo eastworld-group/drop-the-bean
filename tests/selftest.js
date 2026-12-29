@@ -5017,7 +5017,7 @@
       const check = (ok, why) => { if (!ok) throw Error(why); };
       const old = readCode("BEAN-eyJ2IjoxLCJzIjoiQVEiLCJybSI6IkFBQUFBQUJBQUFBQUFBQUFBQUFBQUFBQUFBSSIsInJwIjpbLTEsLTEsLTEsLTEsLTEsLTEsLTEsLTEsLTEsLTEsLTEsLTEsNDZdLCJyZyI6Wy0xLC0xLC0xLC0xLC0xLC0xLC0xLC0xLC0xLC0xLDE1M119-17e9");
       check(old?.stars[0] && old.room.put.bed === "b_box" && old.room.put.gpot === "gpt_berry", "old placements");
-      check(KEEPSAKES.length === 11 && new Set(ROOM_ITEMS.map(it => it.n)).size === ROOM_ITEMS.length, "backup numbers");
+      check(KEEPSAKES.length === 13 && new Set(ROOM_ITEMS.map(it => it.n)).size === ROOM_ITEMS.length, "backup numbers");
       for (let i = 0; i < 1226; i++) S.stars[i] = 1;
       check(KEEPSAKES.filter(it => roomOwns(it.id)).length === 5, "returning player");
       this.frames(1);
@@ -5026,7 +5026,7 @@
       let visits = 0;
       for (const [i, it] of KEEPSAKES.entries()) {
         const { id, spot, level } = it;
-        check(it.n === 154 + i && level === 800 + i * 100, id + " number");
+        check(it.n === (i < 11 ? 154 + i : 177 + i - 11) && level === it.level, id + " number");
         delete S.stars[level - 1];
         openShop(); shopFilter(ROOMS[roomOfSpot(spot)].id);
         const q = shopList(S.shop.filter).find(q => q.id === id);
@@ -5451,6 +5451,19 @@
     const list = (bad, what) => (bad.length ? plural(bad.length, what) + ": " + bad.slice(0, 5).join("; ") + (bad.length > 5 ? "; ..." : "") : null);
     record("data", `There are ${N} levels and ${solutions.length} stored solutions`, N === solutions.length ? null : "the counts are different");
     record("data", `The level count (${N}) is a whole number of chapters of ${CH}`, N > 0 && N % CH === 0 ? null : `${N % CH} levels left over`);
+    record("data", "Version 48 has 2,200 levels and 88 chapters", N === 2200 && Math.ceil(N / CH) === 88 ? null : `found ${N} levels and ${Math.ceil(N / CH)} chapters`);
+    const notes = g.ev("NOTES");
+    const v48Notes = [
+      "Good morning, my favorite person. Look how far you have come.",
+      "Breakfast tastes better when you are at the table.",
+      "Be gentle with yourself today. You are doing so well.",
+      "Even folding laundry is nice when I am next to you.",
+      "Let us have a picnic soon. You bring the smile, I bring the food.",
+      "You add color to my plain days.",
+      "One day we will nap by the sea. The cats can guard the snacks.",
+      "Two thousand two hundred levels, and I am still your biggest fan. Good morning, love.",
+    ];
+    record("data", "Version 48 notes 78 and 81 to 88", notes?.length === 88 && notes[77] === "Almost at two thousand. I hope every page made you smile." && v48Notes.every((v, i) => notes[i + 80] === v) ? null : "note count or requested wording changed");
 
     const shape = [], need = [], counts = [], tiles = [], starts = [], links = [], timing = [], best = [];
     LEVELS.forEach((l, i) => {

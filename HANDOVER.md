@@ -1,8 +1,8 @@
-# Drop the Bean · Version 47
+# Drop the Bean · Version 48 (boards pending)
 
 [Play](https://eastworld-group.github.io/drop-the-bean/) · [Code](https://github.com/eastworld-group/drop-the-bean)
 
-`main` is live at version 47. There is no unfinished branch. Pushing to `main` updates the game for players.
+`main` is live at version 47. This workspace contains the version 48 code changes; the 2,200 real boards and the files owned by the board worker are still pending. Do not publish this partial workspace. Generate `release-manifest.json` only after the finished 2,200-level catalog arrives.
 
 Progress lives on the player's device. In **Settings › More › Name and saving**, copy the BEAN- code and keep it somewhere safe. GitHub has no copy of the player's save.
 
@@ -15,11 +15,11 @@ Clone the repository with Git. In the game folder, run `python3 -m http.server 8
 - `js/core.js` handles saves, words and sound. `js/main.js` handles input, updates and the game loop.
 - `js/play.js` holds the rules, `js/fun.js` the helpers and combos, and `js/screens.js` the menus.
 - `js/cat-rig.js` moves the cats. `js/cat-maker.js` defines custom cats. `js/art.js` and `js/board-art.js` draw the game.
-- `levels-data.js` holds 1,800 levels. The manifest tool generates `js/boards-46.js` so players can finish older boards.
+- `levels-data.js` currently holds the live 1,800 levels. Version 48 needs 2,200. The manifest tool generates `js/boards-46.js` so players can finish older boards.
 
 ## Check a release
 
-Use Node.js with `@napi-rs/canvas` on `NODE_PATH`. Keep the Git history for the version 46 tests.
+Use Node.js with `@napi-rs/canvas` on `NODE_PATH`. Keep the Git history for the version 46 tests. The v48 manifest builder refuses to generate a release from the temporary 1,800-level catalog.
 For a new release, match `GAME_VERSION` in `js/core.js` to the number in `CACHE` in `sw.js`. Add new game files to `FILES`. Generate the manifest after the last game edit so the worker checks use the right files.
 
 ```sh

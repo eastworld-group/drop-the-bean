@@ -36,6 +36,7 @@ for (const file of files) {
 }
 // Keep core's synchronous boot check in step with the shipped level data.
 const levels = require("node:vm").runInNewContext(read("levels-data.js") + "\nwindow.LEVELS", { window: {} });
+if (levels.length !== 2200) throw Error("Version 48 needs 2,200 levels before its manifest can be built; found " + levels.length);
 function catalogId(value) {
   const json = JSON.stringify(value);
   let id = 2166136261;

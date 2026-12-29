@@ -790,7 +790,7 @@ resize();
 setTimeout(() => {
   if (checkingSave && !checkMessage) drawCheckingSave("Checking your save…");
 }, 450);
-// Paint before inspecting all 1,800 maps. No minimum wait for the check.
+// Paint before inspecting the full 2,200-map catalog. No minimum wait for the check.
 requestAnimationFrame(() => requestAnimationFrame(() => {
   if (usableLevels(LEVELS)) {
     setTimeout(() => {

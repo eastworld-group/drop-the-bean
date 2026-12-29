@@ -4,7 +4,7 @@
 
    HOW TO WRITE YOUR OWN NOTE (for the owner):
    - Each line below is one chapter's note. The first line is chapter 1, the next is chapter 2,
-     and so on, up to chapter 80. The number at the end of each line says which chapter it is.
+     and so on, up to chapter 88. The number at the end of each line says which chapter it is.
    - To change a note, change only the words between the two double quotes " ".
      Keep the quotes and the comma at the end of the line.
    - If your words need a double quote inside them, type \" instead (or just use ' ).
@@ -93,7 +93,15 @@ const NOTES = [
   "The cats will dream of you tonight. Happy dreams only.",                                         // 75
   "Seventy six chapters! I never doubted you for a second.",                                        // 76
   "Sweet dreams are made of quiet nights, warm blankets, and you.",                                 // 77
-  "Almost at the end. I hope every page made you smile.",                                           // 78
+  "Almost at two thousand. I hope every page made you smile.",                                      // 78
   "You took care of every cat, one by one. You take care of me too.",                               // 79
   "Two thousand levels. Every one of them a little love letter to you. Thank you for playing.",     // 80
+  "Good morning, my favorite person. Look how far you have come.",                                  // 81
+  "Breakfast tastes better when you are at the table.",                                             // 82
+  "Be gentle with yourself today. You are doing so well.",                                          // 83
+  "Even folding laundry is nice when I am next to you.",                                            // 84
+  "Let us have a picnic soon. You bring the smile, I bring the food.",                              // 85
+  "You add color to my plain days.",                                                                // 86
+  "One day we will nap by the sea. The cats can guard the snacks.",                                 // 87
+  "Two thousand two hundred levels, and I am still your biggest fan. Good morning, love.",          // 88
 ];

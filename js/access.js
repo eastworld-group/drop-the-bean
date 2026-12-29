@@ -221,7 +221,7 @@ const gameAccess = (() => {
         t("backup_skip") + " " + t("backup_photo")) + " " + (o.error || "")];
       case "roompick": return [chipName(decorOf(o.spot)), o.detail || t("try_tip")];
       case "note": return [t("note_from", o.n + 1, chapterTitle(o.n)), noteText(o.n)];
-      case "complete": return [t("win"), S.stars[nextUnsolved()] ? "All 1,800 levels complete." : "You reached the last bed!"];
+      case "complete": return [t("win"), S.stars[nextUnsolved()] ? "All " + LEVELS.length.toLocaleString() + " levels complete." : "You reached the last bed!"];
       case "calendar": return [t("gift_week"), calendarDay() + " of 7 days"];
       case "treasure": case "chest": return [t("chest_title"), t("chest_coins", o.coins) + (o.item ? ", " + t(o.item.join("_")) : "")];
       case "gift": return o.christmas ? [t("xmas_title"), t("xmas_set")] : [t("gift_from", catName(o.key)),

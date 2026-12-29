@@ -5,7 +5,9 @@ const { page, read } = require("./run-selftest");
 const vm = require("node:vm"), assert = require("node:assert/strict");
 const solutions = require("./solutions.json");
 const files = new Map();
+let releaseReader = null;
 const load = path => {
+  if (releaseReader) return releaseReader(path);
   if (!files.has(path)) files.set(path, read(path));
   return files.get(path);
 };
@@ -228,6 +230,25 @@ function legacy46(path) {
   const git = "/Library/Developer/CommandLineTools/usr/bin/git";
   return require("node:child_process").execFileSync(require("node:fs").existsSync(git) ? git : "git",
     ["show", "d574fa4:" + path], { encoding: "utf8", maxBuffer: 8e6 });
+}
+function legacy47(path) {
+  const git = "/Library/Developer/CommandLineTools/usr/bin/git";
+  return require("node:child_process").execFileSync(require("node:fs").existsSync(git) ? git : "git",
+    ["show", "7d8a850:" + path], { encoding: "utf8", maxBuffer: 8e6 });
+}
+function temporaryV48() {
+  const original = read("levels-data.js"), levelAt = original.indexOf("window.LEVELS = ");
+  const base = vm.runInNewContext(original + "\nwindow.LEVELS", { window: {} });
+  const levels = base.concat(Array.from({ length: 400 }, (_, i) => structuredClone(base[1400 + i])));
+  const json = JSON.stringify(levels);
+  let hash = 2166136261;
+  for (let i = 0; i < json.length; i++) hash = Math.imul(hash ^ json.charCodeAt(i), 16777619);
+  const source = path => {
+    if (path === "levels-data.js") return original.slice(0, levelAt) + "window.LEVELS = " + json + ";";
+    if (path === "js/core.js") return read(path).replace("(hash >>> 0) !== 2068549625", "(hash >>> 0) !== " + (hash >>> 0));
+    return read(path);
+  };
+  return { levels, source };
 }
 // --midpoints [first last]: write with the shipped game, independently
 // map its level number, then finish the actual Continue board in v47.
@@ -684,6 +705,8 @@ async function mixed(first = 1, last = 1000) {
 
 async function upgradeChecks() {
   const failures = [];
+  const temporary = temporaryV48();
+  releaseReader = legacy47;
   async function check(name, task) {
     try { await task(); console.log(name, "passed"); }
     catch (e) { failures.push(name); console.error(name, e.message.slice(0, 240)); }
@@ -910,7 +933,7 @@ async function upgradeChecks() {
       ";startLevel(1246);overlay=null;for(const [id,r,c] of route.slice(0,35)){undoStack.push(snapshot());doStep(beds.find(b=>b.id===id),r,c)} useBell();buyYes();saveProgress()");
     assert(old("freed && S.coins===4985 && S.spot.undo.length===35"),"Bell setup");
     const run = tab(s);
-    assert.equal(run("resumeSpot();slides"),35);
+    assert.equal(run("resumeSpot();slides"),35,run("JSON.stringify({spot:S.spot,notice:saveNotice,screen,ready:levelsReady})"));
     assert(run("freed && S.coins===4985 && undoStack.length===35 && usedPowerup"));
     run("restartLevel();goHome()");
     assert(tab(s)("resumeSpot();undo();freed && slides===35 && S.coins===4985"));
@@ -1128,7 +1151,8 @@ async function upgradeChecks() {
     assert(bad("screen==='loadError' && !levelsReady && !save()"));
     assert.deepEqual([...data], before);
     const a = tab(s);
-    assert(a("usableBoards46() && S.spot.level===1254 && saveNotice.includes('moved to level 1255')"));
+    assert(a("usableBoards46() && S.spot.level===1254 && saveNotice.includes('moved to level 1255')"),
+      a("JSON.stringify({spot:S.spot?.level,notice:saveNotice,boards:usableBoards46(),screen,ready:levelsReady})"));
     a("resumeSpot(); restartLevel(); goHome()");
     const b = tab(s);
     assert(b("resumeSpot();undo();undo();freed && !walls[2][1] && slides===9 && usedPowerup && !S.pu.bell && !S.pu.swipe"));
@@ -1140,13 +1164,82 @@ async function upgradeChecks() {
     const phone = storage(), old = legacy(phone);
     old(setup + ";S.stars[1252]=3;S.daily.day=todayKey();S.daily.pick=1252;startLevel(1252,true);saveProgress()");
     const run = tab(phone);
-    assert(run("dailyIndex()===1254 && S.dailySpot.original && !S.spot && saveNotice.includes('Daily nap')"));
+    assert(run("dailyIndex()===1254 && S.dailySpot.original && !S.spot && saveNotice.includes('Daily nap')"),
+      run("JSON.stringify({daily:dailyIndex(),spot:S.spot?.level,original:S.dailySpot?.original,notice:saveNotice,screen})"));
     const route = JSON.parse(legacy46("tools/solutions.json"))[1252];
     run("startLevel(dailyIndex(),true);overlay=null;for (const [id,r,c] of " + JSON.stringify(route) +
       ") if (!doStep(beds.find(b=>b.id===id),r,c)) throw Error('Daily step')");
     assert(run("overlay.daily && overlay.coins===41 && overlay.next==null && !S.stars[1254] && S.stars[1252]===3"));
     assert(tab(phone)("dailyDone() && !S.dailySpot && !markDaily() && !S.stars[1254]"));
   });
+  await check("v47 to v48 preserves the 1,226 save and both code directions", () => {
+    const { levels, source } = temporaryV48();
+    assert.equal(levels.length, 2200);
+    const s = storage(), v47 = tab(s, Math.random, undefined, legacy47);
+    v47('S.setup=true;S.coins=5736;for(let i=0;i<1200;i++)S.stars[i]=3;S.notes=[0,71,79];S.chests=[0,71,79];' +
+      'startLevel(1225);overlay=null;for(const [id,r,c] of solutions[levelIndex].slice(0,Math.ceil(solutions[levelIndex].length/2)))' +
+      'doStep(beds.find(b=>b.id===id),r,c);saveProgress()');
+    const halfway = JSON.parse(s.getItem(v47("SAVE_KEY")));
+    assert.equal(Object.values(halfway.stars).reduce((a,b)=>a+b,0), 3600);
+    assert.equal(halfway.coins, 5736);
+    assert.equal(halfway.spot.level, 1225);
+    const v48 = tab(s, Math.random, undefined, source);
+    assert(v48("GAME_VERSION===48 && LEVELS.length===2200 && totalStars()===3600 && S.coins===5736"));
+    assert(v48("S.spot.level===1225 && S.spot.board.slides>0 && S.notes.includes(79) && S.chests.includes(79)"));
+    const oldCode = v47("makeCode()"), readOldCode = v48("readCode(" + JSON.stringify(oldCode) + ")");
+    assert(readOldCode && readOldCode.stars[1199] === 3 && readOldCode.coins === 5736);
+    v48("S.stars[2199]=3;S.notes.push(87);S.chests.push(87);S.coins=6000");
+    const newCode = v48("makeCode()"), v47Decoded = v47("readCode(" + JSON.stringify(newCode) + ")");
+    const v48Decoded = v48("readCode(" + JSON.stringify(newCode) + ")");
+    assert(v48Decoded?.stars[2199] === 3 && v48Decoded.notes.includes(87) && v48Decoded.chests.includes(87), "chapter 88 bitfields");
+    assert.equal(v47Decoded, null, "v47 must refuse a v48 code instead of importing only part of its 88 chapters");
+    const snapshot = () => Array.from({ length: s.length }, (_, i) => [s.key(i), s.getItem(s.key(i))]);
+    const before = snapshot();
+    v47("navigator.serviceWorker=" + "({controller:{postMessage(m,p){p[0].postMessage('drop-the-bean-v48')}},getRegistration:async()=>null});checkWindows()");
+    v48("navigator.serviceWorker=" + "({controller:{postMessage(m,p){p[0].postMessage('drop-the-bean-v47')}},getRegistration:async()=>null});checkWindows()");
+    assert.equal(v47("GAME_VERSION"), 47);
+    assert.equal(v48("GAME_VERSION"), 48);
+    assert.deepEqual(snapshot(), before, "a mismatched live window must not take the save lock or rewrite progress");
+  });
+  await check("v46 save upgrades directly to v48", () => {
+    const { source } = temporaryV48(), s = storage(), v46 = tab(s, Math.random, undefined, legacy46);
+    v46('S.setup=true;S.coins=5736;for(let i=0;i<1200;i++)S.stars[i]=3;startLevel(1225);overlay=null;' +
+      'for(const [id,r,c] of solutions[levelIndex].slice(0,8)){undoStack.push(snapshot());doStep(beds.find(b=>b.id===id),r,c)}saveProgress()');
+    const v48 = tab(s, Math.random, undefined, source);
+    assert(v48('GAME_VERSION===48 && totalStars()===3600 && S.coins===5736 && !!S.spot && S.spot.board.slides===8'));
+  });
+  await check("finished 1,800 player gets level 1,801; mixed catalogs fail closed", () => {
+    const { levels, source } = temporaryV48(), s = storage(), old = tab(s, Math.random, undefined, legacy47);
+    old('S.setup=true;for(let i=0;i<1800;i++)S.stars[i]=3;S.coins=9000;S.notes=[0,79];S.chests=[0,79];save()');
+    const run = tab(s, Math.random, undefined, source);
+    assert(run('nextUnsolved()===1800 && totalStars()===5400 && S.coins===9000 && S.notes.includes(79)'));
+    run('go("home");drawHome()');
+    assert(run('homeUI.next===1800 && buttons.some(b=>b.label==="Play level 1801" && b.onTap===homeUI.start) && homeUI.line.includes("Pajama Party")'),
+      run('JSON.stringify({next:homeUI.next,line:homeUI.line,buttons:buttons.map(b=>b.label),count:LEVELS.length,done:Object.keys(S.stars).length})'));
+    assert.equal(run('chapterCount()'), 88);
+    assert.equal(run('chapterTitle(72)'), "Pajama Party");
+    assert.equal(run('chapterTitle(79)'), "Two Thousand Dreams");
+    assert.equal(run('chapterTitle(80)'), "Sunrise Stretch");
+    assert.equal(run('chapterTitle(87)'), "Good Morning, Bean");
+    assert(run('SEASON_ENDS.slice(-2).join()==="2000,2200" && isGolden(1999) && isGolden(2199) && KEEPSAKES.find(q=>q.level===2000)?.id==="s_sunrise" && KEEPSAKES.find(q=>q.level===2200)?.id==="p_morning"'));
+    assert(run('unpackBits(packBits([87]),88).join()==="87" && !unpackBits("!!!",88).length && chapList([87,88,-1,87]).join()==="87"'), "damaged or out-of-range chapter bits");
+    const damaged = run('parseSave(JSON.stringify({stars:{2199:3,bad:2},coins:5736,notes:[87,88,-1,87],chests:[87,88]}))');
+    assert(damaged.stars[2199] === 3 && damaged.coins === 5736 && damaged.notes.join() === "87" && damaged.chests.join() === "87",
+      "bad chapter data changed stars, coins, or the valid chapter 88 mark");
+    run('screen="chapters";chapScroll=chapMax();drawChapters()');
+    assert(run('buttons.some(b=>b.label.includes("Chapter 88") && b.label.includes("Good Morning, Bean"))'), "last chapter row not reachable");
+    run('buttons.find(b=>b.label.includes("Chapter 88") && b.label.includes("Good Morning, Bean")).onTap()');
+    assert(run('screen==="levels" && page===87'), "last chapter did not open");
+    const v46 = tab(storage(), Math.random, undefined, legacy46);
+    const older = v46('S.setup=true;S.coins=5736;S.stars[1225]=3;S.notes=[79];S.chests=[79];makeCode()');
+    const imported = run('readCode(' + JSON.stringify(older) + ')');
+    assert(imported && imported.stars[1225] === 3 && imported.coins === 5736 && imported.notes.includes(79), "v46 code upgrade");
+    assert(run('!usableLevels(LEVELS.slice(0,1800))'));
+    const mixed = levels.slice(); mixed[2199] = structuredClone(mixed[2199]); mixed[2199].map[0] = "x";
+    const bad = path => path === "levels-data.js" ? source(path).replace(/window\.LEVELS = [\s\S]*$/, "window.LEVELS = " + JSON.stringify(mixed) + ";") : source(path);
+    assert.equal(tab(storage(), Math.random, undefined, bad)("usableLevels(LEVELS)"), false);
+  });
+  releaseReader = null;
   if(failures.length) throw Error("Failed: "+failures.join(", "));
 }
 

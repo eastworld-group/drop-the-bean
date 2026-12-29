@@ -2,7 +2,7 @@
 // Deploy release-manifest.json and the newly pinned sw.js with the game.
 // Keeps a copy of the game on the phone so it opens with no internet.
 // Stage the whole release. A silent legacy tab must close naturally.
-const CACHE = "drop-the-bean-v47";
+const CACHE = "drop-the-bean-v48";
 // Music lives in its own store with a name that does not change, so a new version of the
 // game never throws away tracks she has already downloaded.
 const MUSIC_CACHE = "drop-the-bean-music";
@@ -263,7 +263,7 @@ async function takeOver() {
     for (const page of pages.values()) page.port.close();
   }
 }
-// An active v46 page cannot answer prepare-update. Make the verified
+// An active v47 page cannot answer prepare-update. Make the verified
 // release eligible for native activation immediately on the last close,
 // even if she reopens within the old four-second polling window.
 // Newer clients can request the saved-page handshake once installed.

@@ -5,7 +5,7 @@
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
-const GAME_VERSION = 47;                                          // matches CACHE in sw.js; shown in Settings
+const GAME_VERSION = 48;                                          // matches CACHE in sw.js; shown in Settings
 const CHAPTER_SIZE = 25;
 const CHAPTER_KEYS = ["c_nap", "c_rails", "c_lock", "c_blanket", "c_gate", "c_house", "c_maze", "c_dream",
   "c_9", "c_10", "c_11", "c_12", "c_13", "c_14", "c_15", "c_16", "c_17", "c_18", "c_19", "c_20",
@@ -198,6 +198,8 @@ const KEEPSAKES = [
   { n: 162, id: "h_crane", spot: "hang", price: 0, level: 1600 },
   { n: 163, id: "kru_melon", spot: "krug", price: 0, level: 1700 },
   { n: 164, id: "gt_wish", spot: "gtree", price: 0, level: 1800 },
+  { n: 177, id: "s_sunrise", spot: "shelf", price: 0, level: 2000 },
+  { n: 178, id: "p_morning", spot: "pic", price: 0, level: 2200 },
 ];
 const ROOM_OWN_BYTES = Math.ceil(ROOM_ITEMS.length / 8);
 ROOM_ITEMS.push(...KEEPSAKES);
@@ -238,9 +240,9 @@ function cleanRoom(r, stars) {
 /* ---------- seasons ----------
    The last level of each season (see PROGRESSION.md) is a golden finale: a golden bed on the
    level page, and double coins the first time. Counted from 1. */
-const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1650, 1800];
+const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1650, 1800, 2000, 2200];
 const isGolden = i => SEASON_ENDS.includes(i + 1);
-const MAX_CHAPTERS = 80;
+const MAX_CHAPTERS = 88;
 const PAIR =[["#FFC93C", "#8A5A00"],["#FF7EB6", "#A02567"], ["#5FE0C0", "#1E7A62"]];     // lock-and-key pair colors
 /* ---------- chapter looks ----------
    Every chapter (25 levels) has its own colors and its own little shapes drifting
@@ -284,7 +286,7 @@ function mix(a, b, v) {
 for (const lk of LOOKS) lk.soft = mix(lk.wall, "#FFFFFF", 0.45);     // a pale version, for the empty level beds on the home screen
 
 /* ---------- chapters past the 28 hand-made ones ----------
-   The game is built to grow to 80 chapters (2000 levels). Chapters 1 to 28 have their own
+   The game is built to grow to 88 chapters (2200 levels). Chapters 1 to 28 have their own
    names and looks. After that, a name is made from two word lists and a look is a blend of
    two of the 28 looks with the colors turned around the color wheel. The same chapter number
    always gives the same name and look. Every look is checked so text stays easy to read:
@@ -302,10 +304,17 @@ const PUZZLE_THEMES = [
   ["Stairway to Bed", "leaf"], ["Double Decker", "bunk"], ["Dream Hourglass", "diamond"], ["Stretch and Yawn", "zzz"],
   ["Bedtime Books", "patch"], ["Shooting Stars", "star"], ["Family Cuddle", "heart"], ["Goodnight, Bean", "moon"],
 ];
+const V48_CHAPTERS = [
+  ["Pajama Party", "heart"], ["Mitten Weather", "patch"], ["Little Boats", "cloud"], ["Mushroom Cottage", "leaf"],
+  ["Cloud Pillows", "cloud"], ["Lantern Lane", "moon"], ["Garden Gate", "leaf"], ["Two Thousand Dreams", "star"],
+  ["Sunrise Stretch", "bean"], ["Breakfast Table", "bubble"], ["Butterfly Naps", "paw"], ["Laundry Basket", "yarn"],
+  ["Picnic Blanket", "patch"], ["Rainbow Quilt", "heart"], ["Seaside Snooze", "fish"], ["Good Morning, Bean", "sun"],
+];
 function chapterTitle(n) {
   return chapterName(n).replace(new RegExp(" " + (n + 1) + "$"), "");
 }
 function chapterName(n) {                       // n counts from 0
+  if (V48_CHAPTERS[n - 72]) return V48_CHAPTERS[n - 72][0];
   if (PUZZLE_THEMES[n - 40]) return PUZZLE_THEMES[n - 40][0];
   if (n < CHAPTER_KEYS.length) return t(CHAPTER_KEYS[n]);
   const k = n - CHAPTER_KEYS.length;            // 13 x 12 = 156 different names before any comes back
@@ -350,7 +359,7 @@ function lookFor(n) {
     bg: [0, 1].map(i => hueShift(mix(A.bg[i], B.bg[i], 0.5), deg)),
     tiles: [0, 1].map(i => hueShift(mix(A.tiles[i], B.tiles[i], 0.5), deg)),
     tray: blend("tray"), trayDark: blend("trayDark"), wall: blend("wall"), wallDark: blend("wallDark"),
-    motif: PUZZLE_THEMES[n - 40] ? PUZZLE_THEMES[n - 40][1] : MOTIFS[(k * 5 + 1) % MOTIFS.length],
+    motif: V48_CHAPTERS[n - 72]?.[1] || (PUZZLE_THEMES[n - 40] ? PUZZLE_THEMES[n - 40][1] : MOTIFS[(k * 5 + 1) % MOTIFS.length]),
   };
   const inkOK = c => contrast(c, INK) >= 4.6;
   lk.bg = lk.bg.map(c => nudge(c, "#FFFFFF", inkOK));
@@ -401,7 +410,7 @@ function layoutHash(value) {
 function usableLevels(levels) {
   // Synchronous identity guard before any storage access. make-manifest.js
   // checks these constants when preparing a release.
-  if (levels.length !== 1800) return false;
+  if (levels.length !== 2200) return false;
   const hash = layoutHash(levels);
   if ((hash >>> 0) !== 2068549625) return false;
   if (window.BOARDS46 && !usableBoards46()) return false;
@@ -1882,7 +1891,9 @@ function encodeBackup(game) {
   for (let i = 0; i < n; i++) stars[i >> 2] |= (game.stars[i] || 0) << ((i & 3) * 2);
   const perfect = new Uint8Array(Math.ceil(np / 8));                 // one bit per level: solved in the fewest slides
   for (let i = 0; i < np; i++) if (game.perfect[i]) perfect[i >> 3] |= 1 << (i & 7);
-  const data = { v: 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
+  // v2 marks the 88-chapter fields: v47 must reject this code instead of
+  // importing the level stars while silently dropping chapters 81–88.
+  const data = { v: 2, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
     h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
     x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
   if (Object.keys(game.ownCats || {}).length) data.mc = game.ownCats;
@@ -1942,7 +1953,7 @@ function findCode(text, decode = body => body) {
         try {
           const body = flat.slice(start, i);
           const data = JSON.parse(new TextDecoder().decode(unb64(body)));
-          const got = data?.v === 1 && typeof data.s === "string" && decode(body, data);
+          const got = [1, 2].includes(data?.v) && typeof data.s === "string" && decode(body, data);
           if (got) return got;
         } catch (e) { /* a name or damaged code may precede the real one */ }
       }

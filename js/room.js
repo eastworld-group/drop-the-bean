@@ -863,6 +863,23 @@ const THINGS = {
     ctx.fillStyle = "#D9920C"; paw(0, -9, 7);
     ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.5 + 0.5 * Math.abs(wob(2.2)); twinkle(-20, -26, 4); twinkle(22, -6, 3); ctx.globalAlpha = 1;
   },
+  s_sunrise: () => {
+    // A tiny sunrise bookend: one rounded sun over two quiet hills.
+    rr(-34, -30, 68, 30, 7); fs("#F7D998", "#AA7345", 2);
+    rr(-28, -24, 56, 20, 4); fs("#B9DCEB", "#AA7345", 1.5);
+    oval(0, -12, 9, 9); fs("#FFB55C", "#C47A42", 1.3);
+    ctx.beginPath(); ctx.moveTo(-27, -8); ctx.quadraticCurveTo(-13, -23, 1, -9); ctx.quadraticCurveTo(14, -21, 28, -7); ctx.lineTo(28, -4); ctx.lineTo(-27, -4); ctx.closePath(); fs("#8FBEAA");
+    rr(-38, 1, 76, 7, 3); fs("#C98E58", "#8A5A2E", 2);
+  },
+  p_morning: () => {
+    picFrame("#F6D486", "#9A633D", "#D8EDF0");
+    ctx.save(); rr(-29, -21, 58, 42, 4); ctx.clip();
+    oval(17, -12, 8, 8); fs("#FFD36E");
+    poly([[-30, 10], [-9, -5], [5, 8], [16, -1], [31, 11], [31, 24], [-30, 24]]); fs("#9FC6A0");
+    drawCat(0, 7, 31, "k", { still: true, breathe: 1, noShadow: true });
+    ctx.restore();
+    for (const x of [-33, 33]) oval(x, 0, 2, 2), fs("#FFF4CB");
+  },
 };
 
 // Bedroom collections share their little painted details across the six spots.
@@ -1228,7 +1245,7 @@ function bedSquash(m, id) {
   ctx.scale(width * (1 + sink * .3), 1 - sink);
 }
 // Some things are much smaller than their spot: they get a closer frame in the picker.
-const PREVIEW_BOX = { s_music: [-32, -50, 66, 54], b_quilt: [-46, -43, 92, 46],
+const PREVIEW_BOX = { s_music: [-32, -50, 66, 54], s_sunrise: [-42, -34, 84, 44], p_morning: [-40, -32, 80, 64], b_quilt: [-46, -43, 92, 46],
   y_plume: [-23, -44, 46, 48], c_sun: [-38, -31, 76, 38], m_moon: [-32, -126, 64, 132],
   kb_duck: [-31, -36, 62, 40], gy_bubbles: [-30, -42, 50, 46], gpt_berry: [-27, -62, 54, 66],
   r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
