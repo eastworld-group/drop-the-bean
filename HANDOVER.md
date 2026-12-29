@@ -1,12 +1,16 @@
-# Drop the Bean · Version 48 (boards pending)
+# Drop the Bean · Version 48
 
 [Play](https://eastworld-group.github.io/drop-the-bean/) · [Code](https://github.com/eastworld-group/drop-the-bean)
 
-`main` is live at version 47. Levels 1801–2200 are drafts. Do not publish the draft manifest. Replace the boards and solutions together, rebuild the manifest and rerun every release check below.
+The final boards and solutions for levels 1801–2200 are included. Version 47 is the compatibility baseline. Rebuild the manifest and rerun every check below after any game or board change.
 
 Progress lives on the player's device. In **Settings › More › Name and saving**, copy the BEAN- code and keep it somewhere safe. GitHub has no copy of the player's save.
 
-Version 48 writes `dropthebean.save.v4` and its own recovery copies. Keep v3 (47) and v2 (46 and earlier) intact, including their journals, mirrors and import receipts. The writer lock still uses the v2 name. A cached 47 page sees its own progress. If she plays both versions, 48 can offer both games on the next launch. Back up both before choosing. Codes omit unfinished boards and the local photo. A code with data that 47 cannot keep needs 48 to restore.
+Versions 47 and 48 share `dropthebean.save.v3`, its spares, journals, mirror and conflict records. Keep the v2 writer lock, older saves and import receipts intact. Journal suffixes determine replay order. Never rename them during an update.
+
+The regular save contains all progress. When needed, `dropthebean.extra.v1`, its `.good` spare and a record in the existing IndexedDB mirror protect later Album rewards, room placements, chapter position, Paw help, Daily picks and Continue boards across a cached 47 visit. The optional record has no stars, coins or inventory. The full Undo history stays in the regular save. The extra board copy keeps three recent steps. A confirmed restore replaces or clears the extra record and changes the save generation so stale copies cannot reappear.
+
+Backup codes omit unfinished boards and the local photo. Version 48 reads v1 and v2 and writes v1 whenever the exported fields are compatible with 47. Use 48 to restore a v2 code.
 
 ## Run locally
 
@@ -38,6 +42,6 @@ node tools/quality.js
 node tests/selftest.js
 ```
 
-The draft's `tools/check.js` expects a 1,800-level HEAD. This worktree already has 2,200. Before release, have the board checker compare both files against shipped commit `7d8a850` with enough Git output buffer, keep the pinned digest, and require the plain command above to pass.
+The upgrade suite runs the shipped 46 and 47 writers. It checks identical 47 and 48 storage at level 1226, interrupts the last two moves at each write, tests both lock orders and verifies all 126 mixed script combinations. Keep the pinned 1,800-level prefix and require the plain board checker to pass.
 
 Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.

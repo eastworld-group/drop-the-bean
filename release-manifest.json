@@ -22,8 +22,8 @@
       "sha256": "bdb713d04295298998146683ce0b8b901832b0c5b23d79d4301aff880d175a1c"
     },
     "js/core.js": {
-      "size": 191757,
-      "sha256": "080074bb4390dff38703e3e648fad7362265ba5a9f5f1e57ef0bcba918917b10"
+      "size": 192607,
+      "sha256": "5db71ba37480624a88c0a44397f301e85f284ee09e63fd67994d3ebea9c92361"
     },
     "js/art.js": {
       "size": 147437,
@@ -82,8 +82,8 @@
       "sha256": "d26a5ef62afa06d5d765ebc5791dabd42e82d1b571bbd70f91e9d43e6b6c0df3"
     },
     "js/main.js": {
-      "size": 48793,
-      "sha256": "8505ae0a9a8be5847a82a832827c1d5c7ff395402c7337ecf533b5811d4ad3f5"
+      "size": 48403,
+      "sha256": "6de5bbf0aab321d01f3ecf07dd3774f6c7ad30a586c10ecc5f4afad5e7ef1c79"
     },
     "manifest.webmanifest": {
       "size": 488,

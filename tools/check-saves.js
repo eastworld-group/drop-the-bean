@@ -9,9 +9,10 @@ const load = path => {
   if (!files.has(path)) files.set(path, read(path));
   return files.get(path);
 };
-function tab(store, random = Math.random, indexedDB, source = load, hold = false) {
+function tab(store, random = Math.random, indexedDB, source = load, hold = false, writer) {
   const w = page({ style: { width: 375, height: 812 } }, source);
   w.indexedDB = indexedDB;
+  if (writer) w.crypto = { randomUUID: () => writer };
   let frames = 2;
   Object.assign(w, { localStorage: store, solutions, random, requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setInterval() {}, setTimeout() {} });
   const run = code => vm.runInContext(code, w);
@@ -317,25 +318,16 @@ const finish = `for (const [id, r, c] of solutions[levelIndex]) doStep(beds.find
 function database(mode) {
   const jobs = [], db = {
     attempts: new Map(),
-    drain() { db.older?.drain(); while (jobs.length) jobs.shift()(); },
-    open(name) {
-      // The v47 mirror must not alias the current release's database.
-      if (name === "dropthebean.save.v3.best") {
-        if (db.older) return db.older.open("old");
-        const absent = {};
-        jobs.push(() => absent.onerror());
-        return absent;
-      }
+    drain() { while (jobs.length) jobs.shift()(); },
+    open() {
       if (mode === "throws") throw Error("disabled");
       const open = {};
       jobs.push(() => {
         if (mode === "denied") return open.onerror();
         open.result = {
           close() {}, createObjectStore() { db.created = true; },
-          transaction(storeName, access) {
-            assert.equal(storeName, "progress");
-            if (name === "old") assert(["readonly","readwrite"].includes(access));
-            else assert.equal(access, "readwrite");
+          transaction(name, access) {
+            assert.equal(access, "readwrite");
             const tx = { objectStore: () => ({
               get() {
                 const get = {};
@@ -551,8 +543,8 @@ async function audit() {
 }
 
 // Hold the real startup callbacks, including the two bounded fallbacks.
-function delayedPage(store, db, lateLock = false, random = Math.random) {
-  const w = page({ style: { width: 375, height: 812 } }, load), timers = [], locks = [];
+function delayedPage(store, db, lateLock = false, random = Math.random, source = load) {
+  const w = page({ style: { width: 375, height: 812 } }, source), timers = [], locks = [];
   let frames = 2;
   Object.assign(w, { localStorage: store, indexedDB: db, solutions, random,
     requestAnimationFrame(fn) { if (frames-- > 0) fn(0); }, setInterval() {},
@@ -560,7 +552,7 @@ function delayedPage(store, db, lateLock = false, random = Math.random) {
   if (lateLock) w.navigator.locks = { request: (name, work) => new Promise(resolve => locks.push(() => resolve(work()))) };
   const run = code => vm.runInContext(code, w);
   run("Math.random = random");
-  w.runTags(load("index.html"));
+  w.runTags(source("index.html"));
   for (const ms of [1200, 2000]) timers.find(t => t.ms === ms)?.fn();
   run("opening = null; S.music = S.sound = false");
   return { run, grant() { while (locks.length) locks.shift()(); } };
@@ -699,7 +691,7 @@ async function upgradeChecks() {
   const failures = [];
   async function check(name, task) {
     try { await task(); console.log(name, "passed"); }
-    catch (e) { failures.push(name); console.error(name, e.message.slice(0, 240)); }
+    catch (e) { failures.push(name); console.error(name, e.message.slice(0, 240), e.stack?.match(/check-saves.js:\d+/)?.[0]); }
   }
   const legacy = store => tab(store, Math.random, undefined, legacy46);
   const first = 'startLevel(1225); overlay=null;';
@@ -1141,10 +1133,11 @@ async function upgradeChecks() {
     assert(bad("screen==='loadError' && !levelsReady && !save()"));
     assert.deepEqual([...data], before);
     const previous = storage(new Map(before)), v47 = tab(previous, Math.random, undefined, legacy47);
-    const db = database(); db.older = database(); db.older.created = true;
-    db.older.raw = previous.getItem(v47("SAVE_KEY"));
+    v47("S.stars[1300]=3; save()");
+    const db = database(); db.created = true;
+    db.raw = previous.getItem(v47("SAVE_KEY"));
     const phone = storage();
-    tab(phone)(setup);
+    tab(phone)(setup+"; S.stars[1301]=3; save()");
     const paused = delayedPage(phone, db);
     assert(paused.run("provisional && !window.BOARDS46"));
     db.drain();
@@ -1171,67 +1164,181 @@ async function upgradeChecks() {
     assert(run("overlay.daily && overlay.coins===41 && overlay.next==null && !S.stars[1254] && S.stars[1252]===3"));
     assert(tab(phone)("dailyDone() && !S.dailySpot && !markDaily() && !S.stars[1254]"));
   });
-  await check("cached and suspended v47 cannot erase later chapters, placements, Daily or Undo", async () => {
-    for (const cached of [false, true]) {
-      const data = new Map(), s = storage(data), db = database();
-      db.older = database();
-      const first = tab(s, Math.random, db, legacy47);
-      first(setup + ";S.names.k='Mochi';S.meow=2;" + startBoard + stepsTo(29)); db.drain();
-      const a = tab(s, Math.random, db);
-      assert(a("S.spot.board.slides===29 && S.spot.undo.length===29 && totalStars()===3600 && S.coins===5736"));
-      assert.notEqual(first("SAVE_KEY"), a("SAVE_KEY"));
-      a(`S.stars[1999]=S.stars[2199]=3; S.lastChapter=87; S.notes=Array.from({length:88},(_,i)=>i);
-        S.chests=S.notes.slice(); S.mem[87]=["k","Mochi","",""]; S.room.put={shelf:"s_sunrise",pic:"p_morning"};
-        startLevel(2001,false,false,true);overlay=null;` + stepsTo(3) +
-        ";S.daily.pick=2199; S.daily.day=todayKey(); playDaily();overlay=null;" + stepsTo(4));
-      db.drain();
-      const v48 = () => [...data].filter(([k]) => k.startsWith(a("SAVE_KEY")));
-      const original = v48(), mirror = db.raw;
-      const b = cached ? tab(s, Math.random, db, legacy47) : first;
-      assert(b("totalStars()===3600 && S.coins===5736 && S.spot.board.slides===29 && !saveBlocked && !saveNotice"));
-      b("resumeSpot();overlay=null;" + stepsTo(58)); db.drain();
-      assert(b("S.stars[1225]===3 && S.coins===5761"));
-      assert.deepEqual(v48(), original); assert.equal(db.raw, mirror);
-      const c = tab(s, Math.random, db);
-      const intact = "S.lastChapter===87 && S.notes.length===88 && S.chests.length===88 && S.mem[87][1]==='Mochi' && " +
-        "S.names.k==='Mochi' && S.meow===2 && S.room.put.pic==='p_morning' && S.room.put.shelf==='s_sunrise' && " +
-        "S.spot.level===2001 && S.spot.undo.length===3 && dailyIndex()===2199 && S.dailySpot.board.slides===4 && totalStars()===3606 && S.coins===5736";
-      assert(c(intact));
-      assert(c("overlay.choices.some(g=>g.stars[1225]===3 && g.coins===5761)"));
-      await c("useSave(overlay.choices[0])"); db.drain();
-      assert(tab(s, Math.random, db)("!overlay && " + intact));
+  const quiet = "!saveBlocked && !saveWarned && !saveNotice && !overlay?.choices && !saveKeys(conflictPrefix).length";
+  const won = "totalStars()===3603 && S.coins===5761 && S.stars[1225]===3";
+  const half = "S.spot?.level===1225 && S.spot.board.slides===29 && S.spot.undo.length===29 && totalStars()===3600 && S.coins===5736";
+  const resume = 'window.dispatchEvent(new Event("pageshow"));';
+  const key = "dropthebean.save.v3", extra = "dropthebean.extra.v1";
+  await check("shared 47/48 journals, both lock orders and every write through move 58", async () => {
+    let cuts = 0, wins = 0, pairs = 0;
+    for (const writer of [legacy47, load]) for (const reader of [legacy47, load]) for (const reverse of [false,true]) {
+      const data = new Map(), s = storage(data), a = tab(s, Math.random, undefined, writer);
+      a(setup + ";" + startBoard + stepsTo(29));
+      const before = [...data], b = delayedPage(s, undefined, true, Math.random, reader);
+      assert(b.run(half + " && provisional")); assert.equal(a("SAVE_KEY"), key);
+      assert.deepEqual([...data], before);
+      const images = [], set = s.setItem, remove = s.removeItem;
+      s.setItem = function(k,v) { set.call(this,k,v); images.push(new Map(data)); };
+      s.removeItem = k => { remove(k); images.push(new Map(data)); };
+      a("window.queue=[];navigator.locks={request:(name,work)=>new Promise(ok=>queue.push(()=>ok(work())))};" + stepsTo(57) + stepsTo(58));
+      assert(a(won));
+      if (reverse) b.grant();
+      a("while(queue.length)queue.shift()()");
+      if (!reverse) b.grant();
+      await Promise.resolve();
+      s.setItem = set; s.removeItem = remove;
+      assert(b.run(resume + won + " && " + quiet));
+      let seen = false;
+      for (const image of images) {
+        const pending = [...image.keys()].filter(k=>k.startsWith(key+".pending."));
+        if (pending.length===2) { pairs++; seen=true; }
+        const old = tab(storage(new Map(image)), Math.random, undefined, legacy47), now = tab(storage(new Map(image)));
+        assert(now("totalStars()") >= old("totalStars()") && now("S.coins") >= old("S.coins"));
+        assert(now(quiet));
+        if (seen || old(won)) { assert(now(won)); wins++; }
+        else assert(now("S.spot.board.slides===57"));
+        cuts++;
+      }
+      assert(seen && tab(s)(won + " && " + quiet));
+    }
+    console.log({ cuts, wins, pairs });
+  });
+  await check("same v3 bytes at 1226, suspended win, settings and full phone", () => {
+    const data = new Map(), s = storage(data), db = database(), first = tab(s, Math.random, db, legacy47);
+    first(setup + "; S.names.k='Mochi';S.meow=2;" + startBoard + stepsTo(29)); db.drain();
+    const snapshot = [...data], mirror = db.raw, now = tab(s, Math.random, db);
+    assert.deepEqual([...data],snapshot); assert.equal(db.raw,mirror); assert(!db.attempts.size);
+    assert(now(half + " && " + quiet));
+    const bytes = () => 2 * [...data].reduce((n,[k,v])=>n+k.length+v.length,0);
+    const limited = storage(new Map(data)); limited.full = true;
+    assert(tab(limited)(half));
+    const damaged = new Map(data); damaged.set(key,"{");
+    assert(tab(storage(damaged))(half));
+    const set=s.setItem, padding=5*1024*1024-bytes()-256*1024;
+    s.setItem = function(k,v) {
+      if (padding+bytes()+2*(v.length-(data.get(k)?.length || 0))>5*1024*1024) throw Error("full");
+      set.call(this,k,v);
+    };
+    first(stepsTo(58)); db.drain();
+    assert(now(resume + won + " && " + quiet + " && S.names.k==='Mochi' && S.meow===2"));
+    for(const version of [load,legacy47,load,legacy47,load]) {
+      const run=tab(s,Math.random,db,version);
+      assert(run(won + " && " + quiet));
+      run("S.calm=!S.calm;save()");db.drain();
+      assert(run(quiet));
+    }
+    assert(!db.attempts.size && [...data.keys()].every(k=>[key,key+".best",key+".good"].includes(k)));
+  });
+  await check("real 47 keeps late stars and opaque boards, 48 adds the missing fields", async () => {
+    const data = new Map(), s = storage(data), db = database(), a = tab(s,Math.random,db);
+    a(setup + ";S.coins=5736; S.names.k='Mochi';S.meow=2;" +
+      `S.stars[1999]=S.stars[2199]=3;S.perfect[2199]=1; S.lastChapter=87; S.notes=Array.from({length:88},(_,i)=>i);
+      S.chests=S.notes.slice(); S.mem[87]=["k","Mochi","",""]; S.room.put={shelf:"s_sunrise",pic:"p_morning"};
+      S.pawHelp[2050]=3;startLevel(2001,false,false,true);overlay=null;` + stepsTo(3) +
+      ";S.daily.pick=2199; S.daily.day=todayKey(); playDaily();overlay=null;" + stepsTo(4));
+    db.drain();
+    const full = a("makeCode()");
+    const intact = "S.lastChapter===87 && S.notes.length===88 && S.chests.length===88 && S.mem[87][1]==='Mochi' && " +
+      "S.names.k==='Mochi' && S.meow===2 && S.room.put.pic==='p_morning' && S.room.put.shelf==='s_sunrise' && " +
+      "S.pawHelp[2050]===3 && S.spot.level===2001 && S.spot.undo.length===3 && S.daily.pick===2199 && S.dailySpot.board.slides===4";
+    const side = data.get(extra);
+    assert(side && side===data.get(extra+".good") && side===db.attempts.get(extra));
+    assert(!side.includes('"stars"') && !side.includes('"coins"'));
+    const b=tab(s,Math.random,db,legacy47);
+    assert(b(quiet+" && S.perfect[2199] && totalStars()===3606 && S.stars[1999]===3 && S.stars[2199]===3"));
+    b("S.shapes=!S.shapes;save()");db.drain();
+    const old=JSON.parse(data.get(key));
+    assert(old.notes.length===80 && old.chests.length===80 && !old.mem[87] && !old.lastChapter && !old.pawHelp[2050] &&
+      !old.room.put.pic && !old.room.put.shelf && old.spot.level===2001 && old.dailySpot.level===2199 && !old.daily.pick);
+    assert(tab(s,Math.random,db)(quiet+" && "+intact));
+    b("startLevel(1225,false,false,true);overlay=null;" + stepsTo(58)); db.drain();
+    assert.equal(data.get(extra),side);
+    const ok=quiet+" && totalStars()===3609 && S.coins===5761 && "+intact;
+    assert(a('screen="home"; overlay=null;'+resume+ok));
+    for(const spare of ["primary","spare","idb"]) {
+      const copy=new Map(data);
+      if(spare!=="primary")copy.set(extra,"{");
+      if(spare!=="spare")copy.delete(extra+".good");
+      assert(tab(storage(copy),Math.random,spare==="idb"?db:undefined)(ok));
+    }
+    const c=tab(s,Math.random,db);
+    assert(c(ok));
+    const early=tab(storage())(setup+";makeCode()");
+    await c("useSave(readCode("+JSON.stringify(early)+"))");db.drain();
+    assert(!data.has(extra) && !data.has(extra+".good") && !db.attempts.has(extra));
+    data.set(extra,side); db.attempts.set(extra,side); // stale copy, even after cleanup
+    const d=tab(s,Math.random,db);
+    assert(d(quiet+" && totalStars()===3600 && !S.notes.length && !S.spot && !S.dailySpot && !S.room.put.pic && !S.mem[87]"));
+    await d("useSave(readCode("+JSON.stringify(full)+"))");db.drain();
+    assert(tab(s,Math.random,db)(quiet+" && totalStars()===3606 && S.room.put.pic==='p_morning' && S.mem[87] && !S.spot"));
+  });
+  await check("identical 1226 bytes for 47 and 48 writers", () => {
+    function write(source) {
+      let seed = 1123;
+      const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2**32;
+      const data = new Map(), db = database(), run = tab(storage(data), random, db, source, false, "00000000-0000-4000-8000-112233445566");
+      run(setup+";"+startBoard+stepsTo(29)); db.drain();
+      assert(run(half+" && "+quiet));
+      assert(!db.attempts.size && data.size===3 && db.raw===data.get(key+".best"));
+      return { local:[...data], mirror:db.raw };
+    }
+    const before=write(legacy47), after=write(load);
+    assert.deepEqual(after,before);
+    console.log("1226 local bytes",2*after.local.reduce((n,[k,v])=>n+k.length+v.length,0),"mirror characters",after.mirror.length);
+  });
+  await check("47 settled choice never returns after 48 settings, and the reverse", async () => {
+    for (const [writer,reader] of [[legacy47,load],[load,legacy47]]) {
+      const s=storage(), first=tab(s,Math.random,undefined,writer);
+      first(setup);
+      const other=tab(s,Math.random,undefined,writer);
+      first("startLevel(1225);overlay=null;"+finish);
+      other("startLevel(1226);overlay=null;"+finish);
+      const choice=tab(s,Math.random,undefined,writer);
+      assert(choice("overlay.choices.length===2"));
+      await choice("useSave(overlay.choices.find(g=>g.stars[1225]))");
+      const b=tab(s,Math.random,undefined,reader);
+      assert(b(quiet+" && S.stars[1225]===3"));
+      b("S.calm=!S.calm;save()");
+      assert(tab(s,Math.random,undefined,writer)(quiet+" && S.stars[1225]===3 && !S.stars[1226]"));
     }
   });
-  await check("v47 migration at each write boundary, damaged primary, quota and two late locks", () => {
-    const seed = new Map(), old = tab(storage(seed), Math.random, undefined, legacy47);
-    old(setup + ";" + startBoard + stepsTo(29));
-    const key = old("SAVE_KEY");
-    old("navigator.locks={request:()=>new Promise(()=>{})};" + stepsTo(58));
-    assert.equal(old("saveKeys(pendingPrefix).length"), 1);
-    const won = "S.coins===5761 && totalStars()===3603 && S.stars[1225]===3";
-    const cuts = [], data = new Map(seed), phone = storage(data), write = phone.setItem;
-    phone.setItem = function(k,v) { write.call(this,k,v); cuts.push(new Map(data)); };
-    assert(tab(phone)(won)); assert(cuts.length >= 4);
-    for (const image of [seed, ...cuts]) {
-      for (const [k,v] of seed) assert.equal(image.get(k),v);
-      assert(tab(storage(new Map(image)))(won));
+  await check("optional fields never block a 47 journal, quota recovery or a deliberate restore", async () => {
+    const seed = new Map(), a=tab(storage(seed));
+    a(setup + ";" + startBoard + stepsTo(29) +
+      `S.stars[1999]=S.stars[2199]=3; S.lastChapter=87; S.notes=[80,87]; S.chests=[87]; S.mem[87]=["k","Mochi","",""];
+        S.room.put={shelf:"s_sunrise",pic:"p_morning"};S.pawHelp[2050]=3;
+        startLevel(2001,false,false,true);overlay=null;` + stepsTo(8) +
+      ";S.daily.pick=2199; S.daily.day=todayKey(); playDaily();overlay=null;" + stepsTo(4));
+    const data=new Map(seed), s=storage(data), b=tab(s,Math.random,undefined,legacy47);
+    b("startLevel(1225,false,false,true);overlay=null;"+stepsTo(29)+
+      "navigator.locks={request:()=>new Promise(()=>{})};"+stepsTo(57)+stepsTo(58));
+    for (const full of [false,true]) {
+      const phone=storage(new Map(data)); phone.full=full;
+      const c=tab(phone);
+      assert(c("totalStars()===3609 && S.coins===5761 && S.spot?.undo.length===8 && S.dailySpot?.board.slides===4 && S.notes.includes(87) && !overlay?.choices"));
+      assert.equal(c("saveWarned"),full);
     }
-    const full = storage(new Map(seed)); full.full = true;
-    assert(tab(full)(won + " && saveWarned"));
-    const lost = new Map(seed); lost.set(key, "{");
-    assert(tab(storage(lost))(won)); assert.equal(lost.get(key), "{");
-    const broken = new Map(data);
-    for (const k of ["", ".good", ".best"]) broken.set("dropthebean.save.v4" + k, "{");
-    assert(tab(storage(broken))(won));
-    const shared = storage(new Map(seed)), a = delayedPage(shared, undefined, true), b = delayedPage(shared, undefined, true);
-    assert(a.run(won) && b.run(won));
-    b.grant(); a.grant();
-    assert(tab(shared)(won + " && !overlay?.choices"));
-    const db = database(); db.older = database(); db.older.created = true; db.older.raw = seed.get(key);
-    const journal = [...seed].find(([k]) => k.startsWith(key+".pending."));
-    db.older.attempts.set(...journal);
-    assert(tab(storage(), Math.random, db)(won));
-    assert.equal(db.older.attempts.get(journal[0]), journal[1]);
+    const shared=storage(new Map(seed)), oldBoard=tab(shared,Math.random,undefined,legacy47);
+    oldBoard("startLevel(1225);overlay=null;"+stepsTo(29));
+    const playing=tab(shared);
+    assert(playing("S.spot.level===1225 && S.spot.undo.length===29"));
+    playing("resumeSpot();overlay=null;"+stepsTo(58));
+    assert(tab(shared)(quiet+" && S.spot.level===2001 && S.spot.undo.length===8 && S.stars[1225]===3"));
+    for (const mode of ["missing","damaged","unwritable"]) {
+      const data=new Map(seed), phone=storage(data), set=phone.setItem;
+      for (const k of [extra,extra+".good"]) mode==="damaged" ? data.set(k,"{") : data.delete(k);
+      if (mode==="unwritable") phone.setItem=function(k,v){if(k.startsWith(extra))throw Error("full");set.call(this,k,v)};
+      const c=tab(phone);
+      assert(c(quiet+" && S.notes.includes(87) && S.spot.undo.length===8"));
+      assert(c("S.calm=!S.calm;save()"));
+      assert(tab(phone)(quiet+" && S.notes.includes(87)"));
+      const old=tab(phone,Math.random,undefined,legacy47);
+      old("S.shapes=!S.shapes;save()");
+      assert(tab(phone)(quiet+" && S.notes.includes(87)"));
+    }
+    const backup=tab(storage())(setup+";makeCode()"), old=tab(storage(seed),Math.random,undefined,legacy47);
+    await old("useSave(readCode("+JSON.stringify(backup)+"))");
+    assert(tab(storage(seed))(quiet+" && totalStars()===3600 && !S.notes.length && !S.spot && !S.dailySpot"));
   });
   await check("all 126 mixed v47/v48 script combinations stop before save access", () => {
     const scripts = ["levels-data.js", ...["core","access","screens","notes","room","main"].map(id=>"js/"+id+".js")];

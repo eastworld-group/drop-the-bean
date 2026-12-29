@@ -626,8 +626,11 @@ function recoveryHead() {
     readOnlyTurn();
     return currentSave();
   } catch (e) {
-    const readable = storedSave(mirrorRaw) || storedSave(mirror47);
-    if (readable) return { readable, game: unpackSave(readable, null, true) };
+    const readable = storedSave(mirrorRaw);
+    if (readable) {
+      addExtra(readable, readExtra());
+      return { readable, game: unpackSave(readable, null, true) };
+    }
   }
 }
 function openSavedGame() {
@@ -635,21 +638,12 @@ function openSavedGame() {
   if (checkMessage) drawCheckingSave("Checking your save…");
   let reading = false, free = false, waitingLock = false;
   checkingMirror = true;
-  let outstanding = 2;
-  function checked() {
-    if (--outstanding) return;
-    // An archive-only board can arrive after provisional play has begun.
-    if (levelsReady && !window.BOARDS46 && [mirror47, mirrorRaw, ...pending47.values()].some(needsBoards46))
-      return loadBoards46(finishRead);
-    finishRead();
-  }
-  function finishRead() {
+  mirrorBest(null, function checked() {
+    if (levelsReady && !window.BOARDS46 && needsBoards46(mirrorRaw)) return loadBoards46(checked);
     checkingMirror = false;
     if (levelsReady) recoverMirror();
     else if (!reading) readTurn();
-  }
-  readMirror47(checked);
-  mirrorBest(null, checked);
+  });
   // Prefer the mirror first: a full phone may have its newest win only
   // there. A stalled mirror may be bypassed only for a verified local turn.
   if (checkingSave) setTimeout(() => {
@@ -679,15 +673,14 @@ function openSavedGame() {
       waitingLock = false;
       if (provisional) return adoptNewSave(true);
       if (!waitingForSave()) return;
-      const turn = legacyTurn(), old = turn47();
-      if (!window.BOARDS46 && needsArchive(turn, old)) return "archive";
+      const turn = legacyTurn();
+      if (!window.BOARDS46 && needsArchive(turn)) return "archive";
       if (checkingMirror) {
         const copy = recoveryHead();
         // A verified v46 primary is still the original until import runs.
-        if (copy?.readable && copy.raw === null && (copy.source === turn?.raw || copy.source === old?.raw)) copy.damaged = false;
+        if (copy?.readable && copy.raw === null && copy.source === turn?.raw) copy.damaged = false;
         return copy?.readable ? { ...copy, provisional: true } : "wait";
       }
-      import47(old);
       const prior = import46(turn);
       if (prior && !saveKeys(pendingPrefix).length) return prior;
       reconcilePending();
@@ -706,7 +699,7 @@ function openSavedGame() {
       }
       if (!head) {
         if (!window.BOARDS46) {
-          let needed = needsBoards46(mirrorRaw) || needsBoards46(mirror47);
+          let needed = needsBoards46(mirrorRaw);
           try { needed ||= needsArchive(legacyTurn()); } catch (e) { /* denied local storage */ }
           if (needed) return loadBoards46(readTurn);
         }
@@ -804,7 +797,7 @@ resize();
 setTimeout(() => {
   if (checkingSave && !checkMessage) drawCheckingSave("Checking your save…");
 }, 450);
-// Paint before inspecting the full 2,200-map catalog. No minimum wait for the check.
+// Paint before inspecting the full catalog. No minimum wait for the check.
 requestAnimationFrame(() => requestAnimationFrame(() => {
   if (usableLevels(LEVELS)) {
     setTimeout(() => {
@@ -858,7 +851,7 @@ function recoverMirror() {
   if (!provisional && (press || screen === "game")) return;
   const fallback = () => {
     if (!saveWarned || overlay || press || screen === "game") return;
-    const copy = storedSave(mirrorRaw) || storedSave(mirror47);
+    const copy = storedSave(mirrorRaw);
     if (copy && (progressOrder(copy, S) === 1 ||
         emptyGame(S) && (copy.generation || 0) === S.generation && (copy.setup || !emptyGame(copy)))) {
       switchIncoming(unpackSave(copy, null));
@@ -880,7 +873,6 @@ function adoptNewSave(underLock = false) {
       // The read-only fallback may itself be a v46 journal. Import the
       // real parent and its receipt before committing any of our turns.
       legacyFallback = null;
-      import47(turn47());
       import46();
       provisional = false;
     }
