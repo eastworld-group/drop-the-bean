@@ -68,17 +68,17 @@ picture stays visible even after the beds leave.
 | 71 · Family Cuddle | 1751–1775 | Give the six-cat bed space while smaller beds finish their rounds. |
 | 72 · Goodnight, Bean | 1776–1800 | Seven colors on the big bunk boards, three locks on the big rug boards. Golden 1800 brings the family back for one last sleepover. |
 | 73 · Pajama Party | 1801–1825 | Fill the top bunk to find a new color below. Look for moons and hearts. |
-| 74 · Mitten Weather | 1826–1850 | Match pairs of beds with the same shape. Cats draw mittens with thumbs on either side. |
+| 74 · Mitten Weather | 1826–1850 | Match pairs of beds with the same shape. Cats draw a mitten and a warm hat. |
 | 75 · Little Boats | 1851–1875 | Follow the arrows past short piers. Two sails point in opposite directions. |
 | 76 · Mushroom Cottage | 1876–1900 | Find the key bed first. The cats draw mushroom caps and little houses with open doors. |
 | 77 · Cloud Pillows | 1901–1925 | Slip two tiny beds past bigger ones. Look for clouds with drops of rain. |
-| 78 · Lantern Lane | 1926–1950 | Clear a lane for a bed on rails. Lanterns and flames light the way. |
-| 79 · Garden Gate | 1951–1975 | Finish the bed that opens a gate. Pass under an arch or follow a flower stem. |
+| 78 · Lantern Lane | 1926–1950 | Clear a lane for a bed on rails. Lanterns and candles light the way. |
+| 79 · Garden Gate | 1951–1975 | Finish the bed that opens a gate. Pass under an arch or find a tulip. |
 | 80 · Two Thousand Dreams | 1976–2000 | Leave a wide path for the family bed. Stars, a moon and a heart lead to matching rugs at 2000. |
-| 81 · Sunrise Stretch | 2001–2025 | Line up a straight four-cell bed along a step. Cats trace the sunrise and an arrow pointing up. |
+| 81 · Sunrise Stretch | 2001–2025 | Line up a straight four-cell bed along a step. Find the sunrise, the sun and two arrows pointing up. |
 | 82 · Breakfast Table | 2026–2050 | Cross a creaky board before it breaks. Find the steaming cups and bowls. |
 | 83 · Butterfly Naps | 2051–2075 | Twin beds start in mirror positions on eight boards. Move one wing to free the other. |
-| 84 · Laundry Basket | 2076–2100 | Push yarn out of the way in eleven puzzles. Cats outline baskets and shirts. |
+| 84 · Laundry Basket | 2076–2100 | Push yarn out of the way in eleven puzzles. Cats outline socks and shirts. |
 | 85 · Picnic Blanket | 2101–2125 | Bring a bed close to a blanket to see who is hiding. Look for checks and kites. |
 | 86 · Rainbow Quilt | 2126–2150 | Fit stepped four-cell beds around corners. Cats trace arcs and diamonds. |
 | 87 · Seaside Snooze | 2151–2175 | Cross the rugs with the matching beds. Find the fish and anchors. |
@@ -96,7 +96,7 @@ picture stays visible even after the beds leave.
   of each, and never two in a row, even at a chapter boundary.
 - Keep four to eight upright cat pictures per chapter. The selected set has
   four in each. The drawings in `tools/spatial.js` fix each cat square and
-  mark spaces to leave clear. The pastel prints show the picture after a win.
+  mark spaces to leave clear. Heart, moon and star prints show the picture after a win.
 - In addition to the opener, give each chapter six to eight short breaks
   with at most five beds and 14–28 slides. Each is at least a quarter shorter
   than both neighbors. Vary the slots, gaps and lengths. Only the scheduled
@@ -108,6 +108,16 @@ picture stays visible even after the beds leave.
   need at least one bed to make room. Tuck a cat within seven slides on the
   stored route. Cross every rug, arrow and plank. Prove that blocking the
   yarn makes the puzzle impossible.
+- In slots 1–6, count beds marked with rails, locks or keys once each.
+  Add one per bunk. Keep the total at three or less.
+- For both nearest-cat play and the saved path, count slides up to and
+  including the next tuck. Allow at most 12, or 14 on a chapter finale.
+  Nearest-cat play must earn at least two stars on every board and three
+  stars on at least 360 of the 400 using the relaxed slide limits.
+- Every position up to slide three must still have a way to win. Through
+  slide six, returning a bed to any earlier square must never turn a
+  winnable position into a loss. On risky floors work back from every win
+  in the complete graph, including intact planks under beds and bunk reveals.
 
 `tools/rhythm.js` lists the plans in play order. The reviewed seeds are in
 `tools/new-levels.js`. Run `node tools/new-levels.js 73 80` and
@@ -119,7 +129,8 @@ solutions are pinned to the reviewed release.
 
 With `@napi-rs/canvas` on `NODE_PATH`, run
 `node tools/render-new-contact-sheets.js` for the 16 chapter sheets and
-the finished pictures in `.shots/`. Add `--replay` to play all stored paths
+the finished pictures in `.shots/`. Use `--levels=1804,1932,2050,2092` for
+small sheets of selected starts and prints. Add `--replay` on its own to play all stored paths
 through `startLevel` and `doStep` in a fresh in-memory game instead.
 
 ### Matching rugs

@@ -522,7 +522,7 @@ function plainPlayer(C, cap = 25000) {
   if (C.creak || C.arrows || C.nBalls) return plainCreaky(C, cap);
   const occ = new Int8Array(C.N), nb = C.nb, pos = C.start.slice();
   const seenAt = new Int32Array(C.N), queue = new Int8Array(C.N), depth = new Int16Array(C.N);
-  let mask = C.full, slides = 0, asides = 0, stamp = 0;
+  let mask = C.full, slides = 0, asides = 0, wait = 0, first = 0, stamp = 0;
   while (mask) {
     // 1. the nearest cat one bed can walk to while the others stay put
     fillOcc(C, occ, pos, 0, mask);
@@ -545,7 +545,12 @@ function plainPlayer(C, cap = 25000) {
         }
       }
     }
-    if (bestBed >= 0) { slides += best; place(C, pos, 0, bestBed, bestPos, bestMask); mask = bestMask; continue; }
+    if (bestBed >= 0) {
+      wait = Math.max(wait, best); first ||= best; slides += best;
+      place(C, pos, 0, bestBed, bestPos, bestMask);
+      mask = bestMask;
+      continue;
+    }
     // 2. nobody can: some bed must step aside. Shortest way to a cat with all beds together.
     const seen = new Set();
     let key = 0, n = 1, hit = false;
@@ -563,7 +568,9 @@ function plainPlayer(C, cap = 25000) {
           if (nm < 0) continue;
           if (nm !== mask) {                                       // a cat! carry on from here
             for (let j = 0; j < nb; j++) pos[j] = B_POS[head * W + j];
-            place(C, pos, 0, i, np, nm); mask = nm; slides += B_G[head] + 1; asides++; hit = true; break;
+            place(C, pos, 0, i, np, nm); mask = nm;
+            wait = Math.max(wait, B_G[head] + 1); first ||= B_G[head] + 1;
+            slides += B_G[head] + 1; asides++; hit = true; break;
           }
           const k = B_KEY[head] + (np - p) * POW[i];
           if (seen.has(k)) continue;
@@ -576,14 +583,14 @@ function plainPlayer(C, cap = 25000) {
     }
     if (!hit) return null;
   }
-  return { slides, asides, dead: false };
+  return { slides, asides, wait, first, dead: false };
 }
 // The same player on a level with creaky boards, one-way tiles or yarn balls.
 // Boards break and balls roll under way, so "where am I" is the bed positions
 // plus which boards are still whole plus where the balls are.
 function plainCreaky(C, cap) {
   const occ = new Int8Array(C.N), nb = C.nb, pos = C.start.slice();
-  let mask = C.full, balls = C.ball0, slides = 0, asides = 0;
+  let mask = C.full, balls = C.ball0, slides = 0, asides = 0, wait = 0, first = 0;
   const soloKey = (np, nm, bl) => C.nBalls ? np + "," + nm + "," + bl : np + nm * 64;
   while (mask & C.cats) {
     // 1. the nearest cat one bed can walk to while the others stay put
@@ -609,7 +616,12 @@ function plainCreaky(C, cap) {
         }
       }
     }
-    if (bestBed >= 0) { slides += best; place(C, pos, 0, bestBed, bestPos, bestMask); mask = bestMask; balls = bestBalls; continue; }
+    if (bestBed >= 0) {
+      wait = Math.max(wait, best); first ||= best; slides += best;
+      place(C, pos, 0, bestBed, bestPos, bestMask);
+      mask = bestMask; balls = bestBalls;
+      continue;
+    }
     // 2. nobody can: shortest way to a cat with all beds together
     const seen = new Map();
     let key = 0, n = 1, hit = false;
@@ -629,7 +641,9 @@ function plainCreaky(C, cap) {
           const nbl = C.nBalls ? BALLS_AFTER : 0;
           if ((nm & C.cats) !== (hm & C.cats)) {                   // a cat! carry on from here
             for (let j = 0; j < nb; j++) pos[j] = B_POS[head * W + j];
-            place(C, pos, 0, i, np, nm); mask = nm; balls = nbl; slides += B_G[head] + 1; asides++; hit = true; break;
+            place(C, pos, 0, i, np, nm); mask = nm; balls = nbl;
+            wait = Math.max(wait, B_G[head] + 1); first ||= B_G[head] + 1;
+            slides += B_G[head] + 1; asides++; hit = true; break;
           }
           const k = B_KEY[head] + (np - p) * POW[i];
           let m = seen.get(withBalls(nm, nbl));
@@ -642,9 +656,9 @@ function plainCreaky(C, cap) {
         }
       }
     }
-    if (!hit) return { slides, asides, dead: true };               // no cat can be reached any more
+    if (!hit) return { slides, asides, wait, first, dead: true };               // no cat can be reached any more
   }
-  return { slides, asides, dead: false };
+  return { slides, asides, wait, first, dead: false };
 }
 
 /* ---------- creaky boards and one-way tiles: is this position already lost? ----------
@@ -837,8 +851,59 @@ function isLost(C, pos, mask, balls = 0) {
 // branches. Any stuck search starts in this graph and can only see a subset.
 // Its "free" flag changes on the first tuck, already distinguished by the cat mask.
 const STUCK_CAP = 150000;
-function trapsOf(C, cap = 20000, exhaustive = false) {
+// Keep every edge, including moves into an already discovered state.
+// A reverse walk from all wins proves which positions can still finish.
+// B_G holds shortest distances from the start until another search runs.
+function openingGraph(cap) {
+  const incoming = new Int32Array(cap).fill(-1), early = [];
+  let parent = new Int32Array(cap), link = new Int32Array(cap), count = 0;
+  function edge(from, to, bed, p, np) {
+    if (count === parent.length) {
+      const grow = a => { const b = new Int32Array(a.length * 2); b.set(a); return b; };
+      parent = grow(parent); link = grow(link);
+    }
+    parent[count] = from;
+    link[count] = incoming[to];
+    incoming[to] = count++;
+    if (B_G[from] < 6) (early[from] ||= []).push({ to, bed, p, np });
+  }
+  function analyze(C, n) {
+    const win = new Uint8Array(n), queue = new Int32Array(n);
+    let tail = 0;
+    for (let i = 0; i < n; i++) if (!(B_MASK[i] & C.cats)) {
+      win[i] = 1; queue[tail++] = i;
+    }
+    for (let i = 0; i < tail; i++) {
+      for (let e = incoming[queue[i]]; e >= 0; e = link[e]) {
+        const prev = parent[e];
+        if (!win[prev]) { win[prev] = 1; queue[tail++] = prev; }
+      }
+    }
+    const lost = win.indexOf(0), earliest = lost < 0 ? Infinity : B_G[lost];
+    let back = Infinity;
+    // Include a return after moving a different bed, or around a loop.
+    // Only the move from a solvable state into a loss can cause the loss.
+    const path = [];
+    function walk(i) {
+      if (path.length >= 6 || path.length + 1 >= back) return;
+      for (const move of early[i] || []) {
+        if (!win[move.to]) {
+          if (path.some(m => m.bed === move.bed && m.p === move.np)) back = path.length + 1;
+        } else {
+          path.push(move); walk(move.to); path.pop();
+        }
+      }
+    }
+    if (earliest <= 6) walk(0);
+    return { earliest, back };
+  }
+  return { edge, analyze };
+}
+
+function trapsOf(C, cap = 20000, exhaustive = false, safety = false) {
   const occ = new Int8Array(C.N), nb = C.nb;
+  if (safety && !exhaustive) throw Error("Safety needs a complete graph");
+  const graph = safety && openingGraph(cap);
   const first = new Map();                                         // board bit -> earliest position where it is broken
   const lane = new Map();                                          // one-way tile -> slides until a bed is lost on it
   const pushes = new Map();                                        // balls after a push -> earliest position
@@ -846,7 +911,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
   let key0 = 0, n = 1;
   for (let i = 0; i < nb; i++) { B_POS[i] = C.start[i]; key0 += (C.start[i] + 1) * POW[i]; }
   B_MASK[0] = C.full; B_G[0] = 0; B_KEY[0] = key0; B_BALL[0] = C.ball0;
-  const seen = new Map([[withBalls(C.full, C.ball0), new Set([key0])]]);
+  const seen = new Map([[withBalls(C.full, C.ball0), new Map([[key0, 0]])]]);
   for (let head = 0; head < n && (exhaustive || first.size < C.nCreak || C.arrows || (C.nBalls && pushes.size < 40)); head++) {
     const hm = B_MASK[head], hb = B_BALL[head];
     fillOcc(C, occ, B_POS, head * W, hm, hb);
@@ -881,19 +946,22 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
         }
         const k = B_KEY[head] + moveKey(C, i, p, np, gone);
         let m = seen.get(withBalls(nm, nbl));
-        if (!m) seen.set(withBalls(nm, nbl), m = new Set());
-        if (m.has(k)) continue;
-        if (n >= cap) {
+        if (!m) seen.set(withBalls(nm, nbl), m = new Map());
+        const known = m.get(k);
+        if (known === undefined && n >= cap) {
           if (exhaustive) return null;
           continue;
         }
-        m.add(k);
+        if (graph) graph.edge(head, known ?? n, i, p, np);
+        if (known !== undefined) continue;
+        m.set(k, n);
         for (let j = 0; j < nb; j++) B_POS[n * W + j] = B_POS[head * W + j];
         place(C, B_POS, n * W, i, np, nm);
         B_KEY[n] = k; B_G[n] = B_G[head] + 1; B_MASK[n] = nm; B_BALL[n] = nbl; n++;
       }
     }
   }
+  const losses = graph && graph.analyze(C,n);
   // the searches below use the same scratch pad, so they come after the walk above
   let traps = lane.size, depth = 99, ruined = 0;
   for (const d of lane.values()) depth = Math.min(depth, d);
@@ -911,7 +979,7 @@ function trapsOf(C, cap = 20000, exhaustive = false) {
     const lost = isLost(C, m.pos, m.mask, m.balls);
     if (lost || (exhaustive && lost === null)) ruined++;
   }
-  return { traps, depth, states: n, ruin: firstMoves.length ? ruined / firstMoves.length : 0 };
+  return { ...losses, traps, depth, states: n, ruin: firstMoves.length ? ruined / firstMoves.length : 0 };
 }
 
 /* ---------- silent dead ends ----------

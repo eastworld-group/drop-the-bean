@@ -1,7 +1,7 @@
 // node tools/quality.js [--list]   Compare old and current boards in play order.
 "use strict";
 const { compile, plainPlayer, solveFast, extraTurns, prepare, startState, occupancy, slide,
-  fillOcc, moveMask, ballsAfter, STUCK_CAP } = require("./levels");
+  fillOcc, moveMask, ballsAfter, STUCK_CAP, trapsOf, bedLayers } = require("./levels");
 const { score, breaksFor, chapterRange } = require("./rhythm");
 const retired = require("./retired-levels.json");
 const named = new Set([1249, 1278, 1350, 1351, 1375, 1397, 1439, 1442, 1445, 1456,
@@ -67,6 +67,7 @@ function openings(C) {
 // The actual combo also depends on how fast the player moves.
 function route(l, path) {
   const P = prepare(l), occ = new Int8Array(P.N);
+  let prior = 0, wait = 0;
   let s = startState(l), last = -1, run = 0, longest = 0, first = 0, combo = 0, chain = 0;
   const prev = [], turns = s.pos.map(() => 0), returns = s.pos.map(() => 0);
   const seen = s.pos.map(p => new Set([p]));
@@ -83,13 +84,53 @@ function route(l, path) {
     const next = slide(P, s, occ, b, r, c);
     if (!next) throw Error("Illegal slide " + (j + 1));
     const got = s.need[b] - next.need[b];
+    if (got) { wait = Math.max(wait, j + 1 - prior); prior = j + 1; }
     if (got && !first) first = j + 1;
     chain = got ? chain + got : 0;
     combo = Math.max(combo, chain);
     s = next;
   }
   if (s.pos.some(p => p >= 0)) throw Error("Incomplete route");
-  return { best: path.length, first, combo, longest, tail: run, reversals: Math.max(...turns), visits: Math.max(...returns) };
+  return { best: path.length, first, wait, combo, longest, tail: run, reversals: Math.max(...turns), visits: Math.max(...returns) };
+}
+
+// Same slide thresholds as starMarks in js/play.js. The real-rule replay
+// checks both thresholds against the game. No extra time or powerups.
+function limits(best) {
+  return [best + Math.max(4, Math.ceil(best / 4)), best + Math.max(8, Math.ceil(3 * best / 4))];
+}
+function comfort(n, l, path, plain = plainPlayer(compile(l))) {
+  const layers = bedLayers(l);
+  // Count each marked bed once, including the key end and lower rails.
+  const badges = layers.filter((b,i) => b.axis || b.lock !== undefined ||
+    layers.some(child => child.lock === i)).length;
+  const bunks = l.beds.filter(b => b.under).length;
+  const [three,two] = limits(l.best), stored = route(l,path);
+  const max = n % 25 === 0 ? 14 : 12, problems = [];
+  if (!plain || plain.dead || plain.slides > two) problems.push("nearest cat misses two stars");
+  if (plain?.wait > max || stored.wait > max) problems.push("long wait between tucks");
+  if ((n-1)%25 < 6 && badges + bunks > 3) problems.push("too many badges and bunks");
+  return { badges, bunks, stored, plain, three: !!plain && !plain.dead && plain.slides <= three, problems };
+}
+function checkComfort(levels, solutions) {
+  let three = 0, natural = 0, stored = 0;
+  for (let i = 1800; i < 2200; i++) {
+    const q = comfort(i+1,levels[i],solutions[i]);
+    if (q.problems.length) throw Error("Level " + (i+1) + ": " + q.problems.join(", "));
+    if (q.three) three++;
+    natural = Math.max(natural,q.plain.wait);
+    stored = Math.max(stored,q.stored.wait);
+  }
+  if (three < 360) throw Error("Only " + three + "/400 nearest-cat routes earn three stars");
+  console.log("Nearest cat:",three+"/400 three stars, 400/400 at least two. Longest tuck intervals:",natural,"natural,",stored,"stored");
+}
+// With ordinary movement even a tuck only removes obstacles. A bed can
+// retrace the slide or disappears altogether. Bunks and special tiles need
+// a complete reachability proof, including moves that look reversible.
+function checkLoss(n, graph) {
+  if (!graph || !(graph.earliest > 3) || !(graph.back > 6))
+    throw Error("Level " + n + ": unsafe or unverified opening " + JSON.stringify(graph));
+  return graph.earliest;
 }
 
 function measure(n, l, path) {
@@ -232,10 +273,10 @@ function variety(levels) {
       mixes.add([...rules].sort().join(""));
       check(!!l.picture===picture,"picture slot");
       if (picture) {
-        const {grid,name,reserve} = portrait(ch,pictures++);
+        const {grid,name,reserve,print} = portrait(ch,pictures++);
         check(reserve.every(([r,c]) => !b.some(x=>x.cells.some(([u,v])=>x.r+u===r && x.c+v===c))), "picture filled in");
         const drawing = l.map.map(row=>row.replace(/[kgobwpm]/g,"*").replace(/[^*#]/g,"."));
-        check(l.picture===(name==="moon" ? "moon":"heart") && drawing.join()===grid.join(), "expected upright "+name);
+        check(l.picture===print && drawing.join()===grid.join(), "expected upright "+name);
       }
     }
     if (ch===83 && reflected<8) fail("keep eight pairs of wings");
@@ -249,6 +290,8 @@ function variety(levels) {
 
 function auditV48(levels, solutions, from = 73, to = 88) {
   const stats = variety(levels);
+  checkComfort(levels, solutions);
+  let earliest = Infinity;
   const retiredPairs = Object.values(retired).map(([lv, path]) => [lv, path]);
   const seen = levels.slice(0, (from-1)*25).map(layout);
   for (const [lv] of retiredPairs) seen.push(layout(lv));
@@ -257,6 +300,8 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const n = (ch - 1) * 25 + slot, lv = levels[n - 1], path = solutions[n - 1];
     if (!lv || !path) throw Error(`missing level ${n}`);
     const q = measure(n, lv, path);
+    const C = compile(lv);
+    if (C.risky) earliest = Math.min(earliest, checkLoss(n,trapsOf(C,STUCK_CAP-1,true,true)));
     q.chapter = ch; q.slot = slot; q.beds = lv.beds.length; q.best = path.length;
     q.copy = seen.some(p => similar(q, p));
     if (q.moves < 3 || !q.asides || q.reversals >= 4 || q.visits >= 8 ||
@@ -296,10 +341,11 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const {lead,featured,pictures,floors,beds,breaks} = stats[ch];
     console.log(`V48 ch ${ch}: ${lead} x${featured}, ${floors} layouts, ${pictures} pictures, beds ${beds}, rests ${breaks}, mean ${avg.toFixed(1)}, min–max ${Math.min(...lengths)}–${Math.max(...lengths)}, breathers ${breathers.length}, <=5 beds ${ls.filter(q => q.beds <= 5).length}`);
   }
+  console.log("Earliest loss in range:", earliest, "No losing returns through slide six.");
   return { rows, longestHard };
 }
 
-module.exports = { variety, layout, similar, route, measure, audit, auditV48, checkWaves };
+module.exports = { limits, comfort, checkComfort, checkLoss, variety, layout, similar, route, measure, audit, auditV48, checkWaves };
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
