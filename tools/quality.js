@@ -99,6 +99,115 @@ function route(l, path) {
 function limits(best) {
   return [best + Math.max(4, Math.ceil(best / 4)), best + Math.max(8, Math.ceil(3 * best / 4))];
 }
+// The short post-celebration run and the boards selected in the last playtest.
+// Keep the 45-slide target local. Other chapters still have longer peaks.
+const polished = new Set([
+  1836, 1841, 1855, 1858, 1861, 1873, 1902, 1904, 1931, 1936, 1959, 1972,
+  2003, 2004, 2005, 2006, 2007, 2027, 2032, 2038, 2048, 2104, 2119, 2161,
+]);
+
+// Play to the next cat, like plainPlayer, but keep all tied nearest
+// outcomes. Cache decisions, never a trial's random choice or future wins.
+function simulate(n, level) {
+  const C = compile(level), occ = new Int8Array(C.N), cache = new Map();
+  const start = { pos: C.start, mask: C.full, balls: C.ball0 };
+  const key = s => s.pos.join(",") + "/" + s.mask + "/" + s.balls;
+  function chooseFrom(root) {
+    const id = key(root);
+    if (cache.has(id)) return cache.get(id);
+    const options = new Map(), steps = [];
+    let optimal = 0, distance = 0;
+    // First try keeping the other beds still. If that cannot tuck a cat,
+    // search with handovers. Only visit states before the next tuck.
+    for (const solo of [true, false]) {
+      let layer = [root];
+      const seen = new Map([[id,root]]);
+      distance = 0;
+      while (layer.length && !options.size) {
+        const next = [];
+        distance++;
+        for (const s of layer) {
+          fillOcc(C,occ,s.pos,0,s.mask,s.balls);
+          for (let b=0; b<C.nb; b++) {
+            const p = s.pos[b], lock = C.lock[b];
+            if (p < 0 || (lock >= 0 && (C.own[lock] & s.mask))) continue;
+            if (solo && distance > 1 && b !== s.bed) continue;
+            for (let d=0; d<4; d++) {
+              const np = C.next[b][4*p+d];
+              if (np < 0) continue;
+              const mask = moveMask(C,occ,s.mask,b,p,np);
+              if (mask < 0) continue;
+              const pos = s.pos.slice(), balls = C.nBalls ? ballsAfter() : 0;
+              pos[b] = np;
+              if (!(mask & C.own[b])) {
+                pos[b] = -1;
+                if (C.lower[b] !== undefined) pos[C.lower[b]] = np;
+              }
+              const first = distance === 1 ? 1 << (4*b+d) : s.first;
+              const child = { pos, mask, balls, bed:b, first, depth:distance };
+              const k = key(child);
+              if ((mask & C.cats) !== (s.mask & C.cats)) {
+                options.set(k, child);
+                optimal |= first;
+                continue;
+              }
+              if (solo && distance === 1) steps.push(child);
+              // For a solo walk the active bed matters even if it
+              // pushed yarn and returned to its original square.
+              const visit = solo ? b + ":" + k : k;
+              const old = seen.get(visit);
+              if (!old) { seen.set(visit,child); next.push(child); }
+              else if (old.depth === distance) old.first |= first;
+            }
+          }
+        }
+        layer = next;
+      }
+      if (options.size) break;
+    }
+    const result = { distance, tucks:[...options.values()], turns:steps.filter(s => !(s.first & optimal)) };
+    cache.set(id, result);
+    return result;
+  }
+  const [limit] = limits(level.best);
+  function batch(errors) {
+    let gap = 0, dead = 0, stars = 0;
+    const counts = [];
+    for (let t=0; t<50; t++) {
+      let seed = (Math.imul(n, 0x9e3779b1) ^ Math.imul(t+1, 0x85ebca6b)) >>> 0;
+      function random() {
+        seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+        return (seed >>> 0) / 4294967296;
+      }
+      const pick = a => a[Math.floor(random()*a.length)];
+      let s = start, slides = 0, since = 0;
+      while (s.mask & C.cats) {
+        const { distance, tucks, turns } = chooseFrom(s);
+        if (!tucks.length) { dead++; slides = Infinity; break; }
+        // At each decision, including a replan, a wrong turn is one
+        // legal slide that starts none of the nearest routes.
+        if (errors && random() < .15 && turns.length) {
+          s = pick(turns); slides++; since++;
+          gap = Math.max(gap,since);
+        } else {
+          s = pick(tucks); slides += distance;
+          gap = Math.max(gap,since + distance);
+          since = 0;
+        }
+      }
+      counts.push(slides);
+      if (slides <= limit) stars++;
+    }
+    counts.sort((a,b) => a-b);
+    // A loss sorts after every win, even for the median.
+    return { median:(counts[24]+counts[25])/2, stars, dead, gap };
+  }
+  const near = batch(false), turns = batch(true);
+  const pass = near.median <= limit && turns.stars >= 25 &&
+    Math.max(near.dead,turns.dead) <= 2 && Math.max(near.gap,turns.gap) <= 12;
+  return { n, best:level.best, limit, near, turns, pass };
+}
+
 function comfort(n, l, path, plain = plainPlayer(compile(l))) {
   const layers = bedLayers(l);
   // Count each marked bed once, including the key end and lower rails.
@@ -300,6 +409,8 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const n = (ch - 1) * 25 + slot, lv = levels[n - 1], path = solutions[n - 1];
     if (!lv || !path) throw Error(`missing level ${n}`);
     const q = measure(n, lv, path);
+    if (polished.has(n) && (lv.best > 45 || !simulate(n,lv).pass))
+      throw Error("Check simulated play at " + n);
     const C = compile(lv);
     if (C.risky) earliest = Math.min(earliest, checkLoss(n,trapsOf(C,STUCK_CAP-1,true,true)));
     q.chapter = ch; q.slot = slot; q.beds = lv.beds.length; q.best = path.length;
@@ -345,12 +456,17 @@ function auditV48(levels, solutions, from = 73, to = 88) {
   return { rows, longestHard };
 }
 
-module.exports = { limits, comfort, checkComfort, checkLoss, variety, layout, similar, route, measure, audit, auditV48, checkWaves };
+module.exports = { simulate, limits, comfort, checkComfort, checkLoss, variety, layout, similar, route, measure, audit, auditV48, checkWaves };
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
   const levels = window.LEVELS, solutions = require("./solutions");
   const [from,to] = chapterRange() || [1,88];
+  if (process.argv.includes("--simulate")) {
+    for (let i=(Math.max(73,from)-1)*25; i<to*25; i++)
+      console.log(JSON.stringify(simulate(i+1,levels[i]), (_,v) => v===Infinity ? "lost" : v));
+    return;
+  }
   if (from<=72) {
     const old = audit(levels, solutions, true), now = audit(levels, solutions, false);
     console.log("Before refits (same order)"); report(old);

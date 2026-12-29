@@ -73,7 +73,7 @@ picture stays visible even after the beds leave.
 | 76 · Mushroom Cottage | 1876–1900 | Find the key bed first. The cats draw mushroom caps and little houses with open doors. |
 | 77 · Cloud Pillows | 1901–1925 | Slip two tiny beds past bigger ones. Look for clouds with drops of rain. |
 | 78 · Lantern Lane | 1926–1950 | Clear a lane for a bed on rails. Lanterns and candles light the way. |
-| 79 · Garden Gate | 1951–1975 | Finish the bed that opens a gate. Pass under an arch or find a tulip. |
+| 79 · Garden Gate | 1951–1975 | Finish the bed that opens a gate. Pass under an arch and find a heart and a kite. |
 | 80 · Two Thousand Dreams | 1976–2000 | Leave a wide path for the family bed. Stars, a moon and a heart lead to matching rugs at 2000. |
 | 81 · Sunrise Stretch | 2001–2025 | Line up a straight four-cell bed along a step. Find the sunrise, the sun and two arrows pointing up. |
 | 82 · Breakfast Table | 2026–2050 | Cross a creaky board before it breaks. Find the steaming cups and bowls. |
@@ -132,6 +132,88 @@ With `@napi-rs/canvas` on `NODE_PATH`, run
 the finished pictures in `.shots/`. Use `--levels=1804,1932,2050,2092` for
 small sheets of selected starts and prints. Add `--replay` on its own to play all stored paths
 through `startLevel` and `doStep` in a fresh in-memory game instead.
+
+### Final playtest for levels 1801–2200
+
+Run `node tools/quality.js --simulate` to reproduce the trials, optionally
+with `--chapters=73-80` or another range. Each board gets 50 nearest-cat
+games with seeded random choices among tied tuck positions. Another 50
+games take a 15% chance at each decision to try one legal slide off the
+nearest routes, then plan again. Slide counts include those detours.
+A loss ranks after every win when finding the median.
+
+The 24 revised boards all meet the playtest targets. Bests are at most
+45 slides. The nearest-cat median earns three stars, as do at least 25 of
+50 games with wrong turns. Neither group loses more than twice or waits
+over 12 slides between tucks. The regular quality check repeats these
+trials on those 24 boards. Levels 2001–2007 take 18, 32, 32, 17, 36, 37
+and 34 slides on their saved routes.
+
+<details>
+<summary>Before and after on the 24 revised boards</summary>
+
+Both medians and the longest gap are in slides. Three stars counts
+games with wrong turns out of 50. Losses and gaps cover both groups.
+
+| Level | Best | Nearest median | Wrong-turn median | Three stars | Losses | Longest gap |
+|---|---:|---:|---:|---:|---:|---:|
+| 1836 | 43 → 43 | 55 → 48 | 56.5 → 50 | 21 → 49 | 0 → 0 | 13 → 11 |
+| 1841 | 40 → 34 | 42 → 38 | 46 → 39 | 40 → 49 | 3 → 0 | 10 → 12 |
+| 1855 | 36 → 36 | 46 → 38 | 46 → 40 | 22 → 49 | 0 → 0 | 14 → 12 |
+| 1858 | 47 → 36 | 53 → 38 | 55 → 40 | 45 → 46 | 4 → 0 | 15 → 10 |
+| 1861 | 44 → 34 | 54 → 34 | 54 → 36 | 35 → 50 | 0 → 0 | 15 → 10 |
+| 1873 | 28 → 26 | 28 → 28 | 28 → 30 | 46 → 44 | 4 → 0 | 11 → 10 |
+| 1902 | 32 → 34 | 42 → 36 | 44 → 38 | 6 → 47 | 0 → 0 | 11 → 12 |
+| 1904 | 37 → 42 | 49.5 → 42 | 53 → 46 | 2 → 43 | 0 → 0 | 14 → 11 |
+| 1931 | 53 → 42 | 68 → 45 | 74 → 47 | 6 → 50 | 0 → 0 | 15 → 10 |
+| 1936 | 42 → 34 | 48 → 36 | 48 → 36 | 41 → 50 | 5 → 0 | 14 → 11 |
+| 1959 | 49 → 42 | 56 → 43 | 60 → 46 | 42 → 48 | 0 → 0 | 10 → 9 |
+| 1972 | 49 → 38 | 49 → 44 | 53 → 46 | 50 → 41 | 0 → 0 | 10 → 12 |
+| 2003 | 40 → 32 | 48 → 33 | 48.5 → 35 | 40 → 49 | 0 → 0 | 13 → 11 |
+| 2004 | 23 → 17 | 28 → 17 | 29 → 19 | 25 → 49 | 14 → 0 | 8 → 8 |
+| 2005 | 41 → 36 | 51 → 38 | 56 → 40 | 5 → 46 | 0 → 0 | 13 → 11 |
+| 2006 | 49 → 37 | 49 → 39 | 53 → 43 | 50 → 49 | 0 → 0 | 9 → 9 |
+| 2007 | 54 → 34 | 56 → 36 | 60 → 38 | 49 → 47 | 0 → 0 | 12 → 10 |
+| 2027 | 43 → 38 | 56 → 42 | 56.5 → 46 | 19 → 39 | 0 → 0 | 10 → 10 |
+| 2032 | 50 → 40 | 54 → 44 | 56 → 47 | 49 → 44 | 0 → 0 | 15 → 11 |
+| 2038 | 35 → 31 | 35 → 31 | 40.5 → 31 | 47 → 49 | 2 → 0 | 14 → 9 |
+| 2048 | 39 → 40 | 45 → 40 | 47 → 42 | 37 → 50 | 4 → 0 | 14 → 9 |
+| 2104 | 24 → 22 | 32 → 24 | 32 → 28 | 11 → 43 | 0 → 0 | 12 → 9 |
+| 2119 | 39 → 35 | 39 → 39 | 43 → 41 | 44 → 44 | 5 → 0 | 12 → 12 |
+| 2161 | 19 → 20 | 20 → 21 | 20 → 22 | 45 → 44 | 4 → 0 | 9 → 8 |
+
+</details>
+
+<details>
+<summary>Remaining playtest flags on 105 unchanged boards</summary>
+
+All 400 nearest-cat medians earn three stars. The longest nearest-cat gap
+is 12. The only loss was one wrong-turn trial on 1856, within the allowance.
+
+With wrong turns, 19 boards fell below 25 three-star finishes.
+Counts in parentheses are out of 50.
+
+2078 (14), 1976 (16), 1928 (17), 2159 (19), 2190 (20), 1977 (21), 2091 (21), 2172 (21), 2187 (21), 2196 (21), 1839 (22), 1984 (22), 2136 (22), 2093 (23), 1877 (24), 2129 (24), 2158 (24), 2170 (24), 2191 (24).
+
+With wrong turns, 92 boards had at least one gap above 12.
+Six also missed the three-star target above.
+
+| Longest gap | Levels |
+|---:|---|
+| 19 | 1910, 1940 |
+| 18 | 1918 |
+| 17 | 1964, 2095, 2109 |
+| 16 | 1860, 1914, 1953, 2009, 2089, 2093 |
+| 15 | 1868, 1871, 1875, 1882, 1949, 1982, 2033, 2042, 2067, 2117, 2134, 2146, 2164, 2179, 2190, 2200 |
+| 14 | 1822, 1847, 1857, 1888, 1916, 1926, 1938, 1963, 1968, 2000, 2024, 2059, 2083, 2111, 2129, 2133, 2145, 2151, 2163, 2178, 2188, 2189 |
+| 13 | 1839, 1840, 1844, 1854, 1865, 1889, 1895, 1896, 1909, 1917, 1925, 1939, 1952, 1960, 1961, 1970, 1973, 1986, 1992, 2021, 2035, 2050, 2061, 2064, 2070, 2078, 2099, 2100, 2106, 2121, 2125, 2127, 2141, 2147, 2149, 2150, 2165, 2168, 2172, 2177, 2186, 2195 |
+
+The 45-slide ceiling applies to the 24 revisions. For reference, these
+99 unchanged boards still have a best above 45 under the original pacing rules.
+
+1811, 1814, 1816, 1822, 1825, 1830, 1831, 1835, 1837, 1842, 1843, 1846, 1850, 1853, 1862, 1865, 1872, 1875, 1881, 1887, 1888, 1892, 1895, 1900, 1903, 1907, 1910, 1914, 1917, 1918, 1919, 1922, 1925, 1927, 1939, 1940, 1945, 1949, 1953, 1954, 1964, 1971, 1975, 1978, 1981, 1986, 1989, 1996, 1997, 2000, 2016, 2018, 2021, 2025, 2029, 2042, 2046, 2053, 2056, 2060, 2064, 2068, 2072, 2075, 2078, 2079, 2084, 2086, 2089, 2096, 2100, 2106, 2109, 2110, 2111, 2114, 2117, 2125, 2129, 2135, 2138, 2139, 2142, 2143, 2150, 2156, 2158, 2163, 2164, 2165, 2168, 2171, 2172, 2175, 2178, 2179, 2185, 2189, 2200.
+
+</details>
 
 ### Matching rugs
 
