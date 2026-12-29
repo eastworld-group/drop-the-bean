@@ -627,10 +627,7 @@ function recoveryHead() {
     return currentSave();
   } catch (e) {
     const readable = storedSave(mirrorRaw);
-    if (readable) {
-      addExtra(readable, readExtra());
-      return { readable, game: unpackSave(readable, null, true) };
-    }
+    if (readable) return { readable, game: unpackSave(readable, null, true) };
   }
 }
 function openSavedGame() {

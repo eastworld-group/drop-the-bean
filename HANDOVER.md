@@ -8,9 +8,13 @@ Progress lives on the player's device. In **Settings › More › Name and savin
 
 Versions 47 and 48 share `dropthebean.save.v3`, its spares, journals, mirror and conflict records. Keep the v2 writer lock, older saves and import receipts intact. Journal suffixes determine replay order. Never rename them during an update.
 
-The regular save contains all progress. When needed, `dropthebean.extra.v1`, its `.good` spare and a record in the existing IndexedDB mirror protect later Album rewards, room placements, chapter position, Paw help, Daily picks and Continue boards across a cached 47 visit. The optional record has no stars, coins or inventory. The full Undo history stays in the regular save. The extra board copy keeps three recent steps. A confirmed restore replaces or clears the extra record and changes the save generation so stale copies cannot reappear.
+Version 48 keeps later progress in the usual fields and adds one optional `later` field inside the same checksummed save and journal bodies. Players without later data keep the exact 47 format. There is no second storage key, database record or write for this field.
 
-Backup codes omit unfinished boards and the local photo. Version 48 reads v1 and v2 and writes v1 whenever the exported fields are compatible with 47. Use 48 to restore a v2 code.
+- On load, combine notes, opened chests and Album pictures for chapters 81–88 and Paw help above level 1800 with the regular fields. A chest claim and its coins travel in one turn. Merge those earnings only within the same save generation.
+- Rebuild placement, chapter position and Daily pick from the current game on each 48 write. A newer 47 selection takes priority. Continue uses the normal board and Undo stack first. If 47 temporarily occupies that slot, recover the unfinished board from its preserved history or the three-step fallback in `later` when the slot is free.
+- Shipped 47 retains later stars, perfects and the unknown field through settings, pending writes, replay, conflict archives, the selected branch, spares and the IndexedDB mirror. It cannot display the later rewards. Its backup code omits the unknown field. Restoring a code starts a new generation and replaces the old progress, including any later rewards.
+
+Backup codes omit unfinished boards and the local photo. Version 48 reads v1 and v2 and writes v1 whenever the exported fields are compatible with 47. Use 48 to make and restore backups with later rewards. Version 47 declines a v2 code without changing the game.
 
 ## Run locally
 
@@ -42,6 +46,6 @@ node tools/quality.js
 node tests/selftest.js
 ```
 
-The upgrade suite runs the shipped 46 and 47 writers. It checks identical 47 and 48 storage at level 1226, interrupts the last two moves at each write, tests both lock orders and verifies all 126 mixed script combinations. Keep the pinned 1,800-level prefix and require the plain board checker to pass.
+The upgrade suite runs the shipped 46 and 47 writers. It compares 47 and 48 storage byte for byte at level 1226 after move 29, a Bell purchase and half a Daily, settings changes and a pending win. It interrupts the final moves and chapter 81 payout at every write, checks both lock orders, branch selection, delayed mirrors, stale data and restores, and rejects all 126 mixed script combinations. Keep the pinned 1,800-level prefix and require the plain board checker to pass.
 
 Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.

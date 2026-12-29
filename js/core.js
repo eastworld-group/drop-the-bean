@@ -849,6 +849,8 @@ function cleanProgress(v) {
   if ("neck" in v && !NECKS.some(h => h.id === v.neck)) v.neck = "";
   if ("wear" in v) v.wear = cleanWear(v.wear, v);
   if (!Array.isArray(v.preservedSpots)) delete v.preservedSpots;
+  if (saveObject(v.later)) readLater(v, v.later);
+  delete v.later;
   return dropRetiredSpots(v);
 }
 function parseSave(raw) {
@@ -879,6 +881,73 @@ function protectSpots(game, original) {
   }
   if (Object.keys(kept).length) opaqueSpots.set(game, kept);
 }
+// 47 round-trips unknown fields. Rebuild this one from the live slots on
+// every write, including checkpoints, so clearing a slot clears its backup.
+function laterEarned(g) {
+  const out = {};
+  for (const k of ["notes", "chests"]) {
+    const list = g[k]?.filter(n => n >= 80);
+    if (list?.length) out[k] = list;
+  }
+  for (const k of ["mem", "pawHelp"]) {
+    const entries = Object.entries(g[k] || {}).filter(([i]) => +i >= (k === "mem" ? 80 : 1800));
+    if (entries.length) out[k] = Object.fromEntries(entries);
+  }
+  return out;
+}
+const laterItems = put => Object.fromEntries(Object.entries(put || {}).filter(([, id]) => roomItem(id)?.n >= 177));
+const laterBoard = p => saveCount(p?.level, LEVELS.length - 1) && p.level >= 1800;
+function withLater(g) {
+  const x = laterEarned(g);
+  if (g.lastChapter >= 80) x.lastChapter = g.lastChapter;
+  const put = laterItems(g.room?.put);
+  if (Object.keys(put).length) x.put = put;
+  if (g.daily?.pick >= 1800) x.pick = { day: g.daily.day, pick: g.daily.pick, borrowed: g.daily.borrowed };
+  for (const k of ["spot", "dailySpot"]) {
+    const p = laterBoard(g[k]) ? g[k] : g.preservedSpots?.find(q => laterBoard(q) && q.daily === (k === "dailySpot"));
+    if (p) x[k] = shorterHistory({ [k]: p }, 3)[k];
+  }
+  if (Object.keys(x).length) g.later = x;
+  else delete g.later;
+  return g;
+}
+function addEarned(g, x) {
+  for (const k of ["notes", "chests"]) if (x[k]) g[k] = chapList([...(g[k] || []), ...x[k]]);
+  if (x.mem) g.mem = { ...x.mem, ...g.mem };
+  for (const [i, n] of Object.entries(x.pawHelp || {})) (g.pawHelp ||= {})[i] = Math.max(g.pawHelp[i] || 0, n);
+}
+function readLater(g, x) {
+  addEarned(g, laterEarned({ notes: chapList(x.notes), chests: chapList(x.chests),
+    mem: cleanMem(x.mem), pawHelp: cleanPawHelp(x.pawHelp) }));
+  if (g.lastChapter == null && saveCount(x.lastChapter, MAX_CHAPTERS - 1) && x.lastChapter >= 80) g.lastChapter = x.lastChapter;
+  if (g.room && x.put) g.room = cleanRoom({ ...g.room, put: { ...laterItems(x.put), ...g.room.put } }, g.stars);
+  if (g.daily && !g.daily.day && saveCount(x.pick?.pick) && x.pick.pick >= 1800)
+    g.daily = cleanDaily({ ...g.daily, day: x.pick.day, pick: x.pick.pick, borrowed: x.pick.borrowed });
+  // 47 carries the unplayable Daily in its original slot even after
+  // picking or completing a different nap. The new pick takes priority.
+  if (laterBoard(g.dailySpot) && g.daily?.day && g.daily.pick !== g.dailySpot.level && g.daily.pick < 1800)
+    delete g.dailySpot;
+  for (const k of ["spot", "dailySpot"]) {
+    const p = x[k];
+    if (laterBoard(g[k]) || !laterBoard(p) || p.daily !== (k === "dailySpot")) continue;
+    if (p.daily) {
+      const day = dayNumber(p.day);
+      if (g.daily?.last === p.day || g.daily?.day !== p.day || g.daily?.pick !== p.level ||
+          g.daily.paid?.some(([a, b]) => a <= day && day <= b)) continue;
+    } else if (g.stars[p.level]) continue;
+    // 47 parks the full Undo stack here while another board uses the slot.
+    const kept = g.preservedSpots?.find(q => q?.level === p.level && q.daily === p.daily && sameValue(q.board, p.board));
+    const spot = cleanSpot(JSON.parse(JSON.stringify(kept || p)));
+    if (!spot) continue;
+    if (g[k]) {
+      // A compact 47 mirror omits preservedSpots. Keep the fallback parked.
+      if (!kept) (g.preservedSpots ||= []).push(spot);
+    } else {
+      g[k] = spot;
+      if (kept) g.preservedSpots = g.preservedSpots.filter(q => q !== kept);
+    }
+  }
+}
 function saveBody(game) {
   const { revision, writer, mirrorBase, mirrorSeen, counts, checksum, spot, dailySpot, ...data } = game;
   // Missing and null are the same empty slot. Carry unplayable boards
@@ -888,7 +957,7 @@ function saveBody(game) {
     if (game[key] && kept) data.preservedSpots = [...(data.preservedSpots || []), kept];
     if (game[key] || kept) data[key] = game[key] || kept;
   }
-  return JSON.stringify(data);
+  return JSON.stringify(withLater(data));
 }
 let savePending = false, mirrorRaw = null;
 // While either startup read is outstanding only this page's own journal
@@ -1041,6 +1110,7 @@ function progressOf(game, playOnly = false) {
     if (Array.isArray(p.opened)) p.opened.sort();
     if (Array.isArray(p.rescued)) p.rescued.sort();
   }
+  delete data.later; // the normalized fields already participate in comparisons
   delete data.stats.time;
   delete data.stats.bestChain; // personal records travel across both branches
   delete data.legacyChapterStickers; // badges can be combined without choosing a branch
@@ -1146,7 +1216,6 @@ function readOnlyTurn() {
       try {
         const record = readRecord(localStorage.getItem(key));
         const base = parseSave(record.base), local = parseSave(record.body);
-        fillJournal(base, local, parent);
         if (!base.stats || !local.stats || !local.pu ||
             (base.generation || 0) !== (local.generation || 0)) continue;
         const order = progressOrder(local, parent);
@@ -1236,104 +1305,7 @@ function import46(turn = legacyTurn()) {
   verifiedWrite(receipt, stamp);
   receiptAfterChoice = null;
 }
-// v47 keeps future stars, perfects and opaque boards, but strips later
-// chapter and room fields. This optional record never contains a wallet,
-// stars or a writer. A restore changes generation even if cleanup fails.
-const extraKey = "dropthebean.extra.v1";
-let extraMirror = null;
-function laterFields(g, earnedOnly = false) {
-  const out = {};
-  for (const key of ["notes", "chests"]) {
-    const list = g[key]?.filter(n => n >= 80);
-    if (list?.length) out[key] = list;
-  }
-  for (const key of ["mem", "pawHelp"]) {
-    const entries = Object.entries(g[key] || {}).filter(([n]) => +n >= (key === "mem" ? 80 : 1800));
-    if (entries.length) out[key] = Object.fromEntries(entries);
-  }
-  if (earnedOnly) return out;
-  if (g.lastChapter >= 80) out.lastChapter = g.lastChapter;
-  const put = Object.entries(g.room?.put || {}).filter(([, id]) => roomItem(id)?.n >= 177);
-  if (put.length) out.put = Object.fromEntries(put);
-  if (g.daily?.pick >= 1800) out.pick = { day: g.daily.day, pick: g.daily.pick, borrowed: g.daily.borrowed };
-  for (const key of ["spot", "dailySpot"]) {
-    // A 47 player can occupy this slot until she finishes her own board.
-    const p = g[key]?.level >= 1800 ? g[key] :
-      g.preservedSpots?.find(q => q?.level >= 1800 && q.daily === (key === "dailySpot"));
-    if (p) out[key] = shorterHistory({ [key]: p }, 3)[key];
-  }
-  return out;
-}
-function readExtra() {
-  const seen = new Set();
-  let best;
-  for (const key of [extraKey, extraKey + ".good", null]) {
-    try {
-      const raw = key ? localStorage.getItem(key) : extraMirror;
-      if (!raw || seen.has(raw)) continue;
-      seen.add(raw);
-      const [hash, data] = JSON.parse(raw);
-      if (hash !== layoutHash(data) || !saveCount(data.generation) || !saveCount(data.revision)) continue;
-      if (!best || data.generation > best.generation) best = data;
-      else if (data.generation === best.generation) {
-        const [later, earlier] = data.revision > best.revision ? [data, best] : [best, data];
-        addExtra(later, { generation: earlier.generation, ...laterFields(earlier, true) });
-        best = later;
-      }
-    } catch (e) { /* optional copy */ }
-  }
-  return best;
-}
-function saveExtra(game, revision) {
-  try {
-    const fields = laterFields(game);
-    const data = { ...fields, generation: game.generation, revision };
-    const raw = Object.keys(fields).length ? JSON.stringify([layoutHash(data), data]) : null;
-    if (!raw && !extraMirror && !localStorage.getItem(extraKey) && !localStorage.getItem(extraKey + ".good")) return;
-    extraMirror = raw;
-    progressStore(store => raw ? store.put(raw, extraKey) : store.delete(extraKey));
-    for (const key of [extraKey, extraKey + ".good"]) {
-      if (raw) verifiedWrite(key, raw);
-      else localStorage.removeItem(key);
-    }
-  } catch (e) { /* the normal save has already committed */ }
-}
-// Extend each copy before comparing earnings. Otherwise a v47 win and
-// the previous v48 Album can look like two competing games.
-function addExtra(g, x) {
-  if (!x || !g || x.generation !== g.generation) return;
-  try {
-    for (const key of ["notes", "chests"]) if (x[key]) g[key] = chapList([...(g[key] || []), ...x[key]]);
-    if (x.mem) g.mem = { ...cleanMem(x.mem), ...g.mem };
-    for (const [i, n] of Object.entries(cleanPawHelp(x.pawHelp))) (g.pawHelp ||= {})[i] = Math.max(g.pawHelp[i] || 0, n);
-    if (x.lastChapter >= 80 && saveCount(x.lastChapter, MAX_CHAPTERS - 1)) g.lastChapter = Math.max(g.lastChapter ?? 0, x.lastChapter);
-    if (x.put && g.room) g.room = cleanRoom({ ...g.room, put: { ...x.put, ...g.room.put } }, g.stars);
-    if (x.pick && g.daily && !g.daily.day) g.daily = cleanDaily({ ...g.daily, ...x.pick });
-    for (const key of ["spot", "dailySpot"]) {
-      const p = x[key];
-      if (!p || g[key] || p.level < 1800 || (p.daily ? g.daily?.last === p.day : g.stars[p.level])) continue;
-      const kept = g.preservedSpots?.find(q => q?.level === p.level && q.daily === p.daily && sameValue(q.board, p.board));
-      const spot = cleanSpot(JSON.parse(JSON.stringify(kept || p)));
-      if (spot && spot.daily === (key === "dailySpot")) {
-        g[key] = spot;
-        if (kept) g.preservedSpots = g.preservedSpots.filter(q => q !== kept);
-      }
-    }
-  } catch (e) { /* ignore malformed optional fields */ }
-}
-// A 47 checkpoint omits the same fields on both sides. Fill only those
-// missing from its base, so a deliberate removal in 48 stays removed.
-function fillJournal(base, local, parent) {
-  if (!parent || parent.generation !== base.generation) return;
-  const extra = laterFields(parent);
-  if (!Object.keys(extra).length) return;
-  for (const key of Object.keys(laterFields(base))) delete extra[key];
-  extra.generation = parent.generation;
-  addExtra(base, extra);
-  addExtra(local, extra);
-}
 function currentSave() {
-  const extra = readExtra();
   const raw = localStorage.getItem(SAVE_KEY), good = localStorage.getItem(SAVE_KEY + ".good");
   const best = localStorage.getItem(bestKey);
   const copies = [];
@@ -1341,12 +1313,6 @@ function currentSave() {
   for (const text of new Set([raw, good, best, mirrorRaw, legacyFallback])) {
     const copy = storedSave(text);
     if (!copy) continue;
-    addExtra(copy, extra);
-    // A quota failure can leave the only Album entry in a normal spare.
-    if (!extra && readable && readable.generation === copy.generation) {
-      addExtra(readable, { generation: copy.generation, ...laterFields(copy, true) });
-      addExtra(copy, { generation: readable.generation, ...laterFields(readable, true) });
-    }
     copies.push(copy);
     let order = progressOrder(copy, readable);
     // A quota-only turn can outlive a whole session without IndexedDB.
@@ -1368,7 +1334,7 @@ function currentSave() {
       const joined = combineCats(readable, copy);
       if (joined) {
         readable = joined;
-        source = seal(JSON.stringify(joined), joined);
+        source = seal(JSON.stringify(withLater(joined)), joined);
       }
     }
   }
@@ -1403,9 +1369,10 @@ function shorterHistory(game, limit = 20) {
 }
 function boundedCopy(text, game) {
   if (text.length <= bestLimit) return text;
-  const compact = seal(JSON.stringify(shorterHistory(game)), game);
+  const extended = withLater({ ...game });
+  const compact = seal(JSON.stringify(shorterHistory(extended)), game);
   if (compact.length <= bestLimit) return compact;
-  const { spot, dailySpot, preservedSpots, ...earned } = game;
+  const { spot, dailySpot, preservedSpots, ...earned } = extended;
   const small = seal(JSON.stringify(earned), earned);
   return small.length <= bestLimit ? small : null;
 }
@@ -1478,7 +1445,6 @@ function mirrorBest(text, boot, journal) {
     if (boot && store.openCursor) store.openCursor().onsuccess = event => {
       const cursor = event.target.result;
       if (!cursor) return;
-      if (cursor.key === extraKey) extraMirror = cursor.value;
       if (!recoveryText && String(cursor.key).startsWith(pendingPrefix)) {
         try {
           archive(snapshotKey(pendingPrefix), cursor.value);
@@ -1527,7 +1493,7 @@ function mirrorAttempt(game, origin) {
   }
   const candidate = { ...game, revision: revision + 1, writer: saveWriter,
     mirrorBase: layoutHash(progressOf(storedSave(origin?.raw) || parseSave(base), true)) };
-  mirrorBest(boundedCopy(seal(JSON.stringify(candidate), candidate), candidate), null, journal);
+  mirrorBest(boundedCopy(seal(JSON.stringify(withLater(candidate)), candidate), candidate), null, journal);
 }
 // Reserve room for the primary and .good. Never evict an undecided branch.
 // A full archive takes the same path as a quota error: keep the live game.
@@ -1555,7 +1521,7 @@ function keepConflict(local, remote) {
           covers(local, old.local) && a !== left) replace = key;
     } catch (e) { /* offerConflict quarantines unreadable records */ }
   }
-  const pair = seal(JSON.stringify({ local, remote, branch: saveWriter }), local);
+  const pair = seal(JSON.stringify({ local: withLater({ ...local }), remote: withLater({ ...remote }), branch: saveWriter }), local);
   try {
     archive(replace || snapshotKey(conflictPrefix), pair);
     liveConflict = null;
@@ -1619,6 +1585,11 @@ function mergeGame(base, local, remote) {
       keepConflict(attempt, remote);
     return { result: remote, incoming: true };
   }
+  // Same generation only. A prior claim travels with either choice, but
+  // never combine balances, outfits or the two active boards.
+  const earned = laterEarned(local);
+  addEarned(earned, laterEarned(remote));
+  for (const game of [base, local, remote]) addEarned(game, earned);
   const a = progressOf(base, true), b = progressOf(local, true), c = progressOf(remote, true);
   function merged(incoming) {
     const result = withPreferences(incoming ? remote : local, base, local, remote);
@@ -1686,7 +1657,6 @@ function publish(head, body, floor = 0, check = parseSave(body)) {
     catch (e) { /* the primary is already durable */ }
   }
   const best = keepBest(next, { ...check, revision, writer: saveWriter }, head.best);
-  saveExtra(check, revision);
   // A regressed child can never use the fast path to rotate its parent.
   const parent = head.readable || head.parent;
   const safe = !parent || check.generation > (parent.generation || 0) || covers(check, parent);
@@ -1759,7 +1729,6 @@ function reconcilePending() {
     const head = currentSave();
     protectBranches(head);
     const remote = head.readable ? { ...parseSave(head.body), revision: head.game.revision || 0 } : null;
-    fillJournal(base, local, remote);
     // A compact spare of this exact base is not a competing turn.
     // Recover the full Undo history from the journal when available.
     const compact = !head.stored && remote && local.revision === remote.revision &&
@@ -1925,6 +1894,7 @@ function writeSave(head, body) {
   const next = head.stored && merged === head.body ? saveOrigins.get(head.game) : publish(head, merged, origin?.revision);
   S.legacyChapterStickers = Math.max(S.legacyChapterStickers, result.legacyChapterStickers);
   if (incoming) { savePending = true; return false; }
+  addEarned(S, laterEarned(result));
   const previousHero = S.hero, previousName = madeCat(S.hero)?.name;
   for (const key of [...preferences, ...outfit]) {
     if (sameValue(S[key], local[key])) S[key] = result[key];
