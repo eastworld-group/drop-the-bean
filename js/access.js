@@ -1,4 +1,8 @@
 "use strict";
+if (window.beanStartup) {
+  if (window.beanStartup.parts) window.beanStartup.parts.add("access");
+  else window.beanStartup.failed = true; // a v47 core cannot use this script
+}
 /* Drop the Bean: keyboard, switch and screen-reader controls.
    Back always takes the safe way out. In particular, a note's Done
    callback may replay a level, and a save choice has no Cancel button. */

@@ -8,7 +8,8 @@
 function checkRelease() {
   if (typeof location === "undefined") return true; // offline drawing tools have no document URL
   const url = new URL(location.href), retry = "bean-retry";
-  const mixed = !window.beanStartup || typeof GAME_VERSION === "undefined" || GAME_VERSION < 47 ||
+  const mixed = !window.beanStartup || typeof GAME_VERSION === "undefined" || GAME_VERSION !== 48 ||
+    !["access", "screens", "notes", "room"].every(id => window.beanStartup.parts?.has(id)) ||
     typeof welcomePending === "undefined" || (window.LEVELS && !window.V46_SLOTS);
   if (mixed) {
     if (!url.searchParams.has(retry)) {
@@ -31,6 +32,7 @@ if (!checkRelease()) {
   throw Error("Incomplete game files");
 }
 
+if (window.beanStartup) window.beanStartup.main = GAME_VERSION;
 let canvasLeft = 0;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -624,7 +626,7 @@ function recoveryHead() {
     readOnlyTurn();
     return currentSave();
   } catch (e) {
-    const readable = storedSave(mirrorRaw);
+    const readable = storedSave(mirrorRaw) || storedSave(mirror47);
     if (readable) return { readable, game: unpackSave(readable, null, true) };
   }
 }
@@ -633,11 +635,21 @@ function openSavedGame() {
   if (checkMessage) drawCheckingSave("Checking your save…");
   let reading = false, free = false, waitingLock = false;
   checkingMirror = true;
-  mirrorBest(null, () => {
+  let outstanding = 2;
+  function checked() {
+    if (--outstanding) return;
+    // An archive-only board can arrive after provisional play has begun.
+    if (levelsReady && !window.BOARDS46 && [mirror47, mirrorRaw, ...pending47.values()].some(needsBoards46))
+      return loadBoards46(finishRead);
+    finishRead();
+  }
+  function finishRead() {
     checkingMirror = false;
     if (levelsReady) recoverMirror();
     else if (!reading) readTurn();
-  });
+  }
+  readMirror47(checked);
+  mirrorBest(null, checked);
   // Prefer the mirror first: a full phone may have its newest win only
   // there. A stalled mirror may be bypassed only for a verified local turn.
   if (checkingSave) setTimeout(() => {
@@ -667,14 +679,15 @@ function openSavedGame() {
       waitingLock = false;
       if (provisional) return adoptNewSave(true);
       if (!waitingForSave()) return;
-      const turn = legacyTurn();
-      if (!window.BOARDS46 && needsArchive(turn)) return "archive";
+      const turn = legacyTurn(), old = turn47();
+      if (!window.BOARDS46 && needsArchive(turn, old)) return "archive";
       if (checkingMirror) {
         const copy = recoveryHead();
         // A verified v46 primary is still the original until import runs.
-        if (copy?.readable && copy.raw === null && copy.source === turn?.raw) copy.damaged = false;
+        if (copy?.readable && copy.raw === null && (copy.source === turn?.raw || copy.source === old?.raw)) copy.damaged = false;
         return copy?.readable ? { ...copy, provisional: true } : "wait";
       }
+      import47(old);
       const prior = import46(turn);
       if (prior && !saveKeys(pendingPrefix).length) return prior;
       reconcilePending();
@@ -693,7 +706,7 @@ function openSavedGame() {
       }
       if (!head) {
         if (!window.BOARDS46) {
-          let needed = needsBoards46(mirrorRaw);
+          let needed = needsBoards46(mirrorRaw) || needsBoards46(mirror47);
           try { needed ||= needsArchive(legacyTurn()); } catch (e) { /* denied local storage */ }
           if (needed) return loadBoards46(readTurn);
         }
@@ -712,6 +725,7 @@ function openSavedGame() {
   function start(head, readOnly, waiting = false) {
     provisional = waiting;
     levelsReady = true;
+    loadRoomPhoto();
     S = head.game;
     if (head.damaged && head.readable && !readOnly) saveNotice = "Opened your last good save.";
     checkBootSpots(spotVersion);
@@ -844,7 +858,7 @@ function recoverMirror() {
   if (!provisional && (press || screen === "game")) return;
   const fallback = () => {
     if (!saveWarned || overlay || press || screen === "game") return;
-    const copy = storedSave(mirrorRaw);
+    const copy = storedSave(mirrorRaw) || storedSave(mirror47);
     if (copy && (progressOrder(copy, S) === 1 ||
         emptyGame(S) && (copy.generation || 0) === S.generation && (copy.setup || !emptyGame(copy)))) {
       switchIncoming(unpackSave(copy, null));
@@ -866,6 +880,7 @@ function adoptNewSave(underLock = false) {
       // The read-only fallback may itself be a v46 journal. Import the
       // real parent and its receipt before committing any of our turns.
       legacyFallback = null;
+      import47(turn47());
       import46();
       provisional = false;
     }

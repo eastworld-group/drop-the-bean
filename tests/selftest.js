@@ -274,9 +274,11 @@
       check + "\nreturn checkRelease()");
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
-    const win = { beanStartup: {} };
+    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes"]) } };
     assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
-    assert(start(win, location, 47, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
+    assert(!start(win, location, 47, null, [], () => false, {}));
+    assert(!start(win, location, 48, null, [{ id: "kb_twin" }], () => false, {}));
+    assert(start(win, location, 48, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
   }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
@@ -3630,7 +3632,7 @@
           this.reset(this.emptySave(), !!textSize); S.textSize = textSize; draw(); go("mycat"); draw();
           this.reset(this.fullSave(), !!textSize); S.textSize = textSize; S.coins = 52000;
           S.names[S.hero] = "WWWWWWWWWWWW"; S.gift.waiting = 1;
-          if (totalStars() !== 5400) fail("finished fixture");
+          if (totalStars() !== 6600) fail("finished fixture");
           draw(); sheet("today"); sheet("settings"); sheet("more");
           goTab("mycat"); draw(); catTab = "outfits"; draw();
           openShop(); draw(); sheet("filter"); shopSelect(shopList("hat")[0]); draw();
@@ -5022,11 +5024,15 @@
       check(KEEPSAKES.filter(it => roomOwns(it.id)).length === 5, "returning player");
       this.frames(1);
       homeUI.today.onTap(); this.frames(1, .4); buttons.find(b => b.label === t("keepsakes")).onTap(); this.frames(1, .4); overlay = null;
+      // A separate phone earns each reward in order. Removing earned stars
+      // from the returning player correctly triggers best-save recovery.
+      this.reset(this.emptySave());
+      S.stars[249] = S.stars[699] = 1;
       const coins = S.coins;
       let visits = 0;
       for (const [i, it] of KEEPSAKES.entries()) {
         const { id, spot, level } = it;
-        check(it.n === (i < 11 ? 154 + i : 177 + i - 11) && level === it.level, id + " number");
+        check(it.n === (i < 11 ? 154 + i : 177 + i - 11) && level === (i < 11 ? 800 + i * 100 : i === 11 ? 2000 : 2200), id + " number");
         delete S.stars[level - 1];
         openShop(); shopFilter(ROOMS[roomOfSpot(spot)].id);
         const q = shopList(S.shop.filter).find(q => q.id === id);
@@ -5034,11 +5040,13 @@
         shopAction(id);
         check(!overlay && !roomOwns(id), id + " for sale");
         S.roomView = roomOfSpot(spot); go("room"); openPicker(spot);
+        const previous = roomPut(spot);
         pickThing(spot, id); pickThing(spot, id);
-        check(overlay.kind === "roompick" && !roomPut(spot) && roomShow(spot) === id, id + " locked preview");
+        check(overlay.kind === "roompick" && roomPut(spot) === previous && roomShow(spot) === id, id + " locked preview");
         S.stars[level - 1] = 1;
         pickThing(spot, id); closePicker(); decorating = false;
         check(shopOwned(q) && shopUsing(q) && roomPut(spot) === id, id + " placement");
+        check(loadSave().room.put[spot] === id && readCode(makeCode()).room.put[spot] === id, id + " saved before replacement");
         this.frames(1);
         if (petSpots().includes(spot)) {
           const hit = buttons.find(b => b.visit === spot);
@@ -5049,12 +5057,13 @@
       check(visits >= 3 && S.coins === coins && !S.room.own.length, "visits or cost");
       const code = makeCode(), raw = localStorage.getItem(SAVE_KEY);
       this.reset(raw);
-      for (const it of KEEPSAKES) check(roomPut(it.spot) === it.id, it.id + " reload");
+      const placed = new Map(KEEPSAKES.map(it => [it.spot, it.id]));
+      for (const [spot, id] of placed) check(roomPut(spot) === id, id + " reload");
       this.reset(this.emptySave());
       const copy = readCode(code);
-      for (const it of KEEPSAKES) check(copy.room.put[it.spot] === it.id, it.id + " backup");
+      for (const [spot, id] of placed) check(copy.room.put[spot] === id, id + " backup");
       const data = JSON.parse(new TextDecoder().decode(unb64(findCode(code))));
-      check(!unpackBits(data.rm, 165).length, "saved keepsake ownership");
+      check(!unpackBits(data.rm, 179).length, "saved keepsake ownership");
       data.s = ""; data.rm = packBits(KEEPSAKES.map(it => it.n));
       const body = b64(new TextEncoder().encode(JSON.stringify(data)));
       const forged = readCode("BEAN-" + body + "-" + codeSum(body));
@@ -5180,9 +5189,10 @@
     const playNames = Object.keys(playChecks).concat(Object.keys(softBedChecks)), saveNames = Object.keys(saveFixChecks);
     const screenCount = combos * (screenTests.length + screenTests.newKinds.length + picks.length + 1)
       + 4 * sizes.filter(([w]) => [320, 375, 430].includes(w)).length;
-    planned = N + LEVELS.filter(l => l.hint).length + 16 /* data */ + 21 /* codes */ + saveNames.length
+    const dataCount = 18;
+    planned = N + LEVELS.filter(l => l.hint).length + dataCount + 21 /* codes */ + saveNames.length
       + screenCount + 3 /* shop and notices */ + playNames.length + soundFiles.length + 2 /* playback */ + 6 /* safety */;
-    if (part) planned = 2 + (part === 1 ? N + LEVELS.filter(l => l.hint).length + 16 + 2 :
+    if (part) planned = 2 + (part === 1 ? N + LEVELS.filter(l => l.hint).length + dataCount + 2 :
       part === 2 ? 21 + saveNames.length + 3 + playNames.length + 1 : part === 10 ? soundFiles.length + 3 : screenCount);
     foundNote = "Found in the code: screens " + screens.join(", ") + ". Cards " + kinds.join(", ") + ". " +
       "Levels drawn in every state: " + picks.map(p => (p.i + 1) + " (" + p.why + ")").join(", ") + ".";
@@ -5537,7 +5547,7 @@
     // Pin the result of matching each shipped board to its current or
     // archived layout. Each entry is [zero-based destination, fresh board].
     const catalog = g.ev(`(() => {
-      const routes = LEVELS.map((l, i) => {
+      const routes = LEVELS.slice(0, 1800).map((l, i) => {
         const j = movedSpots.get(i) ?? i;
         return [j, !!LEVELS[j]?.refit];
       });
@@ -5548,7 +5558,7 @@
             two === best + Math.max(8, Math.ceil(best * .75));
         })];
     })()`);
-    record("data", "All 1,800 v46 Continue destinations and replacements", N === 1800 && catalog[0] === 1349155639 ? null : "changed v46 table");
+    record("data", "All 1,800 v46 Continue destinations and replacements", N === 2200 && catalog[0] === 1349155639 ? null : "changed v46 table");
     record("data", "Level 1226 stays exactly where she left it", catalog[1] === 1137232049 ? null : "changed active board");
     record("data", "Every puzzle keeps its extra steps for three and two stars", catalog[2] ? null : "changed star marks");
   }

@@ -1,4 +1,8 @@
 "use strict";
+if (window.beanStartup) {
+  if (window.beanStartup.parts) window.beanStartup.parts.add("notes");
+  else window.beanStartup.failed = true; // a v47 core cannot use this script
+}
 /* ==================================================================
    DROP THE BEAN - love notes: one short note for each chapter.
 

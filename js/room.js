@@ -1,4 +1,8 @@
 "use strict";
+if (window.beanStartup) {
+  if (window.beanStartup.parts) window.beanStartup.parts.add("room");
+  else window.beanStartup.failed = true; // a v47 core cannot use this script
+}
 /* ==================================================================
    DROP THE BEAN - room: her cats' own room, decorated with coins.
    One cozy room with 16 spots (the list is ROOM_SPOTS in core.js).
@@ -305,7 +309,6 @@ async function loadRoomPhoto() {
     if (request === photoRequest) { roomPhoto = img; roomPhotoData = data; }
   } catch (e) { /* A missing or unreadable picture leaves the frame empty. */ }
 }
-loadRoomPhoto();
 
 function cropRoomPhoto(img) {
   const w = img.naturalWidth, h = img.naturalHeight, side = Math.min(w, h);
@@ -864,21 +867,42 @@ const THINGS = {
     ctx.fillStyle = "#FFFFFF"; ctx.globalAlpha = 0.5 + 0.5 * Math.abs(wob(2.2)); twinkle(-20, -26, 4); twinkle(22, -6, 3); ctx.globalAlpha = 1;
   },
   s_sunrise: () => {
-    // A tiny sunrise bookend: one rounded sun over two quiet hills.
-    rr(-34, -30, 68, 30, 7); fs("#F7D998", "#AA7345", 2);
-    rr(-28, -24, 56, 20, 4); fs("#B9DCEB", "#AA7345", 1.5);
-    oval(0, -12, 9, 9); fs("#FFB55C", "#C47A42", 1.3);
-    ctx.beginPath(); ctx.moveTo(-27, -8); ctx.quadraticCurveTo(-13, -23, 1, -9); ctx.quadraticCurveTo(14, -21, 28, -7); ctx.lineTo(28, -4); ctx.lineTo(-27, -4); ctx.closePath(); fs("#8FBEAA");
-    rr(-38, 1, 76, 7, 3); fs("#C98E58", "#8A5A2E", 2);
+    // A little brass clock with the first rays of morning behind it.
+    const brass = "#AD592B", teal = "#316574";
+    for (let i = -3; i <= 3; i++) {
+      ctx.save(); ctx.translate(0, -21); ctx.rotate(i * .48);
+      rr(-2, -27, 4, 8, 2); fs("#FFD468", brass, 1.5); ctx.restore();
+    }
+    oval(0, -21, 18, 18); fs("#FFAD44", brass, 2.4);
+    oval(0, -21, 14, 14); fs("#FFF4CA", "#DA7C32", 1.6);
+    for (const d of [-1, 1]) {
+      oval(11 * d, -21, 1.4, 1.4); fs(brass);
+      oval(0, -21 + 11 * d, 1.4, 1.4); fs(brass);
+    }
+    line([[-5, -16], [0, -21], [0, -29]], teal, 2.5);
+    oval(0, -21, 2.5, 2.5); fs("#F87968", brass, 1);
+    rr(-21, -7, 42, 7, 3); fs("#79C7BD", teal, 2);
+    line([[-15, -4], [9, -4]], "#D9FFF3", 1.5);
   },
   p_morning: () => {
-    picFrame("#F6D486", "#9A633D", "#D8EDF0");
+    // Her own cat, awake in the meadow opposite the sleeping moon portrait.
+    picFrame("#FFCB80", "#964F37", "#FFE4AD");
     ctx.save(); rr(-29, -21, 58, 42, 4); ctx.clip();
-    oval(17, -12, 8, 8); fs("#FFD36E");
-    poly([[-30, 10], [-9, -5], [5, 8], [16, -1], [31, 11], [31, 24], [-30, 24]]); fs("#9FC6A0");
-    drawCat(0, 7, 31, "k", { still: true, breathe: 1, noShadow: true });
+    oval(15, -10, 12, 12); fs("#FFAD54");
+    oval(15, -10, 9, 9); fs("#FFF5AB");
+    oval(-19, -11, 13, 3); fs("#FFFAE8");
+    oval(-16, -13, 6, 4); fs("#FFFAE8");
+    oval(-20, 14, 43, 17); fs("#82C6BE");
+    oval(20, 21, 41, 19); fs("#489784");
+    drawCat(-4, 4, 43, S.hero, { wake: 1, still: true, breathe: 1, noShadow: true });
+    for (const x of [-23, 16, 24]) {
+      const y = x === 16 ? 16 : 11;
+      line([[x, y], [x, 22]], "#C2E690", 1.7);
+      heartPath(x, y, 10); fs("#FF858B", "#FFF2BB", 1.4);
+    }
     ctx.restore();
-    for (const x of [-33, 33]) oval(x, 0, 2, 2), fs("#FFF4CB");
+    for (const x of [-34, 34]) for (const y of [-26, 26]) { oval(x, y, 2, 2); fs("#FFF2BC"); }
+    starPath(0, 26, 6, .62); fs("#FFEC7F", "#BA642C", 1.5);
   },
 };
 
@@ -1245,7 +1269,7 @@ function bedSquash(m, id) {
   ctx.scale(width * (1 + sink * .3), 1 - sink);
 }
 // Some things are much smaller than their spot: they get a closer frame in the picker.
-const PREVIEW_BOX = { s_music: [-32, -50, 66, 54], s_sunrise: [-42, -34, 84, 44], p_morning: [-40, -32, 80, 64], b_quilt: [-46, -43, 92, 46],
+const PREVIEW_BOX = { s_music: [-32, -50, 66, 54], s_sunrise: [-30, -51, 60, 54], p_morning: [-40, -32, 80, 64], b_quilt: [-46, -43, 92, 46],
   y_plume: [-23, -44, 46, 48], c_sun: [-38, -31, 76, 38], m_moon: [-32, -126, 64, 132],
   kb_duck: [-31, -36, 62, 40], gy_bubbles: [-30, -42, 50, 46], gpt_berry: [-27, -62, 54, 66],
   r_small: [-40, -108, 80, 112], r_tall: [-44, -210, 88, 214], s_books: [-48, -42, 96, 46], s_jar: [-48, -46, 96, 50],
@@ -2306,7 +2330,7 @@ function petToy(p, t, amt) {
 const shelfOrigin = { x: 0, y: 0 }, stillShelf = { point: {} };
 function petShelf(sp, id, t, amt, out = stillShelf) {
   const shelf = sp === "shelf", space = 1 - petEase(roomFit);
-  const offset = (shelf ? (id === "s_jar" ? -8 : -21) : 9) * space;
+  const offset = (shelf ? (id === "s_jar" ? -8 : id === "s_sunrise" ? -27 : -21) : 9) * space;
   const a = SPOT_AT[sp], age = Math.max(0, t - PET_NUDGE);
   const angle = (shelf ? -1 : 1) * 0.16 * amt * Math.sin(age * 15) * Math.exp(-age * 3.4);
   const x = shelf ? (id === "s_books" ? 45 : id === "s_jar" ? 14 : id === "s_trophy" ? 14 : id === "s_sky" || id === "s_jam" ? 28 : 12)
@@ -4327,7 +4351,7 @@ function drawRoomPick() {
   leftLabel(d.style ? t("style") : t("rs_" + spot), side + 20, y + 25, 20, textW - (preview ? 86 : 0), INK);
   if (trying || roomTry?.spot !== spot) {
     const level = trying && roomItem(roomTry.id)?.level;
-    const tip = level ? t("keep_wait", level) : trying ? t("try_buy") : spot === "pic" && roomPut(spot) !== "p_lullaby" ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
+    const tip = level ? t("keep_wait", level) : trying ? t("try_buy") : spot === "pic" && !roomItem(roomPut(spot))?.level ? t("photo_local") : d.style && !now ? t("style_mix") : t("try_tip");
     o.detail = (trying && trial ? trial + ". " : "") + tip;
     label(tip, side + 20, y + 49, 14, trying ? "#9C3A00" : SOFT, 800, "left", textW);
   }

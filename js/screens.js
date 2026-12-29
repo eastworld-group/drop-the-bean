@@ -1,4 +1,8 @@
 "use strict";
+if (window.beanStartup) {
+  if (window.beanStartup.parts) window.beanStartup.parts.add("screens");
+  else window.beanStartup.failed = true; // a v47 core cannot use this script
+}
 /* ==================================================================
    DROP THE BEAN - screens: home with the level pages, the game,
    My cat, Shop, and the pop-up cards.
@@ -1714,7 +1718,7 @@ function todayItems(expanded = false) {
   }
   homeUI.ready = !dailyDone();
   if (homeUI.ready)
-    items.push({ text: t("daily"), icon: "nap", action: playDaily, ready: !!(nextUnsolved() || S.stars[0] || existingDaily(todayKey()) >= 0) });
+    items.push({ text: t("daily"), icon: "nap", action: playDaily, ready: !!(S.stars[0] || Object.keys(S.stars).some(i => LEVELS[i]) || existingDaily(todayKey()) >= 0) });
   if (goal) {
     const left = shopPrice(goal) - S.coins;
     items.push({ text: goal.name + (left > 0 ? " · " + left + " more" : " · Ready"), icon: "goal", ready: left <= 0,
@@ -1769,7 +1773,7 @@ function drawToday() {
   pillButton(x + 20, end - 64, w - 40, 44, t("done"), () => { overlay = null; }, true);
 }
 function drawHome() {
-  const ui = homeUI, next = ui.next = nextUnsolved(), all = !!LEVELS.length && next === 0 && !!S.stars[0], spot = S.spot;
+  const ui = homeUI, next = ui.next = nextUnsolved(), all = !!S.stars[next], spot = S.spot;
   const { playH, playY, lineY, todayY, stageTop, stageH, cs, cx, cushY, catY } = homeStage();
   const wide = shortWide(), mid = wide ? W * .74 : cx, w = Math.min(360, (wide ? W * .52 : W) - 40), x = mid - w / 2;
   const list = todayItems(), item = list.find(it => it.ready || it.next) || list[0];
@@ -3231,16 +3235,17 @@ function drawChapters() {
     if (!down) { rr(rx, y + 4, rw, h, 18); ctx.fillStyle = mine ? "#D4620A" : "#8FB4E3"; ctx.fill(); }
     rr(rx, y + down, rw, h, 18); ctx.fillStyle = mine ? "#FFF0B3" : "#FFFFFF"; ctx.fill();
     if (mine) { ctx.strokeStyle = "#FF8A1F"; ctx.lineWidth = 3; ctx.stroke(); }
-    chapterSwatch(n, rx + 8, y + 7 + down, h - 14);
-    const [got, max] = chapterStars(n), tx = rx + h + 6, starsW = 84;
-    const room = rw - h - starsW - 14;
+    const compact = rw < 324, swatch = compact ? 34 : h - 14, starsW = compact ? 70 : 84;
+    chapterSwatch(n, rx + 8, y + (h - swatch) / 2 + down, swatch);
+    const [got, max] = chapterStars(n), tx = rx + swatch + 20;
+    const room = rx + rw - starsW - tx - 4;
     const season = n >= 72 ? " · " + (n < 80 ? "Storybook Nights" : "Morning Light") :
       n >= 66 && n < 72 ? " · Sweet Dreams" : n >= 60 && n < 66 ? " · Bunk Beds" : "";
     leftLabel(t("chapter_n", n + 1) + (mine ? (room < 180 ? " · Here" : ".  " + t("you_here")) : room < 200 ? "" : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterTitle(n), tx, y + 38 + down, 16, room, INK);
-    const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom);
-    if (bottom - top >= MIN_TAP) buttons.push({ x: rx, y: top, w: rw - (chestReady(n) ? starsW : 0), h: bottom - top, label: t("chapter_n", n + 1) + ", " + chapterTitle(n) + ", " + t("stars_of", got, max), onTap: () => { page = n; go("levels"); } });
-    if (chestReady(n)) {                                    // 3 stars on all 25: a treasure chest waits here
+    const top = Math.max(y, box.top), bottom = Math.min(y + h + 4, box.bottom), ready = got === max && !S.chests.includes(n);
+    if (bottom - top >= MIN_TAP) buttons.push({ x: rx, y: top, w: rw - (ready ? starsW : 0), h: bottom - top, label: t("chapter_n", n + 1) + ", " + chapterTitle(n) + ", " + t("stars_of", got, max), onTap: () => { page = n; go("levels"); } });
+    if (ready) {                                            // 3 stars on all 25: a treasure chest waits here
       const cx = rx + rw - starsW / 2, cy = y + h / 2 + down;
       drawChest(cx, cy + 4, 34, false);
       label(t("open_chest"), cx, cy + 22, 14, "#9C3A00", 800);
@@ -4054,6 +4059,7 @@ function winNews(o) {
   if (summary) news.push(summary);
   // Every milestone also gives a helper on its first clear only.
   const item = o.gift && KEEPSAKES.find(it => it.level === levelIndex + 1);
+  if (o.golden && levelIndex >= 1800) news.push(t("level", levelIndex + 1) + " · Double coins");
   if (item) news.push(t("keep_won", t("ri_" + item.id), t("room_" + roomOfSpot(item.spot))));
   if (o.unlocked) news.push(t("new_cat", CATS[o.unlocked].name));
   if (o.room) news.push(t("new_room", t("room_" + o.room)));
@@ -4308,11 +4314,14 @@ function drawCardContents(o) {
     ctx.translate(W / 2 - 20 * (1 - beat.u), y + 16 - 5 * beat.arc);
     ctx.scale(beat.scale, beat.scale);
     rr(-100, -10, 200, 21, 11); fs("#FFF0C6");
+    if (o.golden) for (const side of [-1, 1]) levelCrown(side * 113, 0, 9);
     label(o.party ? t("chapter_n", pageOf(levelIndex) + 1) + " complete!" : "Chapter note unlocked", 0, 0, 14, "#98500F", 800);
     glints(0, 0, 100, 13, elapsed - REWARD_LAND, 6, 5, 0.20);
     ctx.restore();
   }
-  label(win ? t("win") : t("lose"), W / 2, y + (banner ? 48 : trim ? 24 : 42), trim ? 24 : 28, win ? INK : "#50588E", 900);
+  const finale = win && o.golden && levelIndex >= 1800;
+  fitLabel(finale ? chapterTitle(pageOf(levelIndex)) : t(win ? "win" : "lose"), W / 2,
+    y + (banner ? 48 : trim ? 24 : 42), finale ? 24 : trim ? 24 : 28, cw - 22, win ? INK : "#50588E", 900);
 
   const bw = cw - 56;
   if (win) {
