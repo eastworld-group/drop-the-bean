@@ -6,11 +6,13 @@ This checkout starts with the shipped v48 boards. Rebuild the manifest and rerun
 
 ## Picture wins
 
-The last tuck pays and saves in `finish` as before. During the existing one-second picture pause, the prints fade into one flat drawing from 0.07 to 0.49 seconds. Calm uses the same fade. Tapping skips to the ordinary card. Every 25th level and archived Continue boards keep the original finish.
+The last tuck pays and saves in `finish` as before. During the existing one-second picture pause, the prints fade into one flat drawing from 0.07 to 0.49 seconds. Calm uses the same fade. Tapping skips to the ordinary card. Every 25th level and archived Continue boards keep the original finish. Each win prepares at most one picture canvas. Bad entries, unavailable drawing contexts and drawing errors leave the original prints and card timing in place for that win.
 
-`tools/picture-subjects.json` is provisional until the new board set arrives. Keys are one-based level numbers. Each entry gives a subject and a zero-based rectangle in cells, ordered by column, row, width and height. Replace the file alongside the final boards. The manifest tool embeds the table in `js/board-art.js` and leaves out chapter endings. Run the picture review again after replacing it. Labels marked “preview” show drawings without an assigned board on a sample tray.
+`tools/picture-subjects.json` is provisional until the new board set arrives. Keys are one-based level numbers. Each entry gives a subject and a zero-based rectangle in cells, ordered by column, row, width and height. The 22 null subjects are retired patterns on the shipped v48 boards. They keep their prints. The build rejects null subjects on a replacement catalog. Replace the file alongside the final boards. The manifest tool embeds the table in `js/board-art.js` and leaves out chapter endings. Run the picture review again after replacing it. Labels marked “preview” show drawings without an assigned board on a sample tray.
 
-For a changed level above 1800, the manifest tool adds the exact v48 map to the existing on-demand Continue file. The game checks the archive before using it. Continue keeps the old attempt and Undo history. A new attempt uses the current map. An invalid old position gets a fresh board with a notice and keeps earned rewards.
+Levels 1801–2200 use value 3 in the existing attempt version field. A changed wall can leave every remaining cat and bed valid in the wrong puzzle. The v48 loader's version check excludes these older attempts from Continue and Daily, even when a parked copy returns. Starting the level gives the new board with all earnings and items kept. The loader can still carry an unplayable record as it did in v48. Levels 1–1800 keep their old versions. The 346 Continue maps in `js/boards-46.js` are unchanged.
+
+Save writing, replay and recovery notices follow v48. A slow IndexedDB read can still show “Opened your last good save.” With IndexedDB denied and too little space for a pending turn, closing before the writer finishes can leave the last move to replay. The quota test charges two bytes per UTF-16 code unit. It checks both the interrupted and completed writer against the shipped game.
 
 Progress lives on the player's device. In **Settings › More › Name and saving**, copy the BEAN- code and keep it somewhere safe. GitHub has no copy of the player's save.
 
@@ -37,7 +39,7 @@ Clone the repository with Git. In the game folder, run `python3 -m http.server 8
 
 ## Check a release
 
-Use Node.js with `@napi-rs/canvas` on `NODE_PATH`. Keep Git history for the shipped writers at `d574fa4`, `7d8a850` and `2abf221`. Match `GAME_VERSION` in `js/core.js`, the release check in `js/main.js` and `CACHE` in `sw.js`. Add new game files to `FILES`. After the last game edit, run the manifest tool. It checks the 1,800 shipped boards and solutions, the Continue table and all 2,200 layouts, then updates the catalog and archive IDs, drawings table, manifest and worker pin together. Repeating it should produce identical bytes.
+Use Node.js with `@napi-rs/canvas` on `NODE_PATH`. Keep Git history for the shipped writers at `d574fa4`, `7d8a850` and `2abf221` and the draft at `7f061fd`. Match `GAME_VERSION` in `js/core.js`, the release check in `js/main.js` and `CACHE` in `sw.js`. Add new game files to `FILES`. After the last game edit, run the manifest tool. It checks the 1,800 shipped boards and solutions, the Continue table and all 2,200 layouts, then updates the catalog ID, drawings table, manifest and worker pin together. Repeating it should produce identical bytes.
 
 ```sh
 for file in js/*.js tools/*.js tests/*.js levels-data.js sw.js; do node --check "$file" || exit 1; done
@@ -48,7 +50,7 @@ node tools/check-catanim.js
 node tools/check-saves.js 1 200
 node tools/check-saves.js --mixed 1 1000
 node tools/check-saves.js --midpoints
-node tools/check-saves.js --midpoints48
+node tools/check-saves.js --fresh48
 node tools/check-saves.js --upgrade
 node tools/check-saves.js --damage 1 500
 node tools/check.js
@@ -56,6 +58,8 @@ node tools/quality.js
 node tests/selftest.js
 ```
 
-The upgrade suite runs the shipped 46, 47 and 48 writers. It compares 47, 48 and 49 storage byte for byte at level 1226 after move 29, a Bell purchase and half a Daily, settings changes and a pending win. It interrupts the final moves and chapter 81 payout at every write, checks both lock orders, branch selection, delayed mirrors, stale data and restores, and rejects mixed scripts. It finishes a half-played v48 board after two launches, using a replacement in memory if the layouts are still identical. A healthy pending move must open quietly while IndexedDB catches up.
+The upgrade suite runs the shipped 46, 47 and 48 writers. It compares 47, 48 and 49 storage byte for byte at level 1226 after move 29, a Bell purchase and half a Daily, settings changes and a pending win. It interrupts the final moves and chapter 81 payout at every write, checks both lock orders, branch selection, delayed mirrors, stale data and restores, and rejects mixed scripts. It compares low-space wins at 1230 and 1803, mirror recovery and failed drawings with v48. It plays through 48 → 49 → 48 → 49 and 48 → 47 → 49 at 1230. It checks later rewards and a fresh start after 48 → 47 → 49 at 1803.
+
+`--fresh48` opens all 400 v48 midpoints from campaign, Daily and parked saves against draft `7f061fd` in memory. It also tests a wall change that passes ordinary snapshot validation. After the level merge run `node tools/check-saves.js --fresh48 1801 2200 local` to test the actual release boards. A Git revision can replace `local`.
 
 Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.

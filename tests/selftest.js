@@ -274,7 +274,7 @@
       check + "\nreturn checkRelease()");
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
-    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes", "board49"]) } };
+    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes", "board49", "play49"]) } };
     assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
     assert(!start(win, location, 47, null, [], () => false, {}));
     assert(!start(win, location, 49, null, [{ id: "kb_twin" }], () => false, {}));
@@ -4613,7 +4613,7 @@
   /* ----- Joined Continue: both a new slot and a different map ----- */
   Object.assign(saveFixChecks, {
     joinedContinue() {
-      if (!usableBoards46() || Object.keys(window.BOARDS46).length !== 346 + REPLACED48.size) return "missing Continue maps";
+      if (!usableBoards46() || Object.keys(window.BOARDS46).length !== 346) return "missing Continue maps";
       const from = 1252, to = 1254, map = window.BOARDS46[to + 1];
       if (movedSpots.get(from) !== to) return "wrong destination";
       const p = { ...freshSpot({ daily: false }, from, map), version: 0, layout: undefined };

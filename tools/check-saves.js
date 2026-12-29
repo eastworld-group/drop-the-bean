@@ -311,40 +311,72 @@ function midpoints(first = 1, last = 1800) {
   }
   console.log({ first, last, moved, replaced, both, swipes, bells });
 }
-// Keep this separate from the v46 reordering test. The v48 destinations
-// stay put. Only the Continue map can change under the same level number.
-function midpoints48(first = 1801, last = 2200) {
-  const before = new Map(), after = new Map();
-  const old = tab(storage(before), Math.random, undefined, legacy48), now = tab(storage(after));
-  const init = "window.oldRoutes = " + legacy48("tools/solutions.json") + ";";
-  old(init);
-  now(init + "loadBoards46(() => {});");
-  const key = old("SAVE_KEY");
-  let archived = 0;
-  for (let n = first; n <= last; n++) {
-    before.clear(); after.clear();
+// Swap only the catalog and its boot checksum, in memory. Keep both
+// writers and all storage formats real. Override the ref for later drafts.
+function catalog49(draft) {
+  const data = draft("levels-data.js");
+  const levels = vm.runInNewContext(data+";window.LEVELS",{window:{}});
+  const hash = legacy48("js/core.js").match(/function layoutHash\(value\) \{[\s\S]*?\n}/)[0];
+  const id = vm.runInNewContext(hash+";layoutHash(levels)>>>0",{levels});
+  return source => path => path === "levels-data.js" ? data : path === "js/core.js" ?
+    source(path).replace(/const CATALOG_ID = \d+;/,"const CATALOG_ID = "+id+";") : source(path);
+}
+function fresh48(first = 1801, last = 2200, ref = "7f061fd") {
+  const draft = ref==="local" ? load : release(ref);
+  const catalog = catalog49(draft), before = new Map(), after = new Map();
+  const old = tab(storage(before), Math.random, undefined, legacy48);
+  const reference = tab(storage(after), Math.random, undefined, catalog(legacy48));
+  const now = tab(storage(after), Math.random, undefined, catalog(load));
+  const routes = JSON.parse(draft("tools/solutions.json"));
+  const key = old("SAVE_KEY"), accepted = {spot:0,dailySpot:0,preservedSpots:0};
+  old("window.routes = "+legacy48("tools/solutions.json"));
+  const versions = "JSON.stringify(LEVELS.slice(0,1800).map((_,i)=>spotVersion(i)))";
+  assert.equal(now(versions),old(versions));
+  // A wall removed away from the cats is a different board that
+  // still passes cleanSpot. Exercise the real fallback as well.
+  const shipped = catalog49(legacy48);
+  const compatible = [legacy48,load].map(source => tab(storage(after), Math.random, undefined,shipped(source)));
+  const removeWall = `const level49=LEVELS[1800], row49=level49.map.findIndex(r=>r.includes("#"));
+    level49.map[row49]=level49.map[row49].replace("#",".");`;
+  for(const open of compatible) open(removeWall);
+  const reopen = 'boardVersion=null; S=loadSave(); checkBootSpots(spotVersion);';
+  for (let n=first; n<=last; n++) {
+    before.clear();
     old(`S=loadSave(); S.setup=S.peekGift=true; S.coins=777; S.stars[1225]=3; S.sound=S.music=false;
+      S.notes=[87]; S.chests=[87]; S.pu.bell=5; S.daily.day=todayKey(); S.daily.pick=${n-1};
       startLevel(${n-1},false,false,true); overlay=null;
-      for(const [id,r,c] of oldRoutes[levelIndex].slice(0,Math.floor(oldRoutes[levelIndex].length/2))) {
+      for(const [id,r,c] of routes[levelIndex].slice(0,Math.floor(routes[levelIndex].length/2))) {
         pushUndo(snapshot());
         if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("v48 move at " + (levelIndex+1));
       }
-      saveProgress();`);
-    const raw = before.get(key), spot = JSON.parse(raw).spot;
-    after.set(key,raw);
-    const g = JSON.parse(now(`S=loadSave(); checkBootSpots(spotVersion); S.calm=true; S.music=S.sound=false;
-      save(); S=loadSave(); JSON.stringify(S)`));
-    assert.deepEqual(g.spot.board,spot.board,"position "+n);
-    assert.deepEqual(g.spot.undo,spot.undo,"Undo "+n);
-    assert.equal(g.coins,777); assert.equal(g.stars[1225],3);
-    archived += +!!g.spot.original;
-    assert(now(`resumeSpot(); overlay=null;
-      for(const [id,r,c] of oldRoutes[levelIndex].slice(slides))
-        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("old map "+(levelIndex+1));
-      overlay.kind==="win" && S.stars[levelIndex]===3 && S.stars[1225]===3 &&
-        S.coins===777+overlay.coins && !loadSave().spot`),"v48 win "+n);
+      saveProgress(); window.midpoint=S.spot;`);
+    assert(old("midpoint.board.slides>0 && midpoint.level==="+(n-1)));
+    for (const slot of Object.keys(accepted)) {
+      if (slot==="dailySpot") old("delete S.spot; S.dailySpot={...midpoint,daily:true,day:todayKey()};save()");
+      if (slot==="preservedSpots") old("delete S.dailySpot; S.preservedSpots=[midpoint];save()");
+      const raw = before.get(key), written = JSON.parse(raw);
+      assert(written[slot] && written.later[slot==="dailySpot"?"dailySpot":"spot"]);
+      const check = 'JSON.stringify((({spot,dailySpot,preservedSpots,...rest})=>rest)(S))';
+      const expected = old("S=loadSave();"+check);
+      assert(old("!!(S.spot||S.dailySpot)"),slot+" invalid fixture "+n);
+      if(n===1801) {
+        after.clear(); after.set(key,raw);
+        assert(compatible[0](reopen+"!!(S.spot||S.dailySpot)"),slot+" collision");
+        assert(compatible[1](reopen+"!S.spot && !S.dailySpot"),slot+" wrong map");
+      }
+      after.clear(); after.set(key,raw);
+      accepted[slot] += +reference(reopen+"!!(S.spot||S.dailySpot)");
+      after.clear(); after.set(key,raw);
+      assert.deepEqual(JSON.parse(now(reopen+check)), JSON.parse(expected), slot+" progress "+n);
+      assert(now("!S.spot && !S.dailySpot && !saveBlocked"), slot+" stale "+n);
+      assert(now(`screen="home"; startLevel(${n-1},${slot==="dailySpot"}); overlay=null;
+        L===LEVELS[${n-1}] && slides===0 && !undoStack.length`), slot+" fresh "+n);
+      if(slot==="spot") assert(now(`for(const [id,r,c] of ${JSON.stringify(routes[n-1])})
+        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("new route "+(levelIndex+1));
+        overlay?.kind==="win" && S.coins===777+overlay.coins && S.stars[levelIndex]===3`), "win "+n);
+    }
   }
-  console.log({first,last,archived});
+  console.log({ref,first,last,accepted});
 }
 const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
   S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
@@ -720,6 +752,124 @@ async function mixed(first = 1, last = 1000) {
     } catch (e) { throw Error(JSON.stringify(trace)+" "+e.message); }
   }
   console.log("Mixed", first, last, {normal, forks, cuts});
+}
+
+// Compare the outcome of each cut with the shipped writer on the same
+// puzzle. Charge two bytes per UTF-16 unit, including keys and spares.
+function storage48() {
+  const key="dropthebean.save.v3", bytes = data => {
+    let count=0;
+    for(const [k,v] of data) count+=2*(k.length+v.length);
+    return count;
+  };
+  function win(source,i,route,free,kill) {
+    const data=new Map(), s=storage(data), db=database(free?"denied":"present");
+    const a=tab(s,()=>.42,db,source,false,"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    a(setup+`;S.twists=TWISTS.map((_,i)=>i); solutions={${i}:${JSON.stringify(route)}};
+      startLevel(${i});overlay=null;`+stepsTo(route.length-1));
+    db.drain();
+    const limit=bytes(data)+1024*free;
+    const set=s.setItem;
+    s.setItem=function(k,v) {
+      if(bytes(new Map(data).set(k,v))>limit) throw Error("quota");
+      set.call(this,k,v);
+    };
+    if(!free) s.full=true;
+    if(kill) a("navigator.locks={request:()=>new Promise(()=>{})}");
+    assert(a(`doStep(beds.find(b=>b.id===${route.at(-1)[0]}),${route.at(-1).slice(1)});
+      overlay?.kind==="win" && S.stars[levelIndex]===3 && !S.spot`));
+    db.drain();
+    if(kill) assert(a("saveWriters>0"));
+    const cut={warn:a("saveWarned"),pending:a("saveKeys(pendingPrefix).length")};
+    if(!free) {
+      assert(!JSON.parse(data.get(key)).stars[i]);
+      assert(JSON.parse(db.raw).stars[i] || db.attempts.size);
+      s.full=false; s.setItem=set;
+    }
+    const b=tab(s,()=>.42,db,source);
+    return {...cut, ...JSON.parse(b(`JSON.stringify({stars:S.stars[${i}],total:totalStars(),coins:S.coins,pu:S.pu,
+      slides:S.spot?.board.slides,blocked:saveBlocked,warned:saveWarned,notice:saveNotice||toastMsg?.text||""})`))};
+  }
+  const pinned=release("7f061fd"), draft=JSON.parse(pinned("tools/solutions.json"));
+  for(const [n,source,route] of [[1230,x=>x,solutions[1229]],
+      [1803,catalog49(load),solutions[1802]],[1803,catalog49(pinned),draft[1802]]]) {
+    for(const [free,kill] of [[128,false],[256,false],[128,true],[256,true],[0,false]]) {
+      const expected=win(source(legacy48),n-1,route,free,kill);
+      const actual=win(source(load),n-1,route,free,kill);
+      console.log(n,route.length,"moves",free,kill?"kill":"settled",actual.stars||"last move",actual.notice);
+      assert.deepEqual(actual,expected);
+      if(kill && !actual.pending) {
+        assert(actual.warn);
+        assert.equal(actual.slides,route.length-1);
+      } else assert.equal(actual.stars,3);
+      if(!free) assert.equal(actual.notice,"Opened your last good save.");
+    }
+  }
+}
+
+// Reference timing, active buttons and earned rewards come from the
+// shipped game, including the tap during the picture pause.
+function brokenPictures() {
+  function trace(source,fault) {
+    const run=tab(storage(),()=>.42,undefined,source);
+    const result=[];
+    for(const calm of [false,true]) for(const tap of [false,true]) {
+      run(`S.setup=S.peekGift=S.shapesSeen=true; S.calm=${calm};
+        startLevel(1229,false,false,true); overlay=null; fade=0; introT=9; render();
+        for(const [id,r,c] of solutions[levelIndex]) doStep(beds.find(b=>b.id===id),r,c);
+        if(overlay?.kind!=="win") throw Error("win missing");`);
+      if(fault) run(`{
+        const fault="${fault}", entry=PICTURE_MAP[1230], create=document.createElement;
+        const paint=paintPicture, draw=ctx.drawImage;
+        let attempts=0, preparing=false;
+        const prepare=winPicture;
+        winPicture=(...args)=>{
+          preparing=true;
+          try { return prepare(...args); } finally { preparing=false; }
+        };
+        if(fault==="unknown") PICTURE_MAP[1230]=["missing",...entry.slice(1)];
+        if(fault==="object") PICTURE_MAP[1230]={};
+        if(fault==="rect") PICTURE_MAP[1230]=["heart",NaN,0,6,6];
+        document.createElement=function(tag) {
+          if(preparing && tag==="canvas") {
+            attempts++;
+            if(fault==="allocation") throw Error("canvas limit");
+            if(fault==="context") return {getContext:()=>null};
+          }
+          return create.call(this,tag);
+        };
+        if(fault==="paint") paintPicture=()=>{throw Error("bad path")};
+        if(fault==="blit") ctx.drawImage=function(sheet,...args) {
+          if(sheet===overlay.pictureSheet) throw Error("lost bitmap");
+          return draw.call(this,sheet,...args);
+        };
+        window.restore49=()=>{
+          document.createElement=create; ctx.drawImage=draw; paintPicture=paint; winPicture=prepare;
+          PICTURE_MAP[1230]=entry;
+          if(overlay.pictureSheet!==null || attempts!==+(fault!=="object" && fault!=="rect"))
+            throw Error(fault+" attempts "+attempts);
+        };
+      }`);
+      result.push(run(`(()=>{
+        const frames=[];
+        for(let j=1;j<=50;j++) {
+          time+=.05;update(.05);
+          if(overlay.delay<=1 && (j%4===0 || j===50)) render();
+          if(${tap} && overlay.delay>0 && overlay.delay<.65)
+            for(const type of ["pointerdown","pointerup"])
+              cv.dispatchEvent(new PointerEvent(type,{pointerId:1,isPrimary:true,clientX:W/2,clientY:H/2}));
+          frames.push([overlay.delay,overlay.t,overlay.rang,overlay.skipped,buttons.map(b=>b.label)]);
+        }
+        if(!overlay.rang || !buttons.length || !!overlay.skipped!==${tap}) throw Error("card missing");
+        return JSON.stringify([frames,S.coins,S.stars[1229]]);
+      })()`));
+      if(fault) run("restore49()");
+    }
+    return result;
+  }
+  const expected=trace(legacy48);
+  for(const fault of ["unknown","object","rect","context","allocation","paint","blit"])
+    assert.deepEqual(trace(load,fault),expected,fault);
 }
 
 async function upgradeChecks() {
@@ -1570,26 +1720,41 @@ async function upgradeChecks() {
     raw.later={...fields,put:{shelf:"s_music"},lastChapter:{toString:1},notes:[-1,999],pick:{pick:{toString:1}}};
     assert(tab(storage(new Map([[key,JSON.stringify(raw)]])))(quiet+" && S.stars[2025] && !S.spot && "+paid));
   });
-  await check("slow mirror opens a healthy pending move quietly, broken primary still explains recovery", () => {
-    const data = new Map(), s = storage(data), a = tab(s);
-    a(setup + ";" + startBoard + stepsTo(29));
-    const message = 'saveNotice==="Opened your last good save." || toastMsg?.text==="Opened your last good save."';
-    const empty = storage(), first = tab(empty);
-    first("navigator.locks={request:()=>new Promise(()=>{})};" + startBoard + stepsTo(3));
-    const pendingOnly = delayedPage(empty,database()).run;
-    assert(pendingOnly("provisional && S.spot.board.slides===3 && !localStorage.getItem(SAVE_KEY)"));
-    assert(!pendingOnly(message));
-    const broken = new Map(data);
-    broken.set(a("SAVE_KEY"), "{");
-    assert(tab(storage(broken))(message));
-    a("navigator.locks={request:()=>new Promise(()=>{})};" + stepsTo(30));
-    const before = [...data], db = database(), {run} = delayedPage(s, db);
-    assert(run("provisional && S.spot.board.slides===30 && saveKeys(pendingPrefix).length===1"));
-    assert(!run(message));
-    assert.deepEqual([...data], before);
-    db.drain();
-    assert(!run(message));
-    assert.equal(tab(s)("S.spot.board.slides"), 30);
+  await check("broken pictures keep the v48 card and skip",brokenPictures);
+  await check("v48 quota, interrupted lock and mirror recovery",storage48);
+  await check("unfinished 1230 through 48/49/48/49 and 48/47/49", () => {
+    for(const path of [[legacy48,load,legacy48,load],[legacy48,legacy47,load]]) {
+      const s=storage();
+      let prior;
+      for(const source of path) {
+        const run=tab(s,Math.random,undefined,source);
+        if(!prior) run(setup+";startLevel(1229);overlay=null;"+stepsTo(22));
+        else {
+          assert.equal(run("makeCode()"),prior.code);
+          assert.equal(run("JSON.stringify(S.spot.board)"),prior.board);
+          assert.equal(run("JSON.stringify(S.spot.undo)"),prior.undo);
+          run("resumeSpot();overlay=null;"+stepsTo(prior.slides+1));
+        }
+        prior={code:run("makeCode()"),board:run("JSON.stringify(S.spot.board)"),
+          undo:run("JSON.stringify(S.spot.undo)"),slides:run("slides")};
+      }
+      const finish=tab(s);
+      assert(finish("resumeSpot();overlay=null;"+stepsTo(solutions[1229].length)+
+        'overlay.kind==="win" && S.stars[1229]===3 && S.coins===5025 && !S.spot'));
+    }
+  });
+  await check("48/47/49 keeps later rewards without resuming the old 1803", () => {
+    const phone=storage(), old=tab(phone,Math.random,undefined,legacy48);
+    const route=JSON.parse(legacy48("tools/solutions.json"))[1802];
+    old(setup+`;S.stars[2199]=3;S.notes=[87];S.chests=[87];S.pu.bell=5;
+      solutions={1802:${JSON.stringify(route)}};startLevel(1802);overlay=null;`+stepsTo(Math.floor(route.length/2)));
+    const middle=tab(phone,Math.random,undefined,legacy47);
+    assert(middle("S.later.spot.level===1802 && !S.spot"));
+    middle("S.shapes=true;save()");
+    const now=tab(phone,Math.random,undefined,catalog49(release("7f061fd"))(load));
+    assert(now(`!S.spot && S.shapes && totalStars()===3603 && S.coins===5000 && S.pu.bell===5 &&
+      S.stars[2199]===3 && S.notes.includes(87) && S.chests.includes(87)`));
+    assert(now("startLevel(1802);L===LEVELS[1802] && !slides && !undoStack.length"));
   });
   await check("v48 to v49 preserves move 29, later rewards and the backup code", () => {
     const s = storage(), old = tab(s, Math.random, undefined, legacy48);
@@ -1599,40 +1764,8 @@ async function upgradeChecks() {
     assert.equal(now("makeCode()"), old("makeCode()"));
     assert(now("S.notes.includes(87) && S.chests.includes(87)"));
   });
-  await check("v48 Continue finishes the old board, even across a second launch", () => {
-    // Until the new catalog arrives, exercise the real build against a
-    // different 1801 in memory. Never edit the working levels or manifest.
-    const path = require("node:path"), dir = path.resolve(__dirname, "..");
-    const files = new Map(), source = file => files.get(file) ?? load(file);
-    const oldLevels = vm.runInNewContext(legacy48("levels-data.js")+";window.LEVELS", {window:{}});
-    const current = vm.runInNewContext(load("levels-data.js")+";window.LEVELS", {window:{}});
-    let i = current.findIndex((l,j) => j>=1800 && JSON.stringify(l)!==JSON.stringify(oldLevels[j]));
-    if (i < 0) {
-      i = 1800;
-      files.set("levels-data.js", load("levels-data.js")+"\nwindow.LEVELS[1800]=window.LEVELS[1801];");
-      const fs = {
-        readFileSync: p => Buffer.from(source(path.relative(dir,p))),
-        writeFileSync: (p,data) => files.set(path.relative(dir,p),data)
-      };
-      vm.runInNewContext(load("tools/make-manifest.js"), {__dirname, Buffer,
-        require: id => id==="node:fs" ? fs : require(id)});
-    }
-    const route = JSON.parse(legacy48("tools/solutions.json"))[i], mid = Math.floor(route.length/2);
-    const s = storage(), old = tab(s, Math.random, undefined, legacy48);
-    const prepare = "window.solutions={"+i+":"+JSON.stringify(route)+"};";
-    old(setup+";"+prepare+"startLevel("+i+");overlay=null;"+stepsTo(mid));
-    const open = () => tab(s, Math.random, undefined, source);
-    const now = open();
-    assert(now("S.spot?.original && S.coins===5000 && totalStars()===3600 && S.spot.undo.length==="+mid));
-    now(prepare+"resumeSpot();overlay=null;"+stepsTo(mid+1));
-    const again = open();
-    assert(again("S.spot?.original && S.spot.board.slides==="+(mid+1)));
-    assert(again(prepare+"resumeSpot();overlay=null;"+stepsTo(route.length)+
-      'overlay?.kind==="win" && !S.spot && S.stars[levelIndex]===3 && totalStars()===3603 && S.coins===5000+overlay.coins && overlay.coins>=25'));
-    assert(again("startLevel("+i+",false,false,true); L===LEVELS[levelIndex]"));
-  });
   for (const [version, previous] of [[47,legacy47],[48,legacy48]]) await check("all mixed v"+version+"/v49 scripts stop before save access", () => {
-    const scripts = ["levels-data.js", ...["core","access","screens","notes","room","board-art","main"].map(id=>"js/"+id+".js")]
+    const scripts = ["levels-data.js", ...["core","access","screens","notes","room","board-art","play","main"].map(id=>"js/"+id+".js")]
       .filter(file => load(file) !== previous(file));
     for (let mask = 1; mask < (1 << scripts.length) - 1; mask++) {
       const swapped = scripts.filter((_, i) => mask & (1 << i)), file = swapped.join(",");
@@ -1832,7 +1965,7 @@ function damageChecks(first = 1, last = 2000) {
   if (process.argv[2] === "--mixed") return mixed(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();
-  if (process.argv[2] === "--midpoints48") return midpoints48(...process.argv.slice(3).map(Number));
+  if (process.argv[2] === "--fresh48") return fresh48(+process.argv[3]||1801,+process.argv[4]||2200,process.argv[5]);
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
   if (first === 1) { await ownCatChecks(); await audit(); await upgradeChecks(); }

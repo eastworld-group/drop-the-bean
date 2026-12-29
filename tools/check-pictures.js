@@ -5,9 +5,9 @@ const {page,read} = require("./run-selftest");
 const {createCanvas} = require("@napi-rs/canvas");
 const fs = require("node:fs"), vm = require("node:vm"), assert = require("node:assert/strict");
 const subjects = require("./picture-subjects.json"), routes = require("./solutions.json");
-const names = "heart moon star sun fish house cup boat umbrella kite sock bow flower cat paw tree balloon apple key bell crown cloud mitten candle butterfly mushroom anchor shirt basket lantern tulip".split(" ");
+const names = "heart moon star sun fish house cup boat umbrella kite sock bow flower cat paw tree balloon apple key bell crown cloud mitten candle butterfly mushroom".split(" ");
 const samples = new Map(names.map(name => [name,0]));
-for (const [n,{subject}] of Object.entries(subjects)) if (n%25 && !samples.get(subject)) samples.set(subject,+n);
+for (const [n,{subject}] of Object.entries(subjects)) if (subject && n%25 && !samples.get(subject)) samples.set(subject,+n);
 // Draft cell spans for subjects still waiting for a level.
 const previews = {flower:[0,1,6,7],tree:[0,1,5,6],key:[1,0,3,7],
   crown:[0,1,6,4],balloon:[1,0,4,7],apple:[0,1,6,7]};
@@ -45,14 +45,15 @@ function tap49(){
 }
 cv`);
 for (const [n,{subject,rect}] of Object.entries(subjects)) {
-  if (n%25) assert.equal(run("JSON.stringify(PICTURE_MAP["+n+"])"),JSON.stringify([subject,...rect]));
+  if (subject && n%25) assert.equal(run("JSON.stringify(PICTURE_MAP["+n+"])"),JSON.stringify([subject,...rect]));
   else assert(!run("PICTURE_MAP["+n+"]"));
 }
+w.subjects49=subjects;
 run(`
-assert(LEVELS.every((l,i)=>!!PICTURE_MAP[i+1]===!!(l.picture && (i+1)%25)));
+assert(LEVELS.every((l,i)=>!!subjects49[i+1]===!!l.picture));
 for(const [i,l] of LEVELS.entries()) if(l.picture){
   solve49(i+1,true); advance49(.7); render();
-  assert.equal(!!overlay.pictureSheet,!!((i+1)%25),"picture "+(i+1));
+  assert.equal(!!overlay.pictureSheet,!!(subjects49[i+1].subject && (i+1)%25),"picture "+(i+1));
 }
 for(const calm of [true,false]) for(const hz of [30,60,120]){
   solve49(1230,calm);
@@ -67,7 +68,7 @@ for(const calm of [true,false]) for(const hz of [30,60,120]){
     const balance=S.coins;
     advance49(overlay.delay-1+t); render();
     const sheet=overlay.pictureSheet;
-    assert.equal(!!sheet,t>.07);
+    assert(sheet);
     advance49(.01); render();
     assert(overlay.pictureSheet===sheet && !buttons.length && (!calm || !particlesDrawn));
     tap49(); render();
@@ -118,10 +119,10 @@ if (review) {
   const strip=sheet(8*225,2*308);
   for (const [width,height] of [[375,667],[390,844],[768,1024]]) {
     Object.assign(frame.style,{width,height}); run("resize()");
-    const contact=sheet(8*204,Math.ceil((samples.size+1)/8)*286);
+    const columns=9, contact=sheet(columns*204,Math.ceil((samples.size+1)/columns)*286);
     let j=0;
     for(const [name,n] of [["heart",1230],...samples]){
-      const level=n||1230, x=(j%8)*204, y=Math.floor(j/8)*286;
+      const level=n||1230, x=(j%columns)*204, y=Math.floor(j/columns)*286;
       const original=run("PICTURE_MAP["+level+"]");
       if(!n) run("PICTURE_MAP[1230]="+JSON.stringify([name,...(previews[name]||[0,1,6,6])]));
       for(const calm of [false,true]){

@@ -123,7 +123,7 @@ levels.forEach((lv, i) => {
   const moved = source[i] !== i, n = i + 1;
   if (moved && Math.floor(i / 25) * 25 + window.V46_SLOTS.charCodeAt([...window.REORDERED_LEVELS].indexOf(source[i] + 1)) - 97 !== i)
     fail(i, "incorrect v46 Continue destination");
-  if (spotVersion(i) !== (moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
+  if (spotVersion(i) !== (n >= 1801 ? 3 : moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
   if (moved && (n <= 100 || n % PER_CHAPTER === 0 || lv.hint || lv.guide ||
       lessons.some(([start, end]) => n >= start && n <= end))) fail(i, "moved a protected level");
   const clock = timeFor(lv.best, switchesOf(solutions[i]), Math.floor(i / 25) + 1, i % 25 + 1);

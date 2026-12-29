@@ -54,9 +54,7 @@ const PICTURE_MAP = {
   1818:["moon",0,0,6,7],
   1824:["heart",0,1,6,5],
   1830:["mitten",1,1,5,6],
-  1834:["hat",0,0,6,6],
   1842:["mitten",1,0,5,6],
-  1847:["hat",0,1,6,6],
   1854:["boat",0,1,6,6],
   1860:["boat",0,0,6,6],
   1865:["boat",0,0,6,6],
@@ -69,48 +67,28 @@ const PICTURE_MAP = {
   1909:["cloud",0,0,6,6],
   1914:["cloud",0,0,6,6],
   1922:["cloud",0,1,6,6],
-  1927:["lantern",1,1,4,6],
   1935:["candle",0,0,6,7],
-  1940:["lantern",1,0,4,6],
   1946:["candle",0,1,6,7],
-  1954:["arch",0,1,6,6],
   1959:["heart",0,0,6,5],
-  1965:["arch",0,0,6,6],
   1972:["kite",0,1,6,7],
   1978:["star",0,1,6,5],
   1984:["moon",0,0,6,7],
   1992:["heart",0,0,6,5],
   1996:["star",0,1,6,5],
-  2005:["rise",0,1,6,5],
-  2009:["arrow",0,0,6,5],
   2016:["sun",0,0,6,6],
-  2023:["arrow",0,1,6,5],
   2027:["cup",0,1,6,5],
-  2033:["bowl",0,0,6,6],
   2040:["cup",0,0,6,5],
-  2046:["bowl",0,1,6,6],
   2053:["butterfly",0,1,6,6],
   2060:["bow",0,0,6,6],
   2067:["butterfly",0,0,6,6],
   2072:["bow",0,1,6,6],
   2079:["sock",0,1,5,6],
-  2084:["shirt",0,0,6,5],
   2091:["sock",0,0,5,6],
-  2098:["shirt",0,1,6,5],
-  2105:["checks",0,1,6,5],
   2109:["kite",0,0,6,7],
-  2116:["checks",0,0,6,5],
   2123:["kite",0,1,6,7],
-  2127:["rainbow",0,1,6,5],
-  2134:["diamond",0,0,6,6],
-  2142:["rainbow",0,0,6,5],
-  2147:["diamond",0,1,6,6],
   2155:["fish",0,1,6,5],
-  2160:["anchor",0,0,6,6],
   2165:["fish",0,0,6,5],
-  2171:["anchor",0,1,6,6],
   2179:["cat",0,1,6,5],
-  2184:["rise",0,0,6,6],
   2190:["heart",0,0,6,5],
   2196:["cat",0,1,6,5]
 };
@@ -141,7 +119,7 @@ function drawBoardSurface(th, w, h) {
   // The existing last second belongs to the prints. Use only the live
   // map, never a replacement's drawing over an archived Continue board.
   const picture = L.picture && overlay?.kind === "win" && overlay.delay <= 1 &&
-    L === LEVELS[levelIndex] && PICTURE_MAP[levelIndex + 1];
+    L === LEVELS[levelIndex] && winPicture(overlay, th);
   const melt = picture ? easeInOutSine((.93 - overlay.delay) / .42) : 0;
   const art = boardArt, key = boardKey(th, picture), pad = 36;
   // Bound even a minimum-cell board on a tiny viewport to one backing store.
@@ -199,7 +177,13 @@ function drawBoardSurface(th, w, h) {
       ctx.restore();
     } else drawHole(x, y, cell, S.calm ? 1 : clamp01((time - (holeT[k] ?? -9)) / .25));
   }
-  if (melt) drawFinishedPicture(picture, melt, th);
+  if (melt) {
+    try { drawFinishedPicture(picture, melt); }
+    catch {
+      overlay.pictureSheet = null;
+      drawBoardSurface(th, w, h); // redraw once with the original prints
+    }
+  }
 }
 
 function boardRect(g, x, y, w, h, radius, color) {
@@ -480,25 +464,42 @@ function primaryLight(x, y, w, h, pressed) {
   }
 }
 
-// Keep a single transparent stamp for the life of this win. Resizing
-// only changes placement and scale. The next level drops the overlay.
-function drawFinishedPicture([subject, x, y, w, h], opacity, th) {
-  let sheet = overlay.pictureSheet;
-  if (!sheet) {
-    sheet = document.createElement("canvas");
+// A null sheet means this win keeps the usual prints. Finish preparing
+// the stamp before changing the board underneath it.
+function winPicture(o, th) {
+  if (o.pictureSheet !== undefined) return o.pictureSheet && o.picture;
+  o.pictureSheet = null;
+  try {
+    const entry = PICTURE_MAP[levelIndex + 1];
+    if (!Array.isArray(entry) || entry.length !== 5) return;
+    const [subject, x, y, w, h] = entry;
+    if (typeof subject !== "string" || ![x,y,w,h].every(Number.isFinite) ||
+        x < 0 || y < 0 || w <= 0 || h <= 0 || x+w > cols || y+h > rows) return;
+    const sheet = document.createElement("canvas");
     sheet.width = sheet.height = 640;
     const g = sheet.getContext("2d");
+    if (!g) return;
     g.scale(6.4, 6.4);
     paintPicture(g, subject, th);
-    overlay.pictureSheet = sheet;
+    o.pictureSheet = sheet;
+    return o.picture = [subject,x,y,w,h];
+  } catch {
+    // Unknown subject, missing Path2D or exhausted canvas memory.
+    return null;
   }
+}
+
+function drawFinishedPicture([subject, x, y, w, h], opacity) {
   // A narrow key has transparent space on each side of its shaft.
-  const width = subject === "key" ? 2*w : subject === "balloon" || subject === "lantern" ? 1.45*w : w;
+  const width = subject === "key" ? 2*w : subject === "balloon" ? 1.45*w : w;
   const size = Math.min(width, subject === "crown" ? h*1.16 : h) * cell;
   ctx.save();
-  ctx.globalAlpha *= opacity;
-  ctx.drawImage(sheet, gx + (x + w/2)*cell - size/2, gy + (y + h/2)*cell - size/2, size, size);
-  ctx.restore();
+  try {
+    ctx.globalAlpha *= opacity;
+    ctx.drawImage(overlay.pictureSheet, gx + (x + w/2)*cell - size/2, gy + (y + h/2)*cell - size/2, size, size);
+  } finally {
+    ctx.restore();
+  }
 }
 
 // Little bedtime drawings. One continuous rounded contour per shape,
@@ -568,17 +569,11 @@ function paintPicture(g, subject, th) {
       shape(star,gold); face(50,52,1,true);
       break;
     case "sun":
-    case "rise":
       for (let i=0;i<12;i++) {
-        if (subject==="rise" && i>=4 && i<=8) continue;
         g.save(); g.translate(50,50); g.rotate(i*Math.PI/6);
         line("M0 -37 V-44",6,ink); line("M0 -37 V-44",2.4,peach); g.restore();
       }
       oval(50,50,30,30,gold,2.5); face(50,49,1.1);
-      if (subject==="rise") {
-        shape("M6 57 Q24 48 44 59 Q65 70 94 56 L81 78 Q50 96 19 78Z",sea);
-        line("M28 67 Q41 72 52 70 M54 78 Q66 78 72 74",2,cream);
-      }
       break;
     case "fish":
       shape("M29 43 Q3 17 7 37 Q12 50 7 63 Q3 83 29 57Z",peach);
@@ -726,74 +721,6 @@ function paintPicture(g, subject, th) {
       face(50,69,.76,true);
       shape("M8 46 C14 -2 86 -2 92 46 Q94 57 81 57 H19 Q6 57 8 46Z",coral);
       oval(28,39,7,9,cream,0,.4); oval(50,25,9,7,cream); oval(73,41,8,8,cream);
-      break;
-    case "anchor":
-      line("M50 26 V86 M12 60 Q22 81 50 86 Q78 81 88 60 M30 37 H70",12);
-      line("M50 26 V86 M12 60 Q22 81 50 86 Q78 81 88 60 M30 37 H70",7,sea);
-      oval(50,18,12,12,sea,2.5); oval(50,18,5,5,cream,2);
-      pair(()=>shape("M6 66 L8 46 L25 56Z",sea,2));
-      break;
-    case "shirt":
-      shape("M35 12 Q50 22 65 12 L79 17 L95 40 L78 52 L73 44 V87 H27 V44 L22 52 L5 40 L21 17Z",sea);
-      shape("M35 12 Q50 22 65 12 C63 35 37 35 35 12Z",cream,2);
-      patch(50,53,.31);
-      break;
-    case "basket":
-      line("M21 52 C19 0 81 0 79 52",11); line("M21 52 C19 0 81 0 79 52",6,peach);
-      shape("M12 48 H88 L78 81 Q76 87 68 87 H32 Q24 87 22 81Z",gold);
-      line("M20 65 H80 M23 76 H77 M31 55 L37 86 M50 55 V86 M69 55 L63 86",2,"#D68753");
-      box(7,41,86,13,6,peach); patch(50,68,.23,coral);
-      break;
-    case "lantern":
-      oval(50,18,11,12,cream,4);
-      box(25,32,50,50,8,gold);
-      shape("M22 34 L36 21 H64 L78 34Z",coral);
-      line("M33 35 V80 M67 35 V80",3);
-      shape("M52 41 C47 50 36 55 43 66 C50 75 66 65 56 52 Q52 47 52 41Z",coral,1.8);
-      box(21,78,58,11,4,coral);
-      break;
-    case "tulip":
-      line("M50 49 V90",5);
-      pair(()=>shape("M50 90 Q19 89 15 58 Q45 60 50 90Z",leaf));
-      shape("M24 13 Q32 14 40 23 L50 7 L60 23 Q68 14 76 13 V30 C76 71 24 71 24 30Z",rose);
-      line("M40 23 Q50 32 50 44 Q50 32 60 23",2);
-      break;
-    // Additional subjects still present in the v48 picture patterns.
-    case "hat":
-      oval(50,16,11,11,cream,2.5);
-      shape("M14 70 Q17 25 50 25 Q83 25 86 70Z",rose); patch(50,49,.26);
-      box(9,67,82,19,6,cream);
-      break;
-    case "arch":
-      shape("M12 85 V47 C12 -2 88 -2 88 47 V85 H72 V47 C72 18 28 18 28 47 V85Z",peach);
-      pair(()=>{ box(8,78,24,10,3,cream); line("M13 50 H27 M17 29 L31 36"); });
-      patch(50,21,.15);
-      break;
-    case "arrow":
-      shape("M46 10 Q50 6 54 10 L92 48 Q95 54 88 54 H68 V86 Q68 90 64 90 H36 Q32 90 32 86 V54 H12 Q5 54 8 48Z",sea);
-      patch(50,46,.22);
-      break;
-    case "bowl":
-      steam();
-      box(33,77,34,9,3,peach);
-      shape("M8 39 H92 Q86 80 50 80 Q14 80 8 39Z",rose);
-      box(6,36,88,10,5,cream,2); patch(50,62,.22);
-      break;
-    case "checks":
-      box(10,18,80,64,5,cream);
-      for (let j=0;j<4;j++) for (let i=0;i<5;i++) if (i%2 || j%2)
-        box(10+i*16,18+j*16,16,16,0,i%2 && j%2 ? coral : "#FFBCAC",0);
-      box(10,18,80,64,5,null);
-      break;
-    case "rainbow":
-      for (const [i,color] of [ink,coral,gold,sea,ink].entries())
-        line("M13 68 A37 37 0 0 1 87 68",[23,19,13,7,2][i],color);
-      pair(()=>oval(17,70,14,8,cream,2));
-      break;
-    case "diamond":
-      shape("M6 38 L24 16 H76 L94 38 L50 88Z",sea);
-      shape("M6 38 L24 16 H76 L94 38Z",cream,2);
-      shape("M29 38 L50 16 L71 38 L50 88Z",blue,2); line("M29 38 H71");
       break;
     default: throw Error("Missing picture " + subject);
   }

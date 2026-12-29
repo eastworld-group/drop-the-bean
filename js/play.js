@@ -1,4 +1,8 @@
 "use strict";
+if (window.beanStartup) {
+  if (typeof GAME_VERSION !== "undefined" && GAME_VERSION === 49) window.beanStartup.parts.add("play49");
+  else window.beanStartup.failed = true;
+}
 /* ==================================================================
    DROP THE BEAN - play: the rules of a level, hints, powerups, rewards.
 =================================================================== */
@@ -410,7 +414,9 @@ function undo() {
 /* ---------- Save My Spot ---------- */
 // A moved board supersedes both old versions. Keep the arrow and lock
 // revisions everywhere else, including the refitted breather at 935.
-const spotVersion = i => window.REORDERED_LEVELS?.has(i + 1) ? 2 :
+// A v48 snapshot can fit changed walls. Give the 400 new layouts
+// their own value in the existing attempt version field.
+const spotVersion = i => i >= 1800 ? 3 : window.REORDERED_LEVELS?.has(i + 1) ? 2 :
   [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1) ? 1 : 0;
 for (const key of ["spot", "dailySpot"]) if (S[key] && (S[key].version ?? 0) !== spotVersion(S[key].level)) delete S[key];
 

@@ -9,7 +9,7 @@ function checkRelease() {
   if (typeof location === "undefined") return true; // offline drawing tools have no document URL
   const url = new URL(location.href), retry = "bean-retry";
   const mixed = !window.beanStartup || typeof GAME_VERSION === "undefined" || GAME_VERSION !== 49 ||
-    !["access", "screens", "notes", "room", "board49"].every(id => window.beanStartup.parts?.has(id)) ||
+    !["access", "screens", "notes", "room", "board49", "play49"].every(id => window.beanStartup.parts?.has(id)) ||
     typeof welcomePending === "undefined" || (window.LEVELS && !window.V46_SLOTS);
   if (mixed) {
     if (!url.searchParams.has(retry)) {
@@ -717,7 +717,7 @@ function openSavedGame() {
     levelsReady = true;
     loadRoomPhoto();
     S = head.game;
-    if (!readOnly && recoveredSave(head)) saveNotice = "Opened your last good save.";
+    if (head.damaged && head.readable && !readOnly) saveNotice = "Opened your last good save.";
     checkBootSpots(spotVersion);
     showSavedGame();
     checkingSave = false;
