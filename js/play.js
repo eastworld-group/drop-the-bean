@@ -840,7 +840,8 @@ function playExtras(dt, ease) {
     b.x += (b.c - b.x) * ease; b.y += (b.r - b.y) * ease;
     b.rot += ((b.x - px) + (b.y - py)) * 2.6;      // it rolls a little as it goes (not with calm motion)
   }
-  if ((paused && !beforeTurn) || (overlay && (overlay.kind !== "win" || overlay.skipped))) {
+  // Skipping the picture leaves the final cascade free to ring out.
+  if ((paused && !beforeTurn) || (overlay && (overlay.kind !== "win" || (overlay.skipped && !overlay.pictureSheet)))) {
     if (combo || popups.length || bellBus) cancelCombo();
   } else {
     if (!S.sound && bellBus) stopBells();

@@ -386,7 +386,16 @@ function update(dt) {
   if (effects.length) effects = effects.filter(f => f.life > 0);
   let effectDt = dt;
   if (overlay) {
-    const wait = Math.min(dt, Math.max(0, overlay.delay || 0));
+    // Hold the last picture frame without rewinding the fade or the bells.
+    // A failed drawing clears pictureSheet. A tap sets delay to zero.
+    let cardDt = dt;
+    if (overlay.pictureSheet && overlay.delay > 0 && overlay.delay <= dt) {
+      const left = overlay.pictureHold ?? .7;
+      const held = Math.min(dt, left);
+      overlay.pictureHold = left - held;
+      cardDt -= held;
+    }
+    const wait = Math.min(cardDt, Math.max(0, overlay.delay || 0));
     if (wait) overlay.delay -= wait;
     if (overlay.delay <= 0) {
       if (!overlay.rang && (overlay.kind === "win" || overlay.kind === "lose")) {
@@ -396,11 +405,11 @@ function update(dt) {
             if (overlay.party || overlay.golden) sfx.win();
             else sfx.finish(Math.max(0, .96 - (time - lastNapT)));
           }
-          effectDt = dt - wait;
+          effectDt = cardDt - wait;
           if (overlay.party || overlay.perfect || overlay.purr?.gifts.length) throwConfetti(); else softSparkle();
         } else sfx.lose();
       }
-      overlay.t += dt - wait;
+      overlay.t += cardDt - wait;
       if (overlay.kind === "win") {                   // Calm only rings the last star
         overlay.starsRung = overlay.starsRung || 0;
         while (overlay.starsRung < overlay.stars && overlay.t >= STAR_AT[overlay.starsRung] + 0.18) {

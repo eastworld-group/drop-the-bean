@@ -34,14 +34,14 @@ function solve49(n,calm) {
   S.calm=calm; startLevel(n-1,false,false,true); overlay=null; introT=9; fade=0;
   for(const [id,r,c] of routes[levelIndex]) assert(doStep(beds.find(b=>b.id===id),r,c));
   assert.equal(overlay.kind,"win");
-  assert.equal(overlay.delay,1+(calm?0:LEAVE));
+  if(L.picture) assert.equal(overlay.delay,1+(calm?0:LEAVE));
   assert(!overlay.pictureSheet);
   const saved=JSON.parse(localStorage.getItem(SAVE_KEY));
   assert(saved.stars[levelIndex] && !saved.spot && saved.coins===S.coins, "win absent before first picture frame");
 }
-function tap49(){
+function tap49(x=W/2,y=H/2){
   for(const type of ["pointerdown","pointerup"])
-    cv.dispatchEvent(new PointerEvent(type,{pointerId:1,isPrimary:true,clientX:W/2,clientY:H/2}));
+    cv.dispatchEvent(new PointerEvent(type,{pointerId:1,isPrimary:true,clientX:x,clientY:y}));
 }
 cv`);
 for (const [n,{subject,rect}] of Object.entries(subjects)) {
@@ -53,30 +53,77 @@ run(`
 assert(LEVELS.every((l,i)=>!!subjects49[i+1]===!!l.picture));
 for(const [i,l] of LEVELS.entries()) if(l.picture){
   solve49(i+1,true); advance49(.7); render();
-  assert.equal(!!overlay.pictureSheet,!!(subjects49[i+1].subject && (i+1)%25),"picture "+(i+1));
+  const expected=!!(subjects49[i+1].subject && (i+1)%25);
+  assert.equal(!!overlay.pictureSheet,expected,"picture "+(i+1));
+  advance49(expected ? .99 : .29);
+  assert(overlay.delay>0 && !overlay.rang);
+  advance49(.02);
+  assert(!overlay.delay && overlay.rang);
 }
 for(const calm of [true,false]) for(const hz of [30,60,120]){
   solve49(1230,calm);
-  const wait=overlay.delay;
+  const wait=overlay.delay+.7;
   for(let j=1;j<=Math.ceil(wait*hz)+1;j++){
-    advance49(1/hz);
-    if(j/hz<wait-1e-6) assert(overlay.delay>0 && !overlay.t);
+    advance49(1/hz); render();
+    if(j/hz<wait-1e-6) assert(overlay.delay>0 && !overlay.t && !overlay.rang);
+    if(j/hz>=wait-1.2 && j/hz<wait-1e-6)
+      assert(overlay.pictureSheet && !buttons.length && rewardActive(overlay));
   }
   assert(!overlay.delay && overlay.t>0 && overlay.rang);
-  for(const t of [.02,.26,.86]){
+  assert(Math.abs(overlay.t-((Math.ceil(wait*hz)+1)/hz-wait))<1e-6);
+  for(const t of [.02,.26,.86,1.05,1.67]){
     solve49(1230,calm);
     const balance=S.coins;
-    advance49(overlay.delay-1+t); render();
+    advance49(overlay.delay-1+.02); render();
     const sheet=overlay.pictureSheet;
     assert(sheet);
-    advance49(.01); render();
+    advance49(t-.02); render();
     assert(overlay.pictureSheet===sheet && !buttons.length && (!calm || !particlesDrawn));
-    tap49(); render();
+    tap49(t>1?4:W/2,t>1?H-4:H/2); render();
     assert(overlay.skipped && !overlay.delay && buttons.length && !rewardActive(overlay));
     assert(!leaving.length && !effects.length && !confetti.length && S.coins===balance);
     startLevel(1236,false,false,true); render();
     assert(!overlay && !finished && !boardArt.details.some(d=>d.print));
   }
+}
+for(const calm of [false,true]){
+  // A failed stamp still opens on the old one-second boundary.
+  const paint=paintPicture;
+  paintPicture=()=>{throw Error("picture failed")};
+  solve49(1230,calm); advance49((calm?0:LEAVE)+.6); render();
+  paintPicture=paint;
+  assert(overlay.pictureSheet===null);
+  advance49(.41);
+  assert(!overlay.delay && overlay.rang && Math.abs(overlay.t-.01)<1e-6);
+
+  const sounds=[], original={...sfx};
+  for(const name of ["finish","cascade","win","star"]) sfx[name]=()=>sounds.push(name);
+  solve49(1230,calm); advance49((calm?0:LEAVE)+.6); render();
+  advance49(.6); render();
+  const card=overlay, hold=card.pictureHold, coins=S.coins;
+  assert(hold>0 && !card.rang && card.chain && sounds.join()==="cascade");
+  document.hidden=true; document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("pagehide")); frame(10000);
+  document.hidden=false; document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("pageshow")); frame(40000);
+  assert(overlay===card && hold===card.pictureHold && !frameError && S.coins===coins);
+  advance49(.49); render(); assert(!card.rang && !buttons.length);
+  advance49(1.6);
+  assert(card.rang && sounds.join()===(calm?"cascade,star":"cascade,star,star,star"));
+
+  sounds.length=0;
+  solve49(1230,calm); advance49((calm?0:LEAVE)+.6); render(); advance49(.6);
+  tap49(); render();
+  // Simulate a ringing bell without requiring an audio device.
+  const ringing={}; bellBus=ringing; S.sound=true; advance49(.1);
+  assert(bellBus===ringing && sounds.join()==="cascade");
+  bellBus=null; S.sound=false;
+  Object.assign(sfx,original);
+
+  solve49(1237,calm);
+  assert.equal(overlay.delay,calm?0:.30);
+  advance49(.31); render();
+  assert(overlay.rang && !overlay.pictureSheet && Math.abs(overlay.t-(calm ? .31 : .01))<1e-6);
 }
 `);
 // Check the actual reveal sequence, including gaps and chapter endings.
@@ -161,7 +208,7 @@ if (review) {
       for(const calm of [false,true]){
         run("solve49("+level+","+calm+");if(!S.calm)advance49(LEAVE)");
         let prev=0, stamp;
-        for(const [k,t] of [.04,.15,.23,.32,.41,.55,.96,2.45].entries()){
+        for(const [k,t] of [.04,.15,.23,.32,.41,.55,1.65,3.15].entries()){
           run("advance49("+(t-prev)+");render()"); prev=t;
           if(k===1) stamp=run("overlay.pictureSheet");
           if(k>1) assert(stamp && stamp===run("overlay.pictureSheet"));
