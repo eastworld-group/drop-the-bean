@@ -252,8 +252,7 @@ function checkLoss(n, graph) {
   if (n < 1801) return graph.earliest;
   const chapter = Math.ceil(n/25), slot = n%25 || 25;
   const rest = slot === 1 || breaksFor(chapter).includes(slot);
-  // The protected yarn miniature is pinned with its solution in checkFun.
-  if (n !== 1859 && (graph.late !== 0 || (rest && graph.earliest !== Infinity)))
+  if (graph.late !== 0 || (rest && graph.earliest !== Infinity))
     throw Error("Level "+n+": reachable loss on a rest or after half the cats are tucked");
   return graph.earliest;
 }
@@ -602,7 +601,7 @@ Object.assign(module.exports,{profile,resemblance,echoes,required,openings});
 // A separate, short-horizon player. The graph below is built lazily from
 // legal moves only. No route, distance to a win or solvability information
 // enters the policy. Best is used only to stop and grade a trial.
-function criticPlayer(n, C, best) {
+function playerGraph(C) {
   const occ = new Int8Array(C.N), cache = new Map();
   const distances = C.count.map(k => new Int8Array(C.N << k));
   function gap(i, p, m) {
@@ -637,12 +636,17 @@ function criticPlayer(n, C, best) {
         for (let k = (nm ^ mask) & C.cats; k; k &= k-1) got++;
         const v = node(q, nm, C.nBalls ? ballsAfter() : 0);
         // Measure approach against the same cats on both sides of a tuck.
-        const value = 10*got + (gone ? 9 : 0) + (gap(i,p,mask) - gap(i,np,mask));
-        list.push({i, v, value});
+        const approach = gap(i,p,mask) - gap(i,np,mask);
+        list.push({i, d, v, got, gone, approach});
       }
     }
     return list;
   }
+  return {start:node(C.start,C.full,C.ball0), moves};
+}
+
+function criticPlayer(n, C, best) {
+  const {start, moves} = playerGraph(C);
   const memory = 40;
   let stamp = 0, seed;
   const random = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296;
@@ -651,7 +655,8 @@ function criticPlayer(n, C, best) {
     const list = moves(u);
     if (depth === 3 && random() < .05) return list[Math.floor(random()*list.length)];
     for (const e of list) {
-      const {i, v, value} = e;
+      const {i, v, got, gone, approach} = e;
+      const value = 10*got + (gone ? 9 : 0) + approach;
       let score = value + (last === i ? .8 : 0) - (stamp-v.stamp <= memory ? 8 : 0);
       if (depth > 1 && v.mask & C.cats) score += .9 * choose(v, i, depth-1);
       if (depth === 3) score += random() * .6;
@@ -660,7 +665,6 @@ function criticPlayer(n, C, best) {
     return depth === 3 ? chosen : chosen ? high : 0;
   }
   let timeout = 0, stars = 0;
-  const start = node(C.start, C.full, C.ball0);
   for (let trial = 0; trial < 12; trial++) {
     seed = Math.imul(n,2654435761) + Math.imul(trial+1,2246822519);
     stamp += memory+1; // Forget all visits from the previous game.
@@ -676,6 +680,60 @@ function criticPlayer(n, C, best) {
   }
   return {timeout, stars};
 }
+
+// Consider two straight drags, including every possible stopping point.
+// Favor room for the other beds and completing a large bed. Unlike the
+// three-slide player this policy commits to a whole drag before replanning.
+function dragPlayer(n, C, best) {
+  const {start, moves} = playerGraph(C);
+  function drags(u) {
+    if (u.drags) return u.drags;
+    const list = u.drags = [];
+    for (const first of moves(u)) {
+      const {i,d} = first;
+      let step = first, score = 0, length = 0;
+      while (step) {
+        const {v, got, approach, gone} = step;
+        length++;
+        score += 8*got + approach - .7 + (length > 1 ? .5 : 0);
+        if (gone) score += 4 + 3*C.count[i];
+        const options = moves(v).filter(e => e.i !== i).length;
+        list.push({i, d, v, length, value:score + .55*options});
+        if (gone) break;
+        step = moves(v).find(e => e.i === i && e.d === d);
+      }
+    }
+    return list;
+  }
+  let timeout = 0, stars = 0;
+  for (let trial = 1; trial <= 24; trial++) {
+    let seed = Math.imul(374761393,n) ^ Math.imul(668265263,trial);
+    const random = () => (seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296;
+    const visits = new Map();
+    let u = start, last, slides = 0;
+    while (u.mask & C.cats && slides < 3*best) {
+      visits.set(u, (visits.get(u) || 0)+1);
+      const options = drags(u);
+      if (!options.length) break;
+      const value = (e,prev) => e.value - 9*(visits.get(e.v) || 0)
+        + (prev && prev.i === e.i && prev.d === e.d ? 2 : 0);
+      let high = -Infinity, chosen;
+      if (random() < .04) chosen = options[Math.floor(random()*options.length)];
+      else for (const e of options) {
+        let next = 0;
+        if (e.v.mask & C.cats) for (const f of drags(e.v))
+          next = Math.max(next,value(f,e));
+        const score = value(e,last) + .75*next + 1.8*random();
+        if (score > high) { high = score; chosen = e; }
+      }
+      u = chosen.v; last = chosen; slides += chosen.length;
+    }
+    if ((u.mask & C.cats) || slides > 3*best) timeout++;
+    else if (slides <= limits(best)[0]) stars++;
+  }
+  return {timeout, stars};
+}
+module.exports.dragPlayer = dragPlayer;
 
 // Count individual legal slides, including every direction of each bed.
 // A movement is a maximal uninterrupted run of slides by the same bed.
@@ -737,11 +795,13 @@ function checkFun(levels,solutions,detail=false) {
   const {signatures}=require("./rhythm");
   const pictures=subjects(levels);
   require("node:assert/strict").deepEqual(require("./picture-subjects.json"),pictures);
+  // Includes 1859 with the E5 stop and its original 19-slide route.
   const protectedIds = [1801,1820,1859,1900,1937,1975,1985,1993,2000,2058,2080,2192,2199,2200];
   const kept = protectedIds.map(n=>[levels[n-1],solutions[n-1]]);
   if(require("node:crypto").createHash("sha256").update(JSON.stringify(kept)).digest("hex") !==
-      "b5e4348c91c4df875c0702ea6f56ab7580675d0784b39f07f7ca138e508ae498")
+      "a53f05df0d5e17cc491492b1c70618b04baea6c3795c946985205be6b175cc61")
     throw Error("Protected puzzle or route changed");
+  const finalists = new Set([1819,1852,1857,1859,1936,1942,1994,2017,2049,2084,2185]);
   const timeouts = [], startsWithoutCat = [];
   let previousEmpty = false, positioning = 0, ungrouped = 0, criticStars = 0;
   let runs=0, triples=0, nearest=0, detours=0, lost=0, affected=0, proofCount=0;
@@ -779,6 +839,15 @@ function checkFun(levels,solutions,detail=false) {
       const sim=simulate(n,l), {near,turns}=sim;
       const critic = criticPlayer(n,C,l.best), startInfo = clarity(C,path);
       const {open,immediate,finish,empty} = startInfo;
+      const drag = finalists.has(n) ? dragPlayer(n,C,l.best) : undefined;
+      if (drag) {
+        check(critic.timeout<=3 && critic.stars>0 && drag.timeout<=6 && drag.stars>0,
+          "needs three-star wins and at least 75% completions under each policy");
+        check(!l.gates?.length && !bedLayers(l).some(b=>b.lock!==undefined), "unnecessary gate or lock");
+        check(n===1859 || immediate!==1, "single obvious opening");
+        if (n===1994) check(immediate>=2 && l.best<=19 && !critic.timeout && !drag.timeout,
+          "keep the rest after 1993 easy");
+      }
       slow += critic.timeout;
       criticStars += critic.stars;
       check(n===1993 || critic.timeout <= (l.best<=28 ? 1 : 5), "three-slide timeouts");
@@ -861,7 +930,7 @@ function checkFun(levels,solutions,detail=false) {
           proofCount+=claim.split(" ").length;
         }
       }
-      if(detail) console.log(JSON.stringify({...sim,...q,...f,critic,...startInfo,score:points,options,insight,human,peak,adjacent}));
+      if(detail) console.log(JSON.stringify({...sim,...q,...f,critic,drag,...startInfo,score:points,options,insight,human,peak,adjacent}));
     }
     if(missed>9 || slow>35 || (timeouts.length && Math.abs(slow-timeouts.at(-1))>10))
       throw Error("Chapter "+ch+" has "+missed+" starts without a tuck and "+slow+" timeouts");
@@ -872,7 +941,7 @@ function checkFun(levels,solutions,detail=false) {
   if(Math.max(positioning,ungrouped)>800) throw Error("Too many empty runs in the last hundred");
   console.log("Three-slide timeouts per 300:", timeouts.join(" "), "Three stars:", criticStars);
   console.log("Starts without a tuck:", startsWithoutCat.join(" "), "Final hundred empty runs:", positioning/100,"Before grouping:", ungrouped/100);
-  console.log("Protected exceptions: 1820 opening, 1859 reachable loss, 1993 timeouts, 2000 side rugs, 2199 and 2200 openings.");
+  console.log("Protected exceptions: 1820 opening, 1993 timeouts, 2000 side rugs, 2199 and 2200 openings.");
   if(longGaps>20) throw Error("More than 5% of boards have a gap over 12");
   console.log("Chapter difficulty:",averages.map(x=>x.toFixed(2)).join(" "));
   console.log("Boards with a gap of 13 or 14:",longGaps);

@@ -104,120 +104,120 @@ and then grows by 2.63 points per chapter. The formula is
 six points. Every four-chapter group must beat the previous mean by at
 least eight points and increase the mean number of extra turns. Only
 the opening chapter of a group may step down. All 15 transitions rise
-in this revision. The largest jump fell from 6.59 to 4.04 points.
+in this revision. The largest jump fell from 6.59 to 5.60 points.
 
 ### Final playtest for levels 1801–2200
 
-These are local simulations, graph searches and visual reviews. A human
-retest is still needed. The baseline is the joined v49 at `13db79e`.
-The same three-slide player scored both versions. The independent
-critic's exact random choices and code were unavailable.
+The independent critic recommended publication at **8.4/10** for the
+build at `4f98a41`. The figures below measure the final eleven edits
+against that build. They come from local simulations and complete
+reachability checks. The critic has not rated these last edits.
 
-Timeouts on the 20 cited boards fell from **157 to 1** in 240 games.
-Only 2188 still has one. The second half of chapter 84 now builds toward
-the gray family bed at 2100, with its first bed finished in two slides.
-The last four puzzles take 40, 25, 50 and 58 slides. On 2197 the bunk
-remains, the lock is gone and every uninterrupted bed movement on the
-saved path collects at least one cat. The seven-color finales still top
-their halves at 198.04 and 209.68 points.
+Only eleven board records and ten solutions changed. The other 2,189
+boards and their solutions match the baseline byte for byte. The wall
+at E5 on 1859 leaves its solution intact. I inspected all eleven starts
+in the game renderer and kept the umbrella silhouette at 2084. Yarn
+versions there did not pass the full screen. The orange and blue beds
+now exchange places under the canopy.
+
+#### Eleven final boards
+
+Runs count uninterrupted movements by one bed on the first shortest
+route, before grouping. Empty runs collect nothing. Open counts legal
+first slides that collect immediately. Each of the last four columns
+compares counts before and after, for 12 three-slide trials or 24
+straight-drag trials per board.
+
+| Level | Slides | Runs | Empty | Open | Three stars / 12 | Timeouts / 12 | Three stars / 24 | Timeouts / 24 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1819 | 48 → 33 | 22 → 7 | 12 → 1 | 1 → 2 | 0 → 12 | 0 → 0 | 0 → 18 | 0 → 0 |
+| 1852 | 44 → 39 | 23 → 16 | 11 → 6 | 2 → 2 | 0 → 11 | 0 → 0 | 15 → 20 | 0 → 0 |
+| 1857 | 38 → 35 | 17 → 11 | 10 → 3 | 0 → 0 | 6 → 11 | 1 → 0 | 11 → 21 | 2 → 0 |
+| 1859 | 19 → 19 | 8 → 8 | 3 → 3 | 1 → 1 | 9 → 9 | 0 → 0 | 19 → 22 | 0 → 0 |
+| 1936 | 42 → 39 | 17 → 14 | 8 → 6 | 2 → 2 | 0 → 8 | 4 → 0 | 10 → 16 | 7 → 0 |
+| 1942 | 40 → 38 | 20 → 15 | 11 → 5 | 1 → 0 | 0 → 10 | 2 → 0 | 1 → 18 | 17 → 0 |
+| 1994 | 24 → 15 | 18 → 5 | 10 → 1 | 1 → 4 | 1 → 12 | 1 → 0 | 3 → 23 | 0 → 0 |
+| 2017 | 56 → 40 | 22 → 11 | 13 → 2 | 1 → 2 | 0 → 9 | 3 → 1 | 0 → 22 | 11 → 0 |
+| 2049 | 50 → 38 | 25 → 12 | 12 → 4 | 1 → 0 | 3 → 10 | 1 → 0 | 0 → 17 | 3 → 0 |
+| 2084 | 47 → 41 | 26 → 16 | 15 → 4 | 1 → 2 | 0 → 9 | 1 → 0 | 2 → 22 | 0 → 0 |
+| 2185 | 44 → 36 | 21 → 8 | 11 → 1 | 1 → 0 | 0 → 11 | 1 → 0 | 0 → 22 | 2 → 0 |
+
+The three-slide player improved from 19 to **112** three-star finishes
+in 132 games. Timeouts fell from 14 to **one**, at 2017. The drag player
+improved from 61 to **221** three-star finishes in 264 games. Timeouts
+fell from 42 to **zero**. At 1994 sliding the green bed right gives
+an immediate tuck. The entire rest takes 15 slides and five runs.
+
+Across all 400 boards the number with a lock or gate fell from 163 to
+158. None of the eleven uses either. The number with exactly one
+collecting first slide fell from 250 to 243. At 1857, 1942, 2049 and
+2185 the first slide makes room. The unchanged opening at 1859 still
+offers one immediate collection. Each other replacement offers at
+least two.
+
+#### Straight drags and fresh seeds
+
+`node tools/quality.js --fun` includes the `drag` result for the eleven
+boards. Both players share the legal move generator. The drag player
+compares every stopping point along a straight line, looks one further
+drag ahead and commits to the entire first drag. It rewards opening
+directions for other beds, continuing straight and finishing larger
+beds. Repeat visits cost points. It makes a random legal drag 4% of
+the time. Neither policy sees the solution. The three-times-best
+budget counts slides even when a drag moves several cells.
+
+Each policy must earn at least one three-star win and finish at least
+75% of its games on each of these boards. The stricter short-board
+limits remain in force. The last comparison used fresh seeds after
+selection, adding multiples of 65,537 to the level number that seeds
+each policy. In 84 further three-slide trials per board there was one
+timeout, again at 2017. In 96 further drag trials per board there were
+none. At 1942 these runs gave 76/84 and 74/96 three-star results.
 
 #### Chapter results
 
-Arrows compare the joined version with this revision. Timeouts are out
-of 300. The next column counts boards out of 25 with no immediate tuck.
-The maximum slide count, breaks and changed boards refer to this revision.
-Break counts exclude the chapter opener.
+Timeouts are out of 300. No tuck counts starts without an immediate
+collection out of 25. Break counts exclude the chapter opener.
 
-| Ch | Target | Difficulty | Mean slides | Max | Timeouts | No tuck | Breaks | Changed |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 73 | 120 | 119.911 → 119.355 | 35.72 → 34.92 | 48 | 15 → 3 | 12 → 5 | 7 | 8 |
-| 74 | 123.33 | 125.178 → 122.647 | 37.12 → 36.08 | 50 | 37 → 7 | 14 → 5 | 6 | 10 |
-| 75 | 126.67 | 128.263 → 125.026 | 35.16 → 34.88 | 49 | 5 → 1 | 12 → 4 | 6 | 14 |
-| 76 | 130 | 129.703 → 129.068 | 35.36 → 34.52 | 48 | 4 → 2 | 11 → 6 | 6 | 6 |
-| 77 | 132.63 | 131.635 → 131.244 | 36.52 → 36.32 | 52 | 10 → 4 | 13 → 8 | 6 | 6 |
-| 78 | 135.27 | 134.381 → 133.088 | 37.96 → 36.92 | 52 | 20 → 9 | 9 → 2 | 6 | 9 |
-| 79 | 137.9 | 138.505 → 137.045 | 39.4 → 38.04 | 53 | 25 → 6 | 14 → 7 | 6 | 10 |
-| 80 | 140.53 | 142.014 → 138.983 | 39.24 → 38.6 | 55 | 44 → 16 | 6 → 2 | 7 | 8 |
-| 81 | 143.17 | 143.917 → 141.515 | 39.48 → 39.16 | 56 | 22 → 7 | 10 → 5 | 6 | 9 |
-| 82 | 145.8 | 144.504 → 142.636 | 40.12 → 38.72 | 57 | 27 → 1 | 10 → 4 | 6 | 12 |
-| 83 | 148.43 | 147.405 → 144.421 | 40.76 → 38.92 | 58 | 24 → 4 | 13 → 8 | 6 | 11 |
-| 84 | 151.07 | 151.377 → 146.799 | 39.68 → 37.84 | 54 | 53 → 3 | 13 → 6 | 6 | 13 |
-| 85 | 153.7 | 155.255 → 150.208 | 41.4 → 40.28 | 56 | 3 → 1 | 10 → 4 | 6 | 12 |
-| 86 | 156.33 | 157.423 → 151.446 | 41.76 → 40.8 | 58 | 30 → 1 | 12 → 4 | 6 | 12 |
-| 87 | 158.97 | 161.44 → 153.408 | 42.24 → 39.92 | 54 | 23 → 3 | 13 → 6 | 6 | 14 |
-| 88 | 161.6 | 168.029 → 157.421 | 43 → 40.16 | 58 | 36 → 10 | 16 → 5 | 6 | 13 |
+| Ch | Target | Difficulty | Mean slides | Max | Timeouts | No tuck | Breaks |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 73 | 120.00 | 118.55 | 34.32 | 48 | 3 | 5 | 7 |
+| 74 | 123.33 | 122.65 | 36.08 | 50 | 7 | 5 | 6 |
+| 75 | 126.67 | 123.47 | 34.56 | 49 | 0 | 4 | 6 |
+| 76 | 130.00 | 129.07 | 34.52 | 48 | 2 | 6 | 6 |
+| 77 | 132.63 | 131.24 | 36.32 | 52 | 4 | 8 | 6 |
+| 78 | 135.27 | 132.20 | 36.72 | 52 | 3 | 3 | 6 |
+| 79 | 137.90 | 137.04 | 38.04 | 53 | 6 | 7 | 6 |
+| 80 | 140.53 | 137.36 | 38.24 | 55 | 15 | 2 | 7 |
+| 81 | 143.17 | 140.66 | 38.52 | 53 | 5 | 5 | 6 |
+| 82 | 145.80 | 140.88 | 38.24 | 57 | 0 | 5 | 6 |
+| 83 | 148.43 | 144.42 | 38.92 | 58 | 4 | 8 | 6 |
+| 84 | 151.07 | 145.38 | 37.60 | 54 | 2 | 6 | 6 |
+| 85 | 153.70 | 150.21 | 40.28 | 56 | 1 | 4 | 6 |
+| 86 | 156.33 | 151.45 | 40.80 | 58 | 1 | 4 | 6 |
+| 87 | 158.97 | 153.41 | 39.92 | 54 | 3 | 6 | 6 |
+| 88 | 161.60 | 156.06 | 39.84 | 58 | 9 | 6 | 6 |
 
-#### What changed in play
-
-| Measure | Joined | Revised |
-|---|---:|---:|
-| Three-slide timeouts in 4,800 games | 378 (7.88%) | 78 (1.63%) |
-| Three stars in those games | 1,820 (37.92%) | 2,238 (46.63%) |
-| Boards with at least six timeouts | 25 | 1 |
-| Timeouts with fresh seeds in 4,800 games | 376 | 113 |
-| Three stars with fresh seeds | 1,766 | 2,140 |
-| Two-slide timeouts in 9,600 games | 1,379 (14.36%) | 743 (7.74%) |
-| Timeouts on all 114 openers and breaks | 41 | 4 |
-| Short boards with more than one timeout | 7 | 0 |
-| Largest adjacent difference in chapter timeouts | 50 | 10 |
-| Legal first slides | 1,897 | 1,970 |
-| First slides outside the three-star budget | 1 | 0 |
-| Boards with two optimal starting beds or more | 398 | 400 |
-| Starts without an immediate tuck | 188 | 81 |
-| Adjacent pairs of such starts, including chapter joins | 88 | 1 |
-| Short boards without an immediate tuck | 33 | 1 |
-| Starts above seven legal slides in slots 1–4 | 7 | 0 |
-| Most opening slides in slots 1–4 | 11 | 7 |
-| Mean first bed completion on saved paths | 8.29 | 6.60 |
-| Latest first completion | 27 | 16 |
-| First completions past slide 16 | 28 | 0 |
-| Most empty movements on any saved path | 12 | 9 |
-| Mean empty movements on the last 100 saved paths | 4.33 | 3.56 |
-| Mean empty movements on the last 100 ungrouped shortest paths | 10.19 | 7.95 |
-| Mean changes of bed on those ungrouped paths | 18.98 | 16.64 |
-| Boards needing a finish while another bed is part full for three stars | 307 | 302 |
-| Boards requiring full graph analysis | 98 | 85 |
-| Boards with a reachable loss | 33 | 1 |
-| Losing entries possible after at least half the cats are tucked, by board | 28 | 1 |
-| Short boards with a reachable loss | 17 | 1 |
-| Earliest loss, in slides | 7 | 21 |
-| Signature boards with a proven avoidable arrow, plank or rug | 20 | 1 |
-| Mean visible progress | 86.5% | 86.6% |
-| Closing runs of two or more cats | 400 | 400 |
-| Closing runs of three or more | 199 | 187 |
-| Nearest three-star games in 20,000 | 19,854 | 19,730 |
-| Wrong-turn three-star games in 20,000 | 17,615 | 17,119 |
-| Losses across both older policies | 0 | 0 |
-
-The independent review found 7.1% primary timeouts, 35.7% three stars,
-13.0% two-slide timeouts and 27 boards with at least six primary timeouts.
-Its count of 278 partially filled bed dependencies also differs. Here the
-test forbids finishing **any** bed while any other is partially full.
-In large searches, the equivalent early rejection is to disallow a
-second partly filled bed, since neither could subsequently finish first.
-The figures in the table use that same test on both sets of boards.
-
-The older wrong-turn player lost 496 three-star finishes. Shorter routes
-also give fewer slides of slack. These results and the smaller number
-of triple finishes are reasons to ask human testers about the closing
-rhythm and star thresholds.
-
-| Levels | Mean score | Mean extra turns | Mean best | 50+ slides | Beds | First moves | Bed changes | Empty movements | Multiple mechanics | Three-star games / 1,200 |
+| Levels | Mean score | Mean extra turns | Mean best | Beds | First moves | Bed changes | Empty runs | 50+ slides | Three stars / 1,200 | Timeouts |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 1801–1900 | 124.02 | 3.22 | 35.84 → 35.10 | 2 → 1 | 5.14 | 5.35 | 13.59 | 6.34 | 13 → 17 | 461 → 563 |
-| 1901–2000 | 135.09 | 3.73 | 38.28 → 37.47 | 14 → 13 | 5.53 | 4.86 | 14.89 | 7.03 | 11 → 18 | 476 → 580 |
-| 2001–2100 | 143.84 | 4.06 | 40.01 → 38.66 | 26 → 16 | 5.65 | 4.89 | 15.44 | 7.27 | 16 → 23 | 468 → 569 |
-| 2101–2200 | 153.12 | 4.83 | 42.10 → 40.29 | 39 → 27 | 5.90 | 4.60 | 16.64 | 7.95 | 30 → 35 | 415 → 526 |
+| 1801–1900 | 123.44 | 3.17 | 34.87 | 5.10 | 5.30 | 13.31 | 6.11 | 1 | 591 | 12 |
+| 1901–2000 | 134.46 | 3.68 | 37.33 | 5.51 | 4.87 | 14.68 | 6.86 | 13 | 609 | 28 |
+| 2001–2100 | 142.83 | 3.96 | 38.32 | 5.61 | 4.87 | 15.10 | 6.97 | 14 | 594 | 11 |
+| 2101–2200 | 152.78 | 4.79 | 40.21 | 5.89 | 4.61 | 16.51 | 7.85 | 27 | 537 | 14 |
 
-Bed changes and empty movements in this table use the first shortest
-route returned by `solveFast`, before grouping. A movement is all the
-consecutive slides of one bed until another bed moves. It is empty if
-none collects a cat. The check measures both paths in the last hundred.
-The ungrouped maximum remains 19. The cap of 12 applies to the saved path.
-Multiple mechanics counts at least two of bunks, locks, rails, blankets,
-gates, rugs, arrows, planks and yarn. Extra turns measure returns to a bed
-after moving another. The difficulty estimate can use a lower bound and
-treats planks, arrows and yarn as plain floor for this part of the score.
+The three-slide player recorded 65 timeouts and 2,331 three-star finishes
+in 4,800 games across the 400 boards. All 1,965 first slides retain a
+three-star route and all 400 boards have two or more optimal starting
+beds. Every saved path finishes a bed by slide 16. The last hundred
+average 3.55 empty runs on saved routes and 7.85 before grouping. All
+400 have closing runs, including 184 with at least three cats. Mean
+visible progress is 86.68%.
+
+The older player earned three stars in 19,730 nearest games and 17,115
+wrong-turn games out of 20,000 each, with no losses. There were four
+fewer wrong-turn three-star finishes than in the reviewed build.
+The seven-color finales remain the peaks of their halves at 198.04
+and 209.68 points.
 
 #### The three-slide player
 
@@ -235,9 +235,7 @@ solvability. It is a comparative screen for aimless play.
 Calibration on the joined boards gave 53 and 3 timeouts for chapters 84
 and 85 against the critic's 52 and 3. The six reference boards 1998,
 2043, 1803, 2142, 2077 and 1837 gave 11, 11, 10, 12, 9 and 10. The
-settings stayed fixed during selection. The two additional comparisons
-used the same policy with 23,456 added to the seed's level number, or
-two slides of look-ahead for 24 trials with the original seeds.
+settings stayed fixed during both rounds of selection.
 
 The regular checks allow one timeout on a short board, five elsewhere
 and 35 per chapter, with a maximum change of ten between neighbors.
@@ -250,12 +248,15 @@ the climb.
 
 The protected set is 1801, 1820, 1859, 1900, 1937, 1975, 1985, 1993,
 2000, 2058, 2080, 2192, 2199 and 2200. A digest in `checkFun` pins
-these boards and their solutions. Preserving them leaves four conflicts
-with the new limits. All are included in the totals.
+these boards and their solutions. The only change to this set is
+one wall at E5 on 1859, directly below the starting yarn. The wall
+prevents a push from below that could strand the yarn on the top edge.
+All 41,704 reachable positions can finish. Meowsy still pushes right on
+slide 19 to win. The loss exemption for 1859 has been removed.
+
+Three earlier exceptions remain in the totals.
 
 - **1820** has no immediate collection on a break.
-- **1859** can lose after 21 slides even though its best is 19. It is
-  the only remaining board with any reachable loss.
 - **2000** requires the orange rug at C5. Butter can avoid F6 or E8
   within three stars. The saved route crosses both.
 - **2199 and 2200** both start without an immediate tuck.
@@ -264,7 +265,8 @@ For every irreversible board the checker walks backwards from every
 win. It then examines every edge from a solvable position into a losing
 one, counting cats already tucked before the slide. The cutoff is half
 the cats regardless of whether a mistake looks natural. Breaks and
-openers must be safe everywhere, subject to the pinned exception. The
+openers must be safe everywhere. All 84 boards with irreversible
+mechanics have no reachable losing position. The
 old tests for losing opening drags and returns through slide six remain.
 All legal first slides also retain a three-star solution, including the
 previously expensive opening at 2161.
@@ -273,12 +275,14 @@ At **1998** the creaky floor is gone. At **2043** the plank moved to
 the top edge and the rug is gone. No reachable state on either board
 can lose the puzzle. At **2050** blocking entry to C2 rules out all
 three-star routes. **2150** and **2175** drop the optional rugs. Each
-of the 26 signature tiles is tested separately. All 24 outside the two
+of the 27 signature tiles is tested separately. All 25 outside the two
 white rugs at 2000 are necessary for three stars.
 
-#### Focus boards
+#### Earlier review of the joined v49 build
 
-The first 20 rows follow the review's order. First finishes use saved
+This earlier comparison runs from `13db79e` to `4f98a41`. None of
+these focus boards changed in the final eleven. The first 20 rows
+follow the review's order. First finishes use saved
 routes, empty movements use ungrouped shortest routes and the final
 column counts the revised player's three-star finishes out of 12.
 
@@ -312,9 +316,9 @@ column counts the revised player's three-star finishes out of 12.
 | 2150 | 50 → 45 | 0 → 0 | 12 → 7 | 19 → 3 | 11 |
 | 2175 | 50 → 46 | 0 → 0 | 16 → 16 | 14 → 11 | 8 |
 
-#### Changed boards and visual review
+#### Earlier revision and visual review
 
-The revision changes 167 boards and 162 solutions. The rules on repeated
+That revision changed 167 boards and 162 solutions. The rules on repeated
 openings, rests, first finishes, irreversible moves and optional tiles
 apply to all 400. The other 233 boards are unchanged. Of the 167 edits,
 150 retain the original ordered bed shapes and 61 keep the entire bed
@@ -348,34 +352,12 @@ sits low in the room. Jelly takes the large bed at 1986. At 2057 the
 three mirrored pairs have lengths one, two and three. The key at 2142
 has clear space beside its shaft and the moon at 2171 has no gate or rug.
 
-#### Editorial assessment
+#### Independent review before the last eleven edits
 
-My estimate is **8.3/10 overall**, against the independent review's
-7.6 for the joined build. These ratings need a fresh independent review.
-
-| Area | Critic on joined build | My estimate | Reason |
-|---|---:|---:|---|
-| Fun | 7.7 | 8.2 | Shorter searches, with a few fewer triple finishes. |
-| Variety | 8.2 | 8.4 | The pairs of similar family boards now read differently. |
-| Clarity | 7.0 | 8.5 | 107 more starts offer an immediate tuck. |
-| Fairness | 8.1 | 8.7 | Every first slide preserves three stars. The yarn loss at 1859 remains. |
-| Looks | 8.3 | 8.5 | Stronger focal points on the mirrored board, key and moon. |
-| Pacing | 7.3 | 8.3 | The Laundry Basket spike is gone. The stretch around 1993 is still demanding. |
-| Progression | 7.6 | 8.0 | Smoother score increases with a lower endpoint. Timeout rates still vary. |
-| Finales | 7.5 | 8.0 | The approach to the golden finale is lighter. The last puzzle still takes 58 slides. |
-
-#### Remaining playtest priorities
-
-These are editorial judgments informed by timeouts on fresh seeds,
-the shorter look-ahead test, early completions and empty movements.
-
-| Levels | What to watch |
-|---|---|
-| 1993, 2017 | The family release defeats every primary trial at 1993. The long locked bed at 2017 still prompts repeated searches. |
-| 2181, 1936 | A late bunk puzzle with a blanket and a rail puzzle with an arrow depend on reading the next move early. |
-| 1974, 1825 | A quick first finish can disguise the next dependency. Watch the gate and bunk at 1974 and the key at 1825. |
-| 1916, 1895 | The little beds demand advance planning. The family at 1895 takes 15 slides to the first completion. |
-| 1999, 1942 | The last approach to 2000 still asks for patience. Count how often the player repositions the stepped bed at 1942. |
+The critic scored fun and variety 8.4, clarity 8.6, fairness 9.1,
+looks 9.0, pacing 8.5, progression 7.9 and finales 8.2. The remaining
+human playtest question is how the step from 1993 to the short 1994
+feels and whether players spot the side lane at 2017.
 
 #### Other checks retained
 
@@ -447,8 +429,8 @@ the same box as `rect` in column, row, columns, rows order.
 Use the authored layouts in `tools/chapter-73.json` through `chapter-88.json`
 as the source for rebuilding routes and clocks. Run
 `node tools/new-levels.js 73 80` and `node tools/new-levels.js 81 88`
-side by side, then `node tools/levels.js merge`. The SHA-256 checks of all
-16 chapter files, the bundle and the solutions matched after rebuilding.
+side by side, then `node tools/levels.js merge`. Rebuilding the eight
+affected chapters reproduced their contents byte for byte.
 
 The two regular commands accept a range such as `--chapters=73-80`.
 Both still check the entire climb and shared quotas. The times below
@@ -456,12 +438,12 @@ are wall seconds with up to three checks running together.
 
 | Command | Seconds | Result |
 |---|---:|---|
-| `node tools/check.js` | 36.376 | All 2,200 passed, 9,604 legal openings and zero unverified. Largest graph 149,952 of 150,000 states. |
-| `node tools/quality.js` | 18.047 | All chapters passed. Longest run above 45 was three. |
-| `node tools/quality.js --fun` | 12.410 | 400 records, 305 signature conditions and all 111 picture entries verified. Similarity maxima 62 adjacent and 72 within six. |
-| `node tools/quality.js --simulate` | 3.842 | All 400 passed, no losses in 40,000 games. |
-| `node tools/quality.js --critic` | 1.556 | 400 records, 78 timeouts and 2,238 three-star games. |
-| `node tools/render-new-contact-sheets.js --replay` | 4.027 | The game won all 2,200 in 98,895 slides. |
+| `node tools/check.js` | 37.434 | All 2,200 passed, 9,599 legal openings and zero unverified. Largest graph 149,952 of 150,000 states. |
+| `node tools/quality.js` | 17.918 | All chapters passed. Longest run above 45 was three. |
+| `node tools/quality.js --fun` | 12.419 | 400 records, 329 signature conditions and all 111 picture entries verified. Similarity maxima 62 adjacent and 72 within six. |
+| `node tools/quality.js --simulate` | 3.748 | All 400 passed, no losses in 40,000 games. |
+| `node tools/quality.js --critic` | 1.786 | 400 records, 65 timeouts and 2,331 three-star games. |
+| `node tools/render-new-contact-sheets.js --replay` | 3.867 | The game won all 2,200 in 98,816 slides. |
 
 With `@napi-rs/canvas` on `NODE_PATH`, run
 `node tools/render-new-contact-sheets.js` for the 16 chapter sheets and
@@ -477,12 +459,11 @@ position uses the top left of its bounding box. A swap uses at least one
 starting square of each bed in the other's route. Crossing empty allows
 the first tuck on the crossing slide.
 
-All 101 signature slots remain. The same sets of proof conditions hold
-at 56 of them. The other 45 have updated tests.
+All 101 prior signature slots remain. Seven more now carry tested ideas.
 
 For each idea below, `tools/rhythm.js` lists the events to test.
 `required` in `tools/quality.js` removes one event at a time and searches
-again within the original best. Each of the 305 tests on 101 boards rules
+again within the original best. Each of the 329 tests on 108 boards rules
 out an equally short win without that event. A search that reaches its
 limit fails the test. For example, a parking move requires both the slide
 and another bed entering the freed square before its owner finishes.
@@ -496,6 +477,7 @@ routes may change the order of independent slides or the exact timing.
 - **1803** Trade Eda's C5 for Butter's D4 and tuck the two black cats at B6 and C7 together.
 - **1812** Finish Meowsy at A4 so the lower bunk can tuck Tigger one step up.
 - **1817** Roll the yarn left with Eda and catch Bean's C4 and C5 together.
+- **1819** Ride Jelly's vertical rail to catch C1 and B2 together and guide Meowsy through C3 and D3 to wake Eda.
 - **1823** Slide Bean left so Eda can pass through C1 and Tigger's C3.
 - **1825** Lift Tigger off D3 so Navy can trade places with him and leave Eda the pair on the bottom edge.
 
@@ -510,9 +492,10 @@ routes may change the order of independent slides or the exact timing.
 
 #### 75 · Little Boats
 
-- **1852** Send Tigger over the A5 arrow empty and swap Bean and Butter across E4 and C5.
+- **1852** Catch Butter's D3 and D4 pair on the first slide and send Tigger up the A5 arrow before his first tuck.
 - **1856** Ride the down arrow with Meowsy to catch D4 and E4 in one slide.
-- **1859** Push right with Meowsy and exchange C1 and D3 with Bean.
+- **1857** Slide Butter left to free D6 for Bean, then send Butter up to C2 as Bean heads for the black rug.
+- **1859** Trade C1 and D3 between Bean and Meowsy and save the rightward yarn push for the winning tuck.
 - **1863** Take Butter empty across the left arrow at E4 and catch Tigger's pair along the bottom.
 - **1871** Move Bean down so Eda can slip into B3 and send Butter left over E4 before the first white tuck.
 - **1875** Ride the arrow at E4 with an empty black bed and trade C4 and C2 between Meowsy and Eda.
@@ -540,7 +523,9 @@ routes may change the order of independent slides or the exact timing.
 - **1927** Take Butter's pair on the star together and leave Bean and Eda six slides to finish after Navy.
 - **1928** Move Tigger up to give Navy room at C5 and save A3 and B3 for a double black tuck.
 - **1932** Nudge Bean right to swap with Eda and keep the entire D7 to F7 triple for Meowsy.
+- **1936** Drop Navy one square to give Bean a path through E6 and Meowsy's C5 below the purple rail.
 - **1937** Catch E2 and E3 together with Bean and let Meowsy finish on the rail before Bean returns.
+- **1942** Move Meowsy left to let Jelly into C2 and save the two orange cats at E2 and E3 for one sweep.
 - **1943** Push the yarn right with Bean and take Meowsy's pair at E3 and E4 in one slide.
 - **1950** Let Butter use both C3 and C4 and finish the key bed between Butter's tucks.
 
@@ -561,6 +546,7 @@ routes may change the order of independent slides or the exact timing.
 - **1985** Trade the family bed's D6 for tiny Tigger's F4 in just 14 slides.
 - **1988** Raise Navy out of D4 for Bean and exchange D3 and D4 with Eda.
 - **1990** Push up with Jelly and scoop C1 and D2 with a single corner.
+- **1994** Slide Eda right for the first tuck, trade B1 and C1 with Bean and sweep up Meowsy’s pair along the right edge.
 - **2000** Move Jelly left for Navy to swap in at C2 and tuck Meowsy between Tigger's family pickups.
 
 #### 81 · Sunrise Stretch
@@ -568,7 +554,7 @@ routes may change the order of independent slides or the exact timing.
 - **2001** Line up Eda's long bed to catch D1 and D3 across a gap.
 - **2008** Send Meowsy through Butter's D6 and Jelly's B4 and let Jelly finish while Meowsy is part full.
 - **2011** Move Butter right to free E7 for Jelly and take Jelly's E6 in exchange.
-- **2017** Lift Tigger from B4 so Bean and Tigger can swap across B5 and C6.
+- **2017** Bring Meowsy's long bed off the left wall through B5 and B6 to trade A4 for Bean's C7.
 - **2020** End Meowsy's trip in the top left so Jelly can finish one slide down.
 - **2025** Slide Tigger up for Jelly to take C2 and collect Navy's C3 and B4 in a single slide.
 
@@ -579,6 +565,7 @@ routes may change the order of independent slides or the exact timing.
 - **2035** Lift Bean to let Butter into E2 and trade places across E2 and E3.
 - **2039** Move Bean right for Meowsy at B3 and trade C3 and B4 with Tigger.
 - **2044** Cross the top plank with Meowsy empty and exchange C2 and E2 with Tigger.
+- **2049** Trade D2 and C4 between Tigger and Meowsy and finish Meowsy between the two orange tucks.
 - **2050** Lift Eda to free B6 for Bean and exchange Eda's B5 with Meowsy's B1.
 
 #### 83 · Butterfly Naps
@@ -595,6 +582,7 @@ routes may change the order of independent slides or the exact timing.
 - **2076** Roll the yarn down with Eda and catch the diagonal pair at E5 and D6 together.
 - **2080** Push left with tiny Jelly to free C1 for Bean.
 - **2081** Lift Meowsy to let Eda into E2 and collect both blue cats against the left wall in one slide.
+- **2084** Exchange Navy and Tigger beneath the umbrella at D5 and B5 and finish Navy while Tigger is partly full.
 - **2088** Roll the yarn down with Jelly and leave the two staggered cats at B1 and C2 for Butter's corner.
 - **2094** Roll the yarn down with Bean and sweep up the two orange cats at A5 and B5.
 - **2100** Drop Eda to free D4 for Jelly and trade Jelly's B7 for the family bed's C5.
@@ -633,7 +621,7 @@ routes may change the order of independent slides or the exact timing.
 
 - **2176** Finish Bean between Eda's second and third pickups.
 - **2183** Finish Meowsy at B4 between Bean's tucks so Jelly wakes one slide to the right of a cat.
-- **2185** Move Butter down so Tigger can enter D3 and catch the two white cats at C2 and D2 in one slide.
+- **2185** Trade B1 and C4 between Meowsy and Navy and slide Navy into both cats on the left edge together.
 - **2191** Move Eda right for Meowsy to take D4 and finish Eda between Meowsy's tucks.
 - **2195** Swap Navy and Meowsy down column F and catch Meowsy's D2 and E2 together.
 - **2196** Slide Tigger right to let Bean through C2 and cross the rug at D5 with Jelly empty.
