@@ -317,11 +317,12 @@ if (levels.length >= 1800) {
   }
 }
 
-const { variety, checkComfort, checkLoss } = require("./quality");
+const { variety, checkComfort, checkLoss, checkFun } = require("./quality");
 let earliest = Infinity;
 if (levels.length >= 2200) {
   variety(levels);
   checkComfort(levels, solutions);
+  checkFun(levels, solutions);
 }
 const seenBoards = new Map();
 

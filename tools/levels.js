@@ -753,7 +753,9 @@ function lostForSure(C, pos, at, mask, balls = 0) {
 // d: -1 no way, -2 search got too big, -3 needs more than dMax slides.
 // "from" ({ pos, mask, balls }) starts the search somewhere else than the level's start.
 // "hurry" above 1 gives up on "fewest" and just looks for any way to finish, fast.
-function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1) {
+// Optional event exclusion for testing a shortest-route claim. Predicates
+// must depend only on the current state and transition, never on history.
+function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1, forbid = null) {
   const nb = C.nb, occ = new Int8Array(C.N), start = from ? from.pos : C.start, mask0 = from ? from.mask : C.full;
   const balls0 = from ? from.balls || 0 : C.ball0;
   const farOf = (i, p, mask) => C.far[i][p << C.count[i] | (mask >>> C.shift[i] & ((1 << C.count[i]) - 1))];
@@ -795,6 +797,7 @@ function solveFast(C, dMax = 120, cap = 400000, from = null, hurry = 1) {
           const nm = moveMask(C, occ, mask, i, p, np);
           if (nm < 0) continue;
           const gone = !(nm & C.own[i]);
+          if (forbid && forbid(i, p, np, mask, nm, ballsHere, C.nBalls ? BALLS_AFTER : 0)) continue;
           const active = gone ? C.lower[i] : i;
           const h = active === undefined ? hRest : hRest + farOf(active, np, nm);
           if (h >= NEVER || g + 1 + h > dMax) continue;
@@ -1983,7 +1986,7 @@ function candidate(t) {
   if (!plain) return no("can not be finished");
   if (t.grow) ({ lv, C, plain } = grow(t, lv, C, plain));
   if (plain.asides < t.sMin || plain.asides > t.sMax) return no("step-asides not in range");   // the main filter
-  const r = solveFast(C, t.dMax);
+  const r = solveFast(C, t.dMax, t.searchCap);
   if (r.d < t.dMin) return no("too short or too long");
   if (t.finale) {
     const P = prepare(lv), s = startState(lv), occ = new Int8Array(P.N);
