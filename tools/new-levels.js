@@ -1,116 +1,219 @@
-// Deterministic V48 chapter generator. Each chapter is persisted atomically
-// as soon as it is complete, so separate invocations can run independently.
+// node tools/new-levels.js 73 [88]. Each slot has an independent seed.
+// Choose the drawing, floor family, route length and rules before searching.
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
-const { candidate, setSeed, tidy, switchesOf, timeFor, SHAPES } = require("./levels.js");
-const { measure } = require("./quality.js");
-const { originalSlots } = require("./rhythm.js");
+const { candidate, setSeed, tidy, switchesOf, timeFor, LONG_BEDS, ZIGZAGS,
+  DIRS, prepare, startState, occupancy, slide } = require("./levels");
+const { measure, route } = require("./quality");
+const { score, scores } = require("./rhythm");
+const { portrait } = require("./spatial");
 
-const motifs = {
-  73: { name: "Pajama Party", idea: "paired beds", mode: "twins", floors: ["......", "......", "......", "......", "......", "......"] },
-  74: { name: "Mitten Weather", idea: "mitten floor silhouette", mode: "plain", floors: ["......", "...#..", "..###.", "..###.", "..###.", "..##..", "......", "......"] },
-  75: { name: "Little Boats", idea: "long bed mix", mode: "long", floors: ["......", "......", "##..##", "......", "......", "##..##"] },
-  76: { name: "Mushroom Cottage", idea: "cottage floor silhouette", mode: "plain", floors: ["......", "...#..", "..###.", "......", ".#..#.", "######", "......", "......"] },
-  77: { name: "Cloud Pillows", idea: "cloud floor silhouette", mode: "plain", floors: ["......", ".####.", "######", "######", ".####.", "......", "......", "......"] },
-  78: { name: "Lantern Lane", idea: "rail beds", mode: "rail", floors: ["......", "..##..", "......", "......", "..##..", "......"] },
-  79: { name: "Garden Gate", idea: "matching gates", mode: "gate", floors: ["......", ".#..#.", "......", "......", ".#..#.", "......"] },
-  80: { name: "Two Thousand Dreams", idea: "family bed and matching rugs", mode: "finale", floors: ["......", ".#..#.", "......", "......", ".#..#.", "......"] },
-  81: { name: "Sunrise Stretch", idea: "long bed mix", mode: "long", floors: ["......", "......", "...##.", "......", ".##...", "......"] },
-  82: { name: "Breakfast Table", idea: "matching rugs", mode: "rugs", floors: ["......", "..##..", "......", "......", "..##..", "......"] },
-  83: { name: "Butterfly Naps", idea: "butterfly floor silhouette", mode: "plain", floors: ["......", "#....#", "##..##", ".####.", "..##..", ".####.", "......", "......"] },
-  84: { name: "Laundry Basket", idea: "basket floor silhouette", mode: "plain", floors: ["......", ".#..#.", "#....#", "#....#", "######", ".####.", "......", "......"] },
-  85: { name: "Picnic Blanket", idea: "matching rugs", mode: "rugs", floors: ["......", ".#..#.", "......", "......", ".#..#.", "......"] },
-  86: { name: "Rainbow Quilt", idea: "matching rugs and paired beds", mode: "twins_rugs", floors: ["......", "......", "..##..", "..##..", "......", "......"] },
-  87: { name: "Seaside Snooze", idea: "long bed mix", mode: "long", floors: ["......", "......", "......", "##..##", "......", "......"] },
-  88: { name: "Good Morning, Bean", idea: "family bed and matching rugs", mode: "finale", floors: ["......", "..##..", "......", "......", "..##..", "......"] },
+// Selected after reviewing the starts and the finished prints. Keep the
+// seed slot with a puzzle if its place in the chapter changes.
+const movedPictures = { 74:5, 75:4, 78:2, 79:4, 81:5, 82:2, 84:4, 85:5, 86:2, 87:5, 88:4 };
+function seedSlot(ch, slot) {
+  const other = movedPictures[ch];
+  return other && slot===3 ? other : slot===other ? 3 : slot;
+}
+const picks = {
+  73: [80093, 80751, 40015, 894, 6, 25, 48, 36, 9, 3, 56, 103, 26, 15, 431, 8, 479, 40002, 703, 47, 29, 14, 156, 0, 385],
+  74: [18, 40011, 40009, 0, 15, 9, 2, 7, 40144, 18, 5, 0, 37, 59, 2, 122, 40038, 0, 9, 1, 26, 40078, 12, 1, 16],
+  75: [20, 49, 6, 6, 80498, 17, 3, 42329, 96, 18, 41212, 3, 39, 5, 7, 40153, 77, 40087, 52, 20, 40082, 17, 61, 9, 1364],
+  76: [39, 5, 93, 10, 1299, 64, 172, 77, 9, 0, 18, 80141, 200005, 80, 46, 0, 22, 49, 6, 19, 0, 120461, 98520, 13, 52],
+  77: [6, 2, 7, 40018, 12, 0, 11, 28, 40005, 29, 9, 45, 2, 40007, 5, 13, 160005, 1, 1, 4, 27, 40000, 36, 16, 14],
+  78: [27, 7, 81229, 19, 3, 40023, 16, 42, 31, 90, 40213, 29, 30, 17, 81053, 13, 2, 72, 24, 31, 200001, 18, 14, 12, 52],
+  79: [43, 14, 80110, 15, 7, 0, 26, 37, 19, 23, 7, 29, 5, 36, 82012, 32, 2, 50, 7, 25, 7, 2, 9, 57, 136],
+  80: [150, 40535, 201, 8, 400, 7, 80073, 160121, 40082, 161122, 40098, 40013, 88, 48, 638, 9, 1, 172, 31, 26, 26, 57, 80326, 161, 673],
+  81: [39, 17, 1, 24, 40085, 12, 15, 8, 21, 6, 5, 80076, 10, 20, 38, 16, 131, 62, 40000, 19, 16, 37, 54, 49, 112],
+  82: [13, 111, 0, 0, 10, 90, 54, 2, 0, 2, 107, 80000, 9, 32, 25, 1, 3, 40081, 18, 16, 9, 9, 487, 5, 40199],
+  83: [200020, 200121, 80008, 31, 8, 6, 80087, 200169, 17, 40030, 20, 7, 80056, 12, 5, 80097, 82760, 28, 160153, 80042, 21, 40016, 80021, 14, 160018],
+  84: [68, 185, 40074, 27, 123071, 334, 7, 0, 40003, 15, 31, 354, 318, 28, 115, 43122, 454, 8, 16, 70, 32, 979, 40001, 1396, 28],
+  85: [1, 40003, 16, 8, 18, 0, 24, 0, 0, 40036, 4, 26, 110, 3, 28, 5791, 0, 69, 80026, 85, 1, 86, 5, 0, 11],
+  86: [118, 12, 3, 30, 45, 7, 0, 26, 0, 2, 1, 3, 26, 6, 5, 4, 80001, 12, 160111, 46, 35, 200001, 61, 160173, 101],
+  87: [25, 9, 200005, 8, 7, 5, 29, 18, 10, 41407, 11, 14, 2, 35, 8, 80006, 32, 11, 10, 36, 40179, 6, 54, 11, 86],
+  88: [6, 87, 80008, 164, 66, 239, 68, 95, 75, 80992, 9, 190, 17, 38, 1, 9, 17, 73, 28, 260, 80008, 40278, 80060, 2, 627],
 };
-const patterns = xs => xs.map(s => s.split(""));
-const longBeds = [SHAPES.i4h || [[0,0],[0,1],[0,2],[0,3]], [[0,0],[1,0],[2,0],[3,0]]];
 
-function tier(ch, slot) {
-  const motif = motifs[ch], rest = [4, 8, 12, 16, 20, 24].includes(slot), opener = slot === 1, finale = slot === 25;
-  const rows = rest ? 5 : finale ? 7 : motif.mode === "plain" ? 8 : (slot % 3 === 0 ? 7 : 6), cols = 6;
-  const padded = motif.floors.concat(Array.from({ length: Math.max(0, rows - motif.floors.length) }, () => "......"));
-  const beds = rest ? (slot % 2 ? 4 : 5) : opener ? 4 : finale ? 6 : [5, 6, 6][slot % 3];
-  let min, max;
-  if (opener) [min, max] = [14, 22];
-  else if (rest) [min, max] = [14, 25];
-  else if (finale && (ch === 80 || ch === 88)) [min, max] = [48, 62];
-  else if (finale) [min, max] = [43, ch === 73 ? 55 : 56];
-  else [min, max] = [34 + (ch === 77 ? 2 : 0) + ((slot * 7 + ch) % 6), 44 + ((slot + ch) % 2)];
-
-  const t = {
-    rows, cols, layouts: opener || rest ? null : [patterns(padded), patterns(padded.slice().reverse())],
-    beds, sizes: [1, 1, 2, 2, 3, 3, 4], cells: rest ? [beds + 1, beds + 5] : [beds + 3, beds + 8],
-    walls: 0, dMin: min, dMax: max, sMin: rest || opener ? 1 : 2, sMax: 9,
-    eMin: rest ? 0 : 1, eMax: 99, grow: 30, minRounds: 1,
+// A row can be cut into the rim or placed across an open room. A blank
+// between two cuts expands into the landing. Each chapter favours four cuts.
+const cuts = {
+  a: ['#....#'], b: ['##..##'], c: ['..##..'], d: ['.#..#.'],
+  e: ['##....'], f: ['....##'], g: ['#.....','##....'], h: ['....##','.....#'],
+  i: ['.#....','....#.'], j: ['##..##','#....#'], k: ['#....#','#....#'],
+  l: ['...###','....##','.....#'], m: ['..#...','...#..'], n: ['..##..','..##..'],
+  o: ['#..#..'], p: ['.#..#.','..##..'], q: ['...#..','...#..'], r: ['#....#','......','#....#'],
+};
+const palettes = {
+  73:'akdr', 74:'gehi', 75:'efbh', 76:'jcab', 77:'kjap', 78:'cqnd', 79:'darj', 80:'lmpa',
+  81:'lhef', 82:'dnar', 83:'abpd', 84:'jbkc', 85:'idro', 86:'mlpg', 87:'hefl', 88:'ajmr',
+};
+function floor(ch, rows, cols, variant) {
+  const grid = Array(rows).fill('.'.repeat(cols));
+  const stamp = (key, start) => {
+    const stampRows = cuts[key];
+    for (const [i, line] of stampRows.entries()) {
+      const row = cols === 6 ? line : line.slice(0,2) + line.slice(3);
+      grid[start+i] = row;
+    }
   };
-  if (rest) {
-    t.rows = 5; t.cols = 5; t.beds = Math.min(5, t.beds); t.layouts = null; t.cells = [t.beds + 1, 10];
-  }
-  if (motif.mode === "twins" || motif.mode === "twins_rugs") t.twins = true;
-  if (motif.mode === "long") t.feature = longBeds;
-  if (motif.mode === "rail" && !rest) t.rail = .35;
-  if (motif.mode === "gate" && !rest) t.gates = 1;
-  if (motif.mode === "rugs" || motif.mode === "twins_rugs" || motif.mode === "finale") t.rugs = finale ? 2 : 1;
-  if (motif.mode === "finale") {
-    if (finale) {
-      t.beds = 6; t.sizes = [1, 1, 2, 2, 3, 3, 4]; t.family = 1;
-      t.cells = [10, 13]; t.finale = true;
+  const key = palettes[ch][variant % 4], height = cuts[key].length;
+  const mode = Math.floor(variant / 4) % 6;
+  stamp(key, [0, rows-height, 1, Math.floor((rows-height)/2), 0, rows-height][mode]);
+  if (mode === 4) stamp('adcf'[variant%4], rows-1);
+  if (mode === 5) stamp('ebao'[variant%4], 0);
+  return grid;
+}
+function connected(grid) {
+  const cells = new Set(), cols = grid[0].length;
+  grid.forEach((row,r) => [...row].forEach((x,c) => { if (x!=="#") cells.add(r*cols+c); }));
+  const todo = new Set([cells.values().next().value]);
+  for (const k of todo) {
+    cells.delete(k);
+    for (const [dr,dc] of DIRS) {
+      const next = k + dr*cols + dc;
+      if (k%cols+dc>=0 && k%cols+dc<cols && cells.has(next)) todo.add(next);
     }
   }
+  return cells.size===0;
+}
+function mask(lv) {
+  let g = lv.map.map(s => [...s.replace(/[^#]/g, '.')]);
+  const all = [];
+  for (let turn = 0; turn < 4; turn++) {
+    for (const view of [g, g.slice().reverse()]) all.push(view.map(row => row.join('')).join('/'));
+    g = g[0].map((_, c) => g.map(row => row[c]).reverse());
+  }
+  return all.sort()[0];
+}
+// Check the finished floor, including creaky tiles and arrows added by candidate.
+function emptyEdge(lv) {
+  const P = prepare(lv), s = startState(lv), occ = new Int8Array(P.N);
+  occupancy(P,s,occ);
+  return [0,lv.rows-1].some(r =>
+    [...lv.map[r]].every((ch,c) => ch==="." && occ[r*lv.cols+c]===-1));
+}
+function screen(lv, r) {
+  const P = prepare(lv), s = startState(lv), occ = new Int8Array(P.N);
+  occupancy(P,s,occ);
+  let choice = 0, moves = 0;
+  for (let i = 0; i < lv.beds.length; i++) {
+    const before = moves;
+    for (const [dr,dc] of DIRS) if (slide(P,s,occ,i,dr,dc)) moves++;
+    if (moves > before) choice++;
+  }
+  if (choice < 2 || moves < 3) return false;
+  const q = route(lv, tidy(lv, r.path));
+  return q.first <= 7 && q.longest <= 11 && q.tail <= 9 && q.reversals < 4 && q.visits < 8;
+}
+function tier(ch, slot, attempt) {
+  const { aim, rules, seven, picture } = score(ch, slot);
+  const short = aim <= 28, risky = /[BCAY]/.test(rules);
+  const index = scores[ch].split(' ').slice(0, slot).filter(x => x.includes('*')).length - 1;
+  const art = picture && portrait(ch, index);
+  const v = (ch * 71 + seedSlot(ch,slot) * 53 + Math.floor(attempt / 6) * 17) % 1009;
+  let rows = picture || seven ? 8 : rules.includes('F') ? 7 + v%2 :
+    short ? 5 + v%2 : risky ? 6 + v%2 : 6 + v%3;
+  const cols = short && rows === 5 ? 5 : !seven && !picture && !rules.includes('F') && rows > 6 && v%5===0 ? 5 : 6;
+  const grid = art ? art.grid : floor(ch, rows, cols, v);
+  const area = grid.join('').replaceAll('#','').length;
+  let beds = seven ? 7 : art ? (art.dots >= 15 ? 7 : 6) - v%2 :
+    short ? (aim <= 18 ? 3 : 4 + v%2) : risky ? (4 + v%2) : 5 + v%2;
+  if (rules.includes('T')) beds = short ? 4 : 6;
+  if (rules.includes('F')) beds = short ? 3 : 5 + v%2;
+  const count = Math.round(area / 3);
+  const t = { rows, cols, layouts:[grid], beds, sizes:[1,1,2,2,3,3,4],
+    cells: [Math.max(beds+1, count-2), count+1], signature:true, screen,
+    dMin: Math.max(short ? 14 : 29, aim-(short ? 2 : 3)),
+    dMax: Math.min(slot===1 ? 22 : short ? 28 : 55, aim+(short ? 2 : 3)),
+    sMin: short ? 1 : 2, sMax: 10, sAim: short ? 1 : 3, eMin: short && slot!==1 ? 0 : 1,
+    eMax:99, grow: short ? 6 : 16, minRounds:1 };
+  if (art) Object.assign(t, { picture:[grid], reserve:art.reserve, print:art.name==='moon' ? 'moon' : 'heart', cells:[art.dots,art.dots], grow: 26 });
+  if (rules.includes('B')) t.bunks = aim >= 40 && beds <= 5 && v%3===0 ? 2 : 1;
+  if (rules.includes('K')) t.locks = short ? 1 : [1,2];
+  if (rules.includes('R')) t.rail = short ? .14 : .35;
+  if (rules.includes('G')) t.gates = short ? 1 : [1,2];
+  if (rules.includes('C')) t.creaky = short ? 1 : [1,2];
+  if (rules.includes('A')) t.arrows = short ? 1 : [1,3];
+  if (rules.includes('Y')) t.yarn = 1;
+  if (rules.includes('F')) t.family = 1;
+  if (rules.includes('L')) t.feature = LONG_BEDS;
+  if (rules.includes('Z')) t.feature = ZIGZAGS;
+  if (rules.includes('D')) t.guest = true;
+  if (rules.includes('T')) t.twins = true;
+  if (rules.includes('M')) t.rugs = short || picture ? 1 : v%4===0 ? "pair" : 2 + v%2;
+  // The two wings in Butterfly Naps face each other. Use straight beds
+  // to keep both members of every reflected pair in the same orientation.
+  if (ch===83 && [1,2,7,8,13,16,20,23].includes(slot)) {
+    Object.assign(t, { mirror:true, sizes:[1,2,2,3], cells: short ? [6,10] : [10,14] });
+  }
+  if (slot===25) t.finale = true;
   return t;
 }
-
-function acceptable(ch, slot, c) {
-  if (!c) return false;
-  const { lv, r, plain } = c;
-  if (!r || !plain || plain.dead || !r.path?.length) return false;
-  if (r.d !== r.path.length || r.d > 62 || (slot === 1 && r.d > 22)) return false;
-  if ([4, 8, 12, 16, 20, 24].includes(slot) && (r.d < 14 || r.d > 25 || lv.beds.length > 5)) return false;
-  if (lv.beds.length > 7 || (ch === 80 || ch === 88) && slot === 25 && !lv.beds.some(b => b.need === 6)) return false;
-  const q = measure((ch - 1) * 25 + slot, { ...lv, best: r.d }, r.path);
-  if (q.dead || q.unsafe || q.moves < 2 || q.choice < 2) return false;
-  return true;
+// peekAround removes a blanket next to any starting bed immediately.
+function hide(lv, count) {
+  const cells = lv.beds.flatMap(b => b.cells.map(([r,c]) => [b.r+r,b.c+c]));
+  const cats = [];
+  lv.map.forEach((row,r) => [...row].forEach((s,c) => {
+    if ('kgobwpm'.includes(s) && !cells.some(([a,b]) => Math.abs(a-r)+Math.abs(b-c)===1)) cats.push([r,c]);
+  }));
+  lv.blankets = cats.slice(0,count);
+  return cats.length > 0;
 }
-
+function crossesTiles(lv, moves) {
+  const map = lv.map.join('');
+  if (!/[c^v<>y]/.test(map)) return true;
+  const P = prepare(lv), s = startState(lv), crossed = new Set();
+  for (const [id, dr, dc] of moves) {
+    s.pos[id] += dr*lv.cols+dc;
+    for (const [r,c] of P.shapes[id]) crossed.add(s.pos[id]+r*lv.cols+c);
+  }
+  return [...map].every((ch, i) => !/[c^v<>y]/.test(ch) || crossed.has(i));
+}
+function find(ch, slot, previous, used, offset) {
+  const n = (ch-1)*25+slot, plan = score(ch,slot);
+  const id = seedSlot(ch,slot), selected = offset === undefined;
+  const first = selected ? picks[ch][id-1] : offset;
+  for (let a = first; a < first + (selected ? 1 : 30000); a++) {
+    const t = tier(ch,slot,a), key = mask({map:t.layouts[0]});
+    if (!plan.picture && (!connected(t.layouts[0]) || used.has(key) || t.layouts[0].join('').split('#').length > 9)) continue;
+    if (previous) {
+      t.dMax = Math.min(t.dMax,previous.best+28);
+      if (plan.aim <= 28) t.dMax = Math.min(t.dMax,Math.floor(previous.best*.75));
+      if (previous.best <= 28) t.dMin = Math.max(t.dMin,Math.ceil(previous.best/.75));
+    }
+    if (slot<25 && score(ch,slot+1).aim<=28) t.dMin=Math.max(t.dMin,Math.ceil((score(ch,slot+1).aim-1)/.75));
+    if (t.dMax < t.dMin) throw Error('impossible band '+n);
+    setSeed(((ch-1)*25+id)*1000003+a*7919);
+    const c = candidate(t);
+    if (!c || c.plain.dead || c.creaky?.plain.dead) continue;
+    const lv=c.lv, pathMoves=tidy(lv,c.r.path), best=pathMoves.length;
+    if (plan.rules.includes('H') && !hide(lv,best<=22 ? 1 : 2+a%2)) continue;
+    const level={...lv,best,time:timeFor(best,switchesOf(pathMoves),ch,slot)};
+    if (t.mirror && lv.beds.some(b=>b.need===3 && b.cells[2][0]===1)) continue;
+    if (emptyEdge(level) || !crossesTiles(level, pathMoves)) continue;
+    const q=measure(n,level,pathMoves);
+    if (q.dead || q.unsafe || !q.asides || q.moves<3 || q.choice<2 || q.longest>11 || q.tail>9 || q.first>7 || q.reversals>=4 || q.visits>=8) continue;
+    if (!selected) console.error("Level", n, "pick", a, best, "slides", q.choice, "opening beds");
+    return {level,pathMoves,key,pick:a};
+  }
+  throw Error('no match for '+n);
+}
 function build(ch) {
-  if (!motifs[ch]) throw Error(`V48 chapter must be 73–88: ${ch}`);
-  const levels = [], solutions = [];
-  for (let slot = 1; slot <= 25; slot++) {
-    if (process.argv.includes("--resume")) {
-      const existingFile = path.join(__dirname, `chapter-${ch}.json`);
-      if (fs.existsSync(existingFile)) {
-        const existing = JSON.parse(fs.readFileSync(existingFile, "utf8"));
-        if (existing.levels?.length === 25 && existing.solutions?.length === 25) return existing;
-      }
-    }
-    const t = tier(ch, slot), target = (ch * 1000003 + slot * 7919) >>> 0;
-    if (levels.length && !(slot === 25 && (ch === 80 || ch === 88)))
-      t.dMax = Math.min(t.dMax, levels.at(-1).best + 28);
-    let found;
-    for (let attempt = 0; attempt < 20000 && !found; attempt++) {
-      setSeed(target + attempt * 104729);
-      const c = candidate(t);
-      if (acceptable(ch, slot, c)) found = c;
-    }
-    if (!found) throw Error(`chapter ${ch} slot ${slot}: no candidate in 20,000 attempts`);
-    const pathMoves = tidy(found.lv, found.r.path);
-    const best = found.r.d, level = { ...found.lv, best, time: timeFor(best, switchesOf(pathMoves), ch, slot) };
-    levels.push(level); solutions.push(pathMoves);
-    process.stderr.write(`ch${ch} ${slot}/25 ${best} slides, ${level.beds.length} beds\n`);
+  const levels=[], solutions=[], used=new Set();
+  for(let i=0;i<4;i++) used.add(mask({map:portrait(ch,i).grid}));
+  for(let slot=1;slot<=25;slot++) {
+    const {level,pathMoves,key}=find(ch,slot,levels.at(-1),used);
+    levels.push(level); solutions.push(pathMoves); used.add(key);
   }
-  return { levels, solutions };
+  return {levels,solutions};
 }
-
-if (require.main === module) {
-  const from = Number(process.argv[2]), to = Number(process.argv[3] || from);
-  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 73 || to > 88 || from > to) throw Error("usage: node tools/new-levels.js <73–88> [to]");
-  for (let ch = from; ch <= to; ch++) {
-    const result = build(ch), file = path.join(__dirname, `chapter-${ch}.json`), temp = `${file}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(result)); fs.renameSync(temp, file);
-    process.stderr.write(`saved tools/chapter-${ch}.json\n`);
+if(require.main===module) {
+  const from=Number(process.argv[2]), to=Number(process.argv[3]||from);
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<73||to>88||from>to) throw Error("usage: node tools/new-levels.js 73 [88]");
+  for(let ch=from;ch<=to;ch++) {
+    const result=build(ch), file=path.join(__dirname,`chapter-${ch}.json`);
+    fs.writeFileSync(file+'.tmp',JSON.stringify(result)); fs.renameSync(file+'.tmp',file);
   }
 }
-module.exports = { motifs, tier, build };
+module.exports={build,find,tier,mask,connected,crossesTiles};

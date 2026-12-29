@@ -3,19 +3,13 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
-const { originalSlots } = require("./rhythm.js");
+const { originalSlots, breaksFor, chapterRange } = require("./rhythm.js");
 const { bedLayers, packBalls, prepare, startState, occupancy, slide, DIRS, chaptersOnDisk, RUGS, compile, trapsOf, STUCK_CAP, solve, solveFast,
   keptBreathers, safeEverywhere, plainPlayer, timeFor, switchesOf } = require("./levels.js");
 global.window = {};
 require(path.join(__dirname, "..", "levels-data.js"));
 const levels = window.LEVELS, solutions = require("./solutions.json");
-const requestedRange = (() => {
-  const raw = process.argv.find(a => /^--chapters=\d+-\d+$/.test(a));
-  if (!raw) return null;
-  const [first, last] = raw.slice(11).split("-").map(Number);
-  if (first < 1 || last < first) throw Error("bad chapter range; use --chapters=73-88");
-  return [first, last];
-})();
+const requestedRange = chapterRange();
 // However many chapter files there are (chapter-1.json, chapter-2.json, ... without a gap),
 // the game must hold exactly 25 levels for each of them.
 const CHAPTERS = chaptersOnDisk(), PER_CHAPTER = 25, TOTAL = CHAPTERS * PER_CHAPTER;
@@ -40,14 +34,21 @@ if (solutions.length !== levels.length) problem(`there are ${solutions.length} s
 // or ordering changes; the digest makes the expected release explicit.
 if (levels.length >= 1800) {
   const cp = require("node:child_process"), vm = require("node:vm"), crypto = require("node:crypto");
-  const headSource = cp.execFileSync("git", ["show", "HEAD:levels-data.js"], { encoding: "utf8" });
+  const readHead = name => cp.execFileSync("git", ["show", "HEAD:" + name], {encoding:"utf8", maxBuffer:8*1024*1024});
+  const headSource = readHead("levels-data.js");
   const headWindow = {};
   const headLevels = vm.runInNewContext(headSource + "\nwindow.LEVELS", { window: headWindow });
-  const headSolutions = JSON.parse(cp.execFileSync("git", ["show", "HEAD:tools/solutions.json"], { encoding: "utf8" }));
+  const headPaths = readHead("tools/solutions.json"), headSolutions = JSON.parse(headPaths);
   const currentPrefix = JSON.stringify([levels.slice(0, 1800), solutions.slice(0, 1800)]);
-  const headPrefix = JSON.stringify([headLevels, headSolutions]);
-  if (headLevels.length !== 1800 || headSolutions.length !== 1800 || currentPrefix !== headPrefix)
+  const headPrefix = JSON.stringify([headLevels.slice(0,1800), headSolutions.slice(0,1800)]);
+  if (headLevels.length < 1800 || headSolutions.length < 1800 || currentPrefix !== headPrefix)
     problem("levels 1–1800 differ from git show HEAD");
+  // Compare literal serialized bytes too, even when HEAD already includes V48.
+  const rawBoards = headSource.split("\n").slice(0, 4 + 1800).join("\n").replace(/,$/, "");
+  const rawPaths = headPaths.slice(0, JSON.stringify(headSolutions.slice(0, 1800)).length - 1);
+  if (!fs.readFileSync(path.resolve(__dirname, "../levels-data.js"), "utf8").startsWith(rawBoards) ||
+      !fs.readFileSync(path.resolve(__dirname, "solutions.json"), "utf8").startsWith(rawPaths))
+    problem("serialized prefix differs from HEAD");
   if (crypto.createHash("sha256").update(headPrefix).digest("hex") !== "57dd675ecd0ce5762ed869a89a0df6bd461cd136939696cc4fe75ebd453c2296")
     problem("the pinned HEAD prefix hash changed");
 }
@@ -106,13 +107,12 @@ for (const uses of introductions) {
 
 // Check the whole run, including transitions across chapter boundaries.
 const isRest = i => i >= 175 && (i >= 1800
-  ? [3, 7, 11, 15, 19, 23].includes(source[i] % PER_CHAPTER)
+  ? breaksFor(Math.floor(i / 25)+1).includes(i % 25 + 1)
   : [4, 9, 14, 19].includes(source[i] % PER_CHAPTER));
 let jumps = 0, peak = 0, long = 0;
 levels.forEach((lv, i) => {
   const chapter = Math.floor(i / PER_CHAPTER) + 1;
-  if (requestedRange && (chapter < requestedRange[0] || chapter > requestedRange[1])) return;
-  checkedLevels++;
+  if (!requestedRange || chapter >= requestedRange[0] && chapter <= requestedRange[1]) checkedLevels++;
   const delta = i ? lv.best - levels[i - 1].best : 0;
   peak = Math.max(peak, delta);
   if (delta >= 30) jumps++;
@@ -135,7 +135,7 @@ console.log(`Rhythm: ${jumps} jumps of 30+ steps, largest increase ${peak}`);
 // Creaky boards and one-way tiles are never in every level of a chapter.
 let lastBreaks = "";
 for (let n = 1; n <= CHAPTERS; n++) {
-  if (requestedRange && (n < requestedRange[0] || n > requestedRange[1])) continue;
+  // Include joins between ranges in every inexpensive collection check.
   const ls = levels.slice((n - 1) * PER_CHAPTER, n * PER_CHAPTER);
   if (n >= 8 && ls.length === PER_CHAPTER) {
     const breaks = [];
@@ -147,12 +147,12 @@ for (let n = 1; n <= CHAPTERS; n++) {
         fail(i, "breather too close to a neighbour");
     }
     if (n >= 73) {
-      if (breaks.length !== 6) problem(`chapter ${n}: expected six breather slots`);
+      if (breaks.length < 6 || breaks.length > 8 || breaks.join() === lastBreaks) problem(`chapter ${n}: vary six to eight breaks`);
     } else if (breaks.length !== 4 || breaks.join() === lastBreaks) problem(`chapter ${n}: vary the four breather slots`);
     lastBreaks = breaks.join();
   }
   if (n >= 73 && n <= 88 && ls.length === PER_CHAPTER) {
-    const rests = [4, 8, 12, 16, 20, 24].map(slot => ls[slot - 1]);
+    const rests = breaksFor(n).map(slot => ls[slot - 1]);
     if (rests.length < 6 || rests.some(lv => lv.best < 14 || lv.best > 28 || lv.beds.length > 5))
       problem(`chapter ${n}: needs six 14–28 slide breathers with at most five beds`);
     const avg = ls.reduce((sum, lv) => sum + lv.best, 0) / ls.length;
@@ -317,6 +317,7 @@ if (levels.length >= 1800) {
   }
 }
 
+if (levels.length >= 2200) require("./quality").variety(levels);
 const seenBoards = new Map();
 
 // Rebuild the remaining puzzle after one legal slide. A departing bed opens
@@ -352,6 +353,7 @@ function checkOpening(lv, s, i, bed, dr, dc) {
   if (d === -3) d = solve(next, STUCK_CAP).d;
   const move = `opening bed ${bed} (${dr},${dc})`;
   if (d === -2) {
+    if (i >= 1800) fail(i, "unverified opening");
     unverified++;
     console.warn(`level ${i + 1}: ${move} unverified at ${STUCK_CAP} states`);
   } else if (d < 0) fail(i, `${move} leaves no solution`);
@@ -413,7 +415,7 @@ levels.forEach((lv, i) => {
       if (solve(blocked, STUCK_CAP).d !== -1) fail(i, "could not prove yarn is required");
       requiredYarn++;
     } else if (i < 1025 || i === 1099) fail(i, "missing yarn");
-    if ([1099, 1499, 1649, 1799].includes(i) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
+    if ([1099, 1499, 1649, 1799, 1999, 2199].includes(i) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
     if (i === 1499 && (/[c^v<>y]/.test(flat) || lv.beds.length !== 7 || !rugs.length)) fail(i, "expected a safe reunion");
   }
   const cats = {};
@@ -465,7 +467,7 @@ levels.forEach((lv, i) => {
     openingBeds.add(b);
     checkOpening(lv, next, i, b, dr, dc);
   }
-  if ([1099, 1499, 1649, 1799].includes(i) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
+  if ([1099, 1499, 1649, 1799, 1999, 2199].includes(i) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
 
   // Replay the stored solution, one slide at a time.
   const crossed = new Set(), special = new Set();
@@ -481,13 +483,13 @@ levels.forEach((lv, i) => {
     if (!s) return fail(i, "stored solution makes an illegal move");
   }
   if (crossed.size !== rugs.length) fail(i, "solution misses a rug");
-  if (replacements.has(i) && special.size !== (flat.match(/[c^v<>y]/g) || []).length) fail(i, "unused breather twist");
+  if ((replacements.has(i) || i >= 1800) && special.size !== (flat.match(/[c^v<>y]/g) || []).length) fail(i, "solution misses a floor rule");
   if (!s.pos.every(p => p < 0)) fail(i, "stored solution does not finish the level");
 });
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
 const families = levels.filter(lv => lv.beds.some(b => b.cells.length === 6)).length;
 console.log(`${openings} legal openings, ${unverified} unverified at the ${STUCK_CAP}-state cap`);
-if (maxStates) console.log(`Chapters 41–${CHAPTERS}: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
+if (maxStates) console.log(`Checked range: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
 console.log(bad ? `${bad} problems` : requestedRange
   ? `all ${checkedLevels} levels in chapters ${requestedRange[0]}–${requestedRange[1]} pass (${levels.length} total levels, HEAD prefix pinned)`
   : `all ${levels.length} levels pass (${CHAPTERS} chapters of ${PER_CHAPTER}, every bed needs one cat per cell, ${has(/c/)} levels have creaky boards, ${has(/[\^v<>]/)} one-way tiles, ${has(/y/)} yarn balls, ${families} a family bed)`);

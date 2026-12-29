@@ -2,6 +2,7 @@
 "use strict";
 const { compile, plainPlayer, solveFast, extraTurns, prepare, startState, occupancy, slide,
   fillOcc, moveMask, ballsAfter, STUCK_CAP } = require("./levels");
+const { score, breaksFor, chapterRange } = require("./rhythm");
 const retired = require("./retired-levels.json");
 const named = new Set([1249, 1278, 1350, 1351, 1375, 1397, 1439, 1442, 1445, 1456,
   1471, 1472, 1473, 1474, 1475, 1524, 1625, 1763, 1771, 1781]);
@@ -173,9 +174,83 @@ function improved(a, b) {
     b.reversals < a.reversals || b.visits < a.visits;
 }
 
+// Inspect the actual cells, not a tag on the level. The score is an
+// independent prescription for which shape or rule each slot should use.
+function variety(levels) {
+  const { mask, connected } = require("./new-levels");
+  const { portrait } = require("./spatial");
+  const { LONG_BEDS, ZIGZAGS } = require("./levels");
+  const sameShape = cells => cells.map(([r,c]) => r*6+c).sort((a,b)=>a-b).join();
+  const seen = new Set(), leads = new Set(), stats = {};
+  for (let ch=73; ch<=88; ch++) {
+    const fail = why => { throw Error("Chapter " + ch + ": " + why); };
+    const lead = score(ch,1).rules, breaks = breaksFor(ch);
+    if (lead.length !== 1 || (ch>73 && lead===score(ch-1,1).rules)) fail("change the lead");
+    leads.add(lead);
+    if (seen.has(breaks.join()) || breaks.length<6 || breaks.length>8) fail("vary the breaks");
+    seen.add(breaks.join());
+    const markers = [1,...breaks,25];
+    if (markers.some((x,i) => i && (x-markers[i-1]<2 || x-markers[i-1]>6))) fail("spread breaks");
+    const floors = new Map(), mixes = new Set(), sizes = new Set(), counts = new Set(), lengths = new Set();
+    let pictures = 0, featured = 0, reflected = 0;
+    for (let slot=1; slot<=25; slot++) {
+      const i = (ch-1)*25+slot-1, l = levels[i], {rules,picture,seven} = score(ch,slot);
+      const key = mask(l), m = l.map.join(""), b = l.beds, shapes = b.map(x => sameShape(x.cells));
+      const check = (ok,msg) => { if (!ok) fail("level " + (i+1) + " " + msg); };
+      floors.set(key,(floors.get(key)||0)+1);
+      check(connected(l.map), "disconnected floor");
+      check(key!==mask(levels[i-1]) && floors.get(key)<=3, "repeated floor");
+      sizes.add(l.rows+"x"+l.cols); counts.add(b.length);
+      check(b.length>=3 && b.length<=7 && (!seven || b.length===7),"bed count");
+      check(l.best>=14 && (l.best<=28)===(slot===1 || breaks.includes(slot)), "off beat");
+      if (breaks.includes(slot)) lengths.add(l.best);
+      const active = {
+        B:b.some(x=>x.under), R:b.some(x=>x.axis||x.under?.axis), K:b.some(x=>x.lock!==undefined),
+        H:!!l.blankets?.length, G:!!l.gates?.length, M:/[A-Z]/.test(m), A:/[<>^v]/.test(m),
+        C:m.includes("c"), Y:m.includes("y"), F:b.some(x=>x.need===6),
+        L:LONG_BEDS.some(x=>shapes.includes(sameShape(x))), Z:ZIGZAGS.some(x=>shapes.includes(sameShape(x))),
+      };
+      // Tiny beds and pairs are a theme when requested. Incidental pairs
+      // of dots and dominoes do not introduce another movement rule.
+      if (rules.includes("D")) check(b.filter(x=>x.need===1).length>=2,"missing tiny beds");
+      if (rules.includes("T")) {
+        check(b.length%2===0 && shapes.every((x,j)=>x===shapes[j^1]),"unpaired twins");
+        const mirrorsTwin = (bed,j) => {
+          const twin = b[j^1];
+          return bed.cells.every(([r,c]) => twin.cells.some(([u,v]) =>
+            bed.r+r === twin.r+u && bed.c+c + twin.c+v === l.cols-1));
+        };
+        if (b.every(mirrorsTwin)) reflected++;
+      }
+      for (const [name,on] of Object.entries(active)) check(on===rules.includes(name),"expected "+rules+" (check "+name+")");
+      if (active.H) for (const [r,c] of l.blankets) {
+        check("kgobwpm".includes(l.map[r][c]) &&
+          !b.some(x=>x.cells.some(([u,v])=>Math.abs(r-x.r-u)+Math.abs(c-x.c-v)===1)), "blanket opens at start");
+      }
+      check(rules.length<=2,"too many rules");
+      if (rules.includes(lead)) featured++;
+      mixes.add([...rules].sort().join(""));
+      check(!!l.picture===picture,"picture slot");
+      if (picture) {
+        const {grid,name,reserve} = portrait(ch,pictures++);
+        check(reserve.every(([r,c]) => !b.some(x=>x.cells.some(([u,v])=>x.r+u===r && x.c+v===c))), "picture filled in");
+        const drawing = l.map.map(row=>row.replace(/[kgobwpm]/g,"*").replace(/[^*#]/g,"."));
+        check(l.picture===(name==="moon" ? "moon":"heart") && drawing.join()===grid.join(), "expected upright "+name);
+      }
+    }
+    if (ch===83 && reflected<8) fail("keep eight pairs of wings");
+    if (floors.size<8 || sizes.size<3 || counts.size<5 || lengths.size<4 ||
+        pictures<4 || pictures>8 || featured<11 || mixes.size<6) fail("vary layouts, lengths, pictures or rules");
+    stats[ch] = { lead, featured, pictures, floors:floors.size, beds:[...counts].sort().join(","), breaks };
+  }
+  if ([..."BTADRKGHFLZCYM"].some(rule=>!leads.has(rule))) throw Error("Missing V48 lead");
+  return stats;
+}
+
 function auditV48(levels, solutions, from = 73, to = 88) {
+  const stats = variety(levels);
   const retiredPairs = Object.values(retired).map(([lv, path]) => [lv, path]);
-  const seen = levels.slice(0, 1800).map(layout);
+  const seen = levels.slice(0, (from-1)*25).map(layout);
   for (const [lv] of retiredPairs) seen.push(layout(lv));
   const rows = [];
   for (let ch = from; ch <= to; ch++) for (let slot = 1; slot <= 25; slot++) {
@@ -184,7 +259,11 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const q = measure(n, lv, path);
     q.chapter = ch; q.slot = slot; q.beds = lv.beds.length; q.best = path.length;
     q.copy = seen.some(p => similar(q, p));
-    q.mirror = q.mirror;
+    if (q.moves < 3 || !q.asides || q.reversals >= 4 || q.visits >= 8 ||
+        q.longest >= 12 || q.tail >= 10 || q.first > 7) throw Error("Check route at " + n);
+    if (q.mix === layout(levels[n-2]).mix && q.mix === layout(levels[n-3]).mix)
+      throw Error("Three matching mixes at " + n);
+    if (q.best > 50 && levels[n-2].best > 50) throw Error("Two peaks at " + n);
     if (q.copy) throw Error(`level ${n} is a mirror, rotation, or near-copy of a published or retired board`);
     if (q.dead || q.unsafe || q.moves < 2 || q.choice < 2)
       throw Error(`level ${n} has a weak opening or route`);
@@ -194,7 +273,7 @@ function auditV48(levels, solutions, from = 73, to = 88) {
   for (let ch = from; ch <= to; ch++) {
     const ls = rows.filter(q => q.chapter === ch), lengths = ls.map(q => q.best);
     const avg = lengths.reduce((a, b) => a + b, 0) / 25;
-    const rests = ls.filter(q => q.slot % 4 === 0 && q.slot < 25 && q.best >= 14 && q.best <= 28);
+    const rests = ls.filter(q => breaksFor(ch).includes(q.slot) && q.best >= 14 && q.best <= 28);
     if (avg < 34 || avg > 42 || lengths[0] > 22 || Math.max(...lengths) > 62 || rests.length < 6)
       throw Error(`chapter ${ch} misses a V48 pacing target`);
     if (ls.filter(q => q.beds <= 5).length < 5) throw Error(`chapter ${ch} has fewer than five small bed mixes`);
@@ -206,39 +285,43 @@ function auditV48(levels, solutions, from = 73, to = 88) {
       if (i && ls[i].best - ls[i - 1].best > 28 && !(i === 24 && (ch === 80 || ch === 88)))
         throw Error(`chapter ${ch} level ${i + 1} rises more than 28 slides`);
     }
-    const breathers = ls.filter(q => [4, 8, 12, 16, 20, 24].includes(q.slot));
-    if (breathers.length !== 6 || breathers.some(q => q.best < 14 || q.best > 28 || q.beds > 5))
+    const breathers = ls.filter(q => breaksFor(ch).includes(q.slot));
+    if (breathers.length < 6 || breathers.length > 8 || breathers.some(q => q.best < 14 || q.best > 28 || q.beds > 5))
       throw Error(`chapter ${ch} has an invalid breather slot`);
     for (const q of breathers) {
       const prev = ls[q.slot - 2]?.best, next = ls[q.slot]?.best;
       if (prev === undefined || next === undefined || q.best > .75 * Math.min(prev, next))
         throw Error(`chapter ${ch} breather at slot ${q.slot} is not 25% shorter than both neighbours`);
     }
-    console.log(`V48 ch ${ch}: mean ${avg.toFixed(1)}, min–max ${Math.min(...lengths)}–${Math.max(...lengths)}, breathers ${breathers.length}, <=5 beds ${ls.filter(q => q.beds <= 5).length}`);
+    const {lead,featured,pictures,floors,beds,breaks} = stats[ch];
+    console.log(`V48 ch ${ch}: ${lead} x${featured}, ${floors} layouts, ${pictures} pictures, beds ${beds}, rests ${breaks}, mean ${avg.toFixed(1)}, min–max ${Math.min(...lengths)}–${Math.max(...lengths)}, breathers ${breathers.length}, <=5 beds ${ls.filter(q => q.beds <= 5).length}`);
   }
   return { rows, longestHard };
 }
 
-module.exports = { measure, audit, auditV48, checkWaves };
+module.exports = { variety, layout, similar, route, measure, audit, auditV48, checkWaves };
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
   const levels = window.LEVELS, solutions = require("./solutions");
-  const old = audit(levels, solutions, true), now = audit(levels, solutions, false);
-  console.log("Before refits (same order)"); report(old);
-  console.log("After"); report(now);
-  checkWaves(now);
-  for (const [i, q] of now.entries()) {
-    if (((old[i].weak || named.has(q.n)) && !q.refit) ||
-        (q.refit && (!improved(old[i], q) || !q.pair || !q.early || q.choice < 2)) ||
-        ((q.n < 1501 || q.n > 1505) && !q.asides))
-      throw Error("Check level " + q.n);
+  const [from,to] = chapterRange() || [1,88];
+  if (from<=72) {
+    const old = audit(levels, solutions, true), now = audit(levels, solutions, false);
+    console.log("Before refits (same order)"); report(old);
+    console.log("After"); report(now);
+    checkWaves(now);
+    for (const [i, q] of now.entries()) {
+      if (((old[i].weak || named.has(q.n)) && !q.refit) ||
+          (q.refit && (!improved(old[i], q) || !q.pair || !q.early || q.choice < 2)) ||
+          ((q.n < 1501 || q.n > 1505) && !q.asides))
+        throw Error("Check level " + q.n);
+    }
+    if (now.filter(q => q.early).length < .85 * now.length) throw Error("Too few early tucks");
   }
-  if (now.filter(q => q.early).length < .85 * now.length) throw Error("Too few early tucks");
-  const rangeArg = process.argv.find(a => /^--chapters=\d+-\d+$/.test(a));
-  if (levels.length >= 2200) {
-    const [from, to] = rangeArg ? rangeArg.slice(11).split("-").map(Number) : [73, 88];
+  if (levels.length >= 2200 && to>=73) {
     const out = auditV48(levels, solutions, Math.max(73, from), Math.min(88, to));
+    if (process.argv.includes("--list")) for (const q of out.rows)
+      console.log(q.n, q.best, "slides", q.choice, "beds to start", q.first, "first tuck", q.combo, "in a row");
     console.log(`V48 longest run above 45: ${out.longestHard}`);
   }
 }

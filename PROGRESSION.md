@@ -1,8 +1,8 @@
 # Drop the Bean and the road to 2,200 levels
 
 The game has 2,200 levels in 88 chapters, worth up to 6,600 stars. Each chapter
-has 25 levels. Boards stay within eight rows and eight columns; the V48 floor
-silhouettes use a wide 8×6 layout. From chapter 41, each chapter gets a named
+has 25 levels. Boards fit in eight rows and six columns. The new rooms range from
+5×5 to 8×6. From chapter 41, each chapter gets a named
 pattern, a bed shape, or a rule to explore.
 Shorter boards give players a break.
 
@@ -19,14 +19,14 @@ Shorter boards give players a break.
 | Cozy Reunion | 53–60 | 1,301–1,500 | Explore familiar silhouettes, long beds and pairs, then bring all seven cats together. |
 | Bunk Beds | 61–66 | 1,501–1,650 | Fill the top bed to uncover a second color. Every level has a bunk. |
 | Sweet Dreams | 67–72 | 1,651–1,800 | Bunks return in 79 puzzles. Other nights bring back rugs, arrows and creaky floors. |
-| Storybook Nights | 73–80 | 1,801–2,000 | Paired beds, gentle floor silhouettes, rails and gates lead into the golden Two Thousand Dreams finale. |
-| Morning Light | 81–88 | 2,001–2,200 | Long beds, rugs and fresh floor silhouettes lead into the golden Good Morning, Bean finale. |
+| Storybook Nights | 73–80 | 1,801–2,000 | Start with bunk beds. Follow arrows across the water and open the garden gates before Two Thousand Dreams. |
+| Morning Light | 81–88 | 2,001–2,200 | Stretch out, cross the creaky floor, push yarn and fold the quilt before Good Morning, Bean. |
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
 idea. Late chapters alternate shorter routes with more involved puzzles.
 
-## Chapters 41–72
+## Chapters 41–88
 
 Each row describes the main puzzles. Breathers sometimes use a smaller, simpler
 version of the idea. Walls shape the playable floor. In picture chapters, sleeping
@@ -67,22 +67,60 @@ picture stays visible even after the beds leave.
 | 70 · Shooting Stars | 1726–1750 | Interlock stepped four-cell beds to clear a route. Four pictures leave trails of stars. |
 | 71 · Family Cuddle | 1751–1775 | Give the six-cat bed space while smaller beds finish their rounds. |
 | 72 · Goodnight, Bean | 1776–1800 | Seven colors on the big bunk boards, three locks on the big rug boards. Golden 1800 brings the family back for one last sleepover. |
-| 73 · Pajama Party | 1801–1825 | Paired bed shapes in open bedrooms. |
-| 74 · Mitten Weather | 1826–1850 | A mitten-like floor outline frames familiar beds. |
-| 75 · Little Boats | 1851–1875 | Long beds cross two quiet channels. |
-| 76 · Mushroom Cottage | 1876–1900 | A roof and stem shape the floor around simple bed routes. |
-| 77 · Cloud Pillows | 1901–1925 | Soft stepped floor pockets and varied bed mixes. |
-| 78 · Lantern Lane | 1926–1950 | Rail beds make the narrow lantern lane matter. |
-| 79 · Garden Gate | 1951–1975 | Matching gates open the garden paths. |
-| 80 · Two Thousand Dreams | 1976–2000 | The family bed and matching rugs return for a fair golden finale. |
-| 81 · Sunrise Stretch | 2001–2025 | Long beds stretch across offset morning lanes. |
-| 82 · Breakfast Table | 2026–2050 | Matching rugs guide the beds around the table. |
-| 83 · Butterfly Naps | 2051–2075 | A butterfly-like floor outline keeps the rooms connected. |
-| 84 · Laundry Basket | 2076–2100 | A basket-shaped floor and small bed mixes. |
-| 85 · Picnic Blanket | 2101–2125 | Matching rugs lead across a checked blanket floor. |
-| 86 · Rainbow Quilt | 2126–2150 | Paired beds and matching rugs share a quilt layout. |
-| 87 · Seaside Snooze | 2151–2175 | Long beds trace the open shore lanes. |
-| 88 · Good Morning, Bean | 2176–2200 | Family bed and matching rugs close the morning season. |
+| 73 · Pajama Party | 1801–1825 | Fill the top bunk to find a new color below. Look for moons and hearts. |
+| 74 · Mitten Weather | 1826–1850 | Match pairs of beds with the same shape. Cats draw mittens with thumbs on either side. |
+| 75 · Little Boats | 1851–1875 | Follow the arrows past short piers. Two sails point in opposite directions. |
+| 76 · Mushroom Cottage | 1876–1900 | Find the key bed first. The cats draw mushroom caps and little houses with open doors. |
+| 77 · Cloud Pillows | 1901–1925 | Slip two tiny beds past bigger ones. Look for clouds with drops of rain. |
+| 78 · Lantern Lane | 1926–1950 | Clear a lane for a bed on rails. Lanterns and flames light the way. |
+| 79 · Garden Gate | 1951–1975 | Finish the bed that opens a gate. Pass under an arch or follow a flower stem. |
+| 80 · Two Thousand Dreams | 1976–2000 | Leave a wide path for the family bed. Stars, a moon and a heart lead to matching rugs at 2000. |
+| 81 · Sunrise Stretch | 2001–2025 | Line up a straight four-cell bed along a step. Cats trace the sunrise and an arrow pointing up. |
+| 82 · Breakfast Table | 2026–2050 | Cross a creaky board before it breaks. Find the steaming cups and bowls. |
+| 83 · Butterfly Naps | 2051–2075 | Twin beds start in mirror positions on eight boards. Move one wing to free the other. |
+| 84 · Laundry Basket | 2076–2100 | Push yarn out of the way in eleven puzzles. Cats outline baskets and shirts. |
+| 85 · Picnic Blanket | 2101–2125 | Bring a bed close to a blanket to see who is hiding. Look for checks and kites. |
+| 86 · Rainbow Quilt | 2126–2150 | Fit stepped four-cell beds around corners. Cats trace arcs and diamonds. |
+| 87 · Seaside Snooze | 2151–2175 | Cross the rugs with the matching beds. Find the fish and anchors. |
+| 88 · Good Morning, Bean | 2176–2200 | Wake the lower bunks. Cat faces, a sunrise and a heart lead to a family bed and a bunk at 2200. |
+
+### How the last two seasons work
+
+- Each chapter opens with its main rule alone in at most 22 slides. It comes
+  back on at least ten more boards. Adjacent chapters have different leads.
+  Use at most two planned rules per board. A chance pair of small beds does
+  not count as a twin puzzle. Twin puzzles pair every starting bed.
+- Each chapter uses all five starting bed counts from three to seven. Keep
+  the floor connected. Count turns and reflections of a wall pattern as
+  one layout. Use at least eight layouts per chapter, at most three copies
+  of each, and never two in a row, even at a chapter boundary.
+- Keep four to eight upright cat pictures per chapter. The selected set has
+  four in each. The drawings in `tools/spatial.js` fix each cat square and
+  mark spaces to leave clear. The pastel prints show the picture after a win.
+- In addition to the opener, give each chapter six to eight short breaks
+  with at most five beds and 14–28 slides. Each is at least a quarter shorter
+  than both neighbors. Vary the slots, gaps and lengths. Only the scheduled
+  breaks get the extra fifth of the clock. Keep the chapter mean at 34–42,
+  the top at 62 and runs above 45 to three or fewer. Allow a rise over 28
+  only into 2000 or 2200. Follow a route over 50 with one of 50 or less.
+- Give at least three legal first moves across at least two beds. Check every
+  straight opening drag on risky floors. Nearest-cat play must finish and
+  need at least one bed to make room. Tuck a cat within seven slides on the
+  stored route. Cross every rug, arrow and plank. Prove that blocking the
+  yarn makes the puzzle impossible.
+
+`tools/rhythm.js` lists the plans in play order. The reviewed seeds are in
+`tools/new-levels.js`. Run `node tools/new-levels.js 73 80` and
+`node tools/new-levels.js 81 88` side by side, then `node tools/levels.js merge`
+once. Both `tools/check.js` and `tools/quality.js` take `--chapters=73-80`
+or another inclusive range. Omit it for the full checks. Both ranges still
+check the joins and compare with earlier boards. The first 1,800 boards and
+solutions are pinned to the reviewed release.
+
+With `@napi-rs/canvas` on `NODE_PATH`, run
+`node tools/render-new-contact-sheets.js` for the 16 chapter sheets and
+the finished pictures in `.shots/`. Add `--replay` to play all stored paths
+through `startLevel` and `doStep` in a fresh in-memory game instead.
 
 ### Matching rugs
 
@@ -116,7 +154,7 @@ whole board whenever it has a bunk.
   room for each other, extra turns, the path a player following the nearest cat
   takes, board size, twists, traps and clock pressure. Compare chapter averages
   with `difficulty(level, chapter).score`. These are design estimates.
-- From chapter 8, vary four breaks per chapter and follow each with a middle-length
+- From chapters 8 through 72, vary four breaks per chapter and follow each with a middle-length
   puzzle. Keep lessons and finales fixed. Avoid three 65-step boards in a row and
   rises of 30 or more steps. The largest rise is now 35, down from 56.
 - Chapters 8–40 pause for 18–32 slides with 3–5 beds
