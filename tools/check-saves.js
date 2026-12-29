@@ -233,9 +233,9 @@ function release(ref) {
     return cache.get(path);
   };
 }
-const legacy46 = release("d574fa4"), legacy47 = release("7d8a850");
+const legacy46 = release("d574fa4"), legacy47 = release("7d8a850"), legacy48 = release("2abf221");
 // --midpoints [first last]: write with the shipped game, independently
-// map its level number, then finish the actual Continue board in v48.
+// map its level number, then finish the actual Continue board in v49.
 function midpoints(first = 1, last = 1800) {
   const { originalSlots } = require("./rhythm");
   const before = new Map(), after = new Map();
@@ -280,7 +280,7 @@ function midpoints(first = 1, last = 1800) {
         if (slides !== prior.slides || !sameValue(snapshot().beds, prior.beds)) throw Error("Undo " + levelIndex);
       }
       for (const [id,r,c] of ${JSON.stringify(old("routes["+i+"]"))}.slice(slides))
-        if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v48 step " + levelIndex);
+        if (!doStep(beds.find(b => b.id === id),r,c)) throw Error("v49 step " + levelIndex);
       overlay?.kind === "win" && !!loadSave().stars[levelIndex]`), msg);
     const reward = j === 1225 ? 1 : (25 + ((j + 1) % 25 ? 0 : 50)) * (run("isGolden(levelIndex)") ? 2 : 1);
     assert(run("overlay.stars === 3 && S.coins === 417 + " + reward + " && !loadSave().spot"), msg + " reward");
@@ -310,6 +310,41 @@ function midpoints(first = 1, last = 1800) {
       overlay?.kind === "win" && !overlay.perfect && overlay.coins === ${reward}`), msg + " helper reward");
   }
   console.log({ first, last, moved, replaced, both, swipes, bells });
+}
+// Keep this separate from the v46 reordering test. The v48 destinations
+// stay put. Only the Continue map can change under the same level number.
+function midpoints48(first = 1801, last = 2200) {
+  const before = new Map(), after = new Map();
+  const old = tab(storage(before), Math.random, undefined, legacy48), now = tab(storage(after));
+  const init = "window.oldRoutes = " + legacy48("tools/solutions.json") + ";";
+  old(init);
+  now(init + "loadBoards46(() => {});");
+  const key = old("SAVE_KEY");
+  let archived = 0;
+  for (let n = first; n <= last; n++) {
+    before.clear(); after.clear();
+    old(`S=loadSave(); S.setup=S.peekGift=true; S.coins=777; S.stars[1225]=3; S.sound=S.music=false;
+      startLevel(${n-1},false,false,true); overlay=null;
+      for(const [id,r,c] of oldRoutes[levelIndex].slice(0,Math.floor(oldRoutes[levelIndex].length/2))) {
+        pushUndo(snapshot());
+        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("v48 move at " + (levelIndex+1));
+      }
+      saveProgress();`);
+    const raw = before.get(key), spot = JSON.parse(raw).spot;
+    after.set(key,raw);
+    const g = JSON.parse(now(`S=loadSave(); checkBootSpots(spotVersion); S.calm=true; S.music=S.sound=false;
+      save(); S=loadSave(); JSON.stringify(S)`));
+    assert.deepEqual(g.spot.board,spot.board,"position "+n);
+    assert.deepEqual(g.spot.undo,spot.undo,"Undo "+n);
+    assert.equal(g.coins,777); assert.equal(g.stars[1225],3);
+    archived += +!!g.spot.original;
+    assert(now(`resumeSpot(); overlay=null;
+      for(const [id,r,c] of oldRoutes[levelIndex].slice(slides))
+        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("old map "+(levelIndex+1));
+      overlay.kind==="win" && S.stars[levelIndex]===3 && S.stars[1225]===3 &&
+        S.coins===777+overlay.coins && !loadSave().spot`),"v48 win "+n);
+  }
+  console.log({first,last,archived});
 }
 const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
   S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
@@ -722,7 +757,7 @@ async function upgradeChecks() {
     assert.equal(run("checkMessage"), "", "flashed a check on a normal launch");
     expire(450);
     assert.equal(run("checkMessage"), "Checking your save…");
-    for (const reply of [null, "busy", "drop-the-bean-v47", "drop-the-bean-v48"]) {
+    for (const reply of [null, "busy", "drop-the-bean-v47", "drop-the-bean-v48", "drop-the-bean-v49"]) {
       run('window.dispatchEvent(new Event("pageshow")); window.dispatchEvent(new Event("pagehide")); render()');
       assert(!run("save() || makeCode() || buttons.length || levelsReady"));
       assert.deepEqual([...data], prior);
@@ -1093,13 +1128,13 @@ async function upgradeChecks() {
     assert.equal(reloads, 0);
     old.close();
     const firstOpen = await open();
-    assert.equal(firstOpen.run("GAME_VERSION"), 48);
+    assert.equal(firstOpen.run("GAME_VERSION"), 49);
     assert(firstOpen.run("levelsReady && !checkMessage && !window.BOARDS46"));
     assert.equal(firstOpen.run("totalStars()"), 3600);
     firstOpen.close();
 
     // No update before the first close. The first cold navigation is
-    // still pinned to 46, which discovers 48 during that visit.
+    // still pinned to 46, which discovers 49 during that visit.
     active = shipped;
     const cold = await open();
     assert.equal(cold.run("GAME_VERSION"), 46);
@@ -1108,7 +1143,7 @@ async function upgradeChecks() {
     assert.equal(waiting, load);
     cold.close();
     const secondOpen = await open();
-    assert.equal(secondOpen.run("GAME_VERSION"), 48);
+    assert.equal(secondOpen.run("GAME_VERSION"), 49);
     assert.equal(secondOpen.run("totalStars()"), 3600);
     secondOpen.close();
 
@@ -1169,7 +1204,7 @@ async function upgradeChecks() {
   const half = "S.spot?.level===1225 && S.spot.board.slides===29 && S.spot.undo.length===29 && totalStars()===3600 && S.coins===5736";
   const resume = 'window.dispatchEvent(new Event("pageshow"));';
   const key = "dropthebean.save.v3", extra = "dropthebean.extra.v1";
-  await check("shared 47/48 journals, both lock orders and every write through move 58", async () => {
+  await check("shared 47/49 journals, both lock orders and every write through move 58", async () => {
     let cuts = 0, wins = 0, pairs = 0;
     for (const writer of [legacy47, load]) for (const reader of [legacy47, load]) for (const reverse of [false,true]) {
       const data = new Map(), s = storage(data), a = tab(s, Math.random, undefined, writer);
@@ -1229,7 +1264,7 @@ async function upgradeChecks() {
     }
     assert(!db.attempts.size && [...data.keys()].every(k=>[key,key+".best",key+".good"].includes(k)));
   });
-  await check("real 47 keeps late stars and opaque boards, 48 adds the missing fields", async () => {
+  await check("real 47 keeps late stars and opaque boards, 49 adds the missing fields", async () => {
     const data = new Map(), s = storage(data), db = database(), a = tab(s,Math.random,db);
     a(setup + ";S.coins=5736; S.names.k='Mochi';S.meow=2;" +
       `S.stars[1999]=S.stars[2199]=3;S.perfect[2199]=1; S.lastChapter=87; S.notes=Array.from({length:88},(_,i)=>i);
@@ -1278,7 +1313,7 @@ async function upgradeChecks() {
     await d("useSave(readCode("+JSON.stringify(full)+"))");db.drain();
     assert(tab(s,Math.random,db)(quiet+" && totalStars()===3606 && S.room.put.pic==='p_morning' && S.mem[87] && !S.spot"));
   });
-  await check("identical 1226 bytes for 47 and 48 writers", () => {
+  await check("identical 1226 bytes for 47, 48 and 49 writers", () => {
     function write(source) {
       let seed = 1123;
       const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2**32;
@@ -1308,12 +1343,13 @@ async function upgradeChecks() {
       return {move29,bell,settings,pair,pending:snapshot(m,d)};
     }
     const before=write(legacy47), after=write(load);
+    assert.deepEqual(after,write(legacy48));
     for(const [step,copy] of Object.entries(after)) {
       assert.deepEqual(copy,before[step],step);
       console.log("1226",step,"local bytes",2*copy.local.reduce((n,[k,v])=>n+k.length+v.length,0),"mirror characters",copy.mirror.length);
     }
   });
-  await check("47 settled choice never returns after 48 settings, and the reverse", async () => {
+  await check("47 settled choice never returns after 49 settings, and the reverse", async () => {
     for (const [writer,reader] of [[legacy47,load],[load,legacy47]]) {
       const s=storage(), first=tab(s,Math.random,undefined,writer);
       first(setup);
@@ -1463,7 +1499,7 @@ async function upgradeChecks() {
     const code=t("makeCode()");
     assert(!t("readCode("+JSON.stringify(code)+").later"));
   });
-  await check("late mirror updates live 48 rewards and same-generation earnings unite", () => {
+  await check("late mirror updates live 49 rewards and same-generation earnings unite", () => {
     const data=new Map(), s=storage(data), db=database(), a=tab(s,Math.random,db);
     a(chapter81);db.drain();
     const before=new Map(data);
@@ -1534,11 +1570,73 @@ async function upgradeChecks() {
     raw.later={...fields,put:{shelf:"s_music"},lastChapter:{toString:1},notes:[-1,999],pick:{pick:{toString:1}}};
     assert(tab(storage(new Map([[key,JSON.stringify(raw)]])))(quiet+" && S.stars[2025] && !S.spot && "+paid));
   });
-  await check("all 126 mixed v47/v48 script combinations stop before save access", () => {
-    const scripts = ["levels-data.js", ...["core","access","screens","notes","room","main"].map(id=>"js/"+id+".js")];
+  await check("slow mirror opens a healthy pending move quietly, broken primary still explains recovery", () => {
+    const data = new Map(), s = storage(data), a = tab(s);
+    a(setup + ";" + startBoard + stepsTo(29));
+    const message = 'saveNotice==="Opened your last good save." || toastMsg?.text==="Opened your last good save."';
+    const empty = storage(), first = tab(empty);
+    first("navigator.locks={request:()=>new Promise(()=>{})};" + startBoard + stepsTo(3));
+    const pendingOnly = delayedPage(empty,database()).run;
+    assert(pendingOnly("provisional && S.spot.board.slides===3 && !localStorage.getItem(SAVE_KEY)"));
+    assert(!pendingOnly(message));
+    const broken = new Map(data);
+    broken.set(a("SAVE_KEY"), "{");
+    assert(tab(storage(broken))(message));
+    a("navigator.locks={request:()=>new Promise(()=>{})};" + stepsTo(30));
+    const before = [...data], db = database(), {run} = delayedPage(s, db);
+    assert(run("provisional && S.spot.board.slides===30 && saveKeys(pendingPrefix).length===1"));
+    assert(!run(message));
+    assert.deepEqual([...data], before);
+    db.drain();
+    assert(!run(message));
+    assert.equal(tab(s)("S.spot.board.slides"), 30);
+  });
+  await check("v48 to v49 preserves move 29, later rewards and the backup code", () => {
+    const s = storage(), old = tab(s, Math.random, undefined, legacy48);
+    old(setup + ";S.notes=[87]; S.chests=[87]; S.stars[2199]=3;" + startBoard + stepsTo(29));
+    const now = tab(s);
+    assert(now("GAME_VERSION===49 && totalStars()===3603 && S.coins===5736 && S.spot.board.slides===29 && S.spot.undo.length===29"));
+    assert.equal(now("makeCode()"), old("makeCode()"));
+    assert(now("S.notes.includes(87) && S.chests.includes(87)"));
+  });
+  await check("v48 Continue finishes the old board, even across a second launch", () => {
+    // Until the new catalog arrives, exercise the real build against a
+    // different 1801 in memory. Never edit the working levels or manifest.
+    const path = require("node:path"), dir = path.resolve(__dirname, "..");
+    const files = new Map(), source = file => files.get(file) ?? load(file);
+    const oldLevels = vm.runInNewContext(legacy48("levels-data.js")+";window.LEVELS", {window:{}});
+    const current = vm.runInNewContext(load("levels-data.js")+";window.LEVELS", {window:{}});
+    let i = current.findIndex((l,j) => j>=1800 && JSON.stringify(l)!==JSON.stringify(oldLevels[j]));
+    if (i < 0) {
+      i = 1800;
+      files.set("levels-data.js", load("levels-data.js")+"\nwindow.LEVELS[1800]=window.LEVELS[1801];");
+      const fs = {
+        readFileSync: p => Buffer.from(source(path.relative(dir,p))),
+        writeFileSync: (p,data) => files.set(path.relative(dir,p),data)
+      };
+      vm.runInNewContext(load("tools/make-manifest.js"), {__dirname, Buffer,
+        require: id => id==="node:fs" ? fs : require(id)});
+    }
+    const route = JSON.parse(legacy48("tools/solutions.json"))[i], mid = Math.floor(route.length/2);
+    const s = storage(), old = tab(s, Math.random, undefined, legacy48);
+    const prepare = "window.solutions={"+i+":"+JSON.stringify(route)+"};";
+    old(setup+";"+prepare+"startLevel("+i+");overlay=null;"+stepsTo(mid));
+    const open = () => tab(s, Math.random, undefined, source);
+    const now = open();
+    assert(now("S.spot?.original && S.coins===5000 && totalStars()===3600 && S.spot.undo.length==="+mid));
+    now(prepare+"resumeSpot();overlay=null;"+stepsTo(mid+1));
+    const again = open();
+    assert(again("S.spot?.original && S.spot.board.slides==="+(mid+1)));
+    assert(again(prepare+"resumeSpot();overlay=null;"+stepsTo(route.length)+
+      'overlay?.kind==="win" && !S.spot && S.stars[levelIndex]===3 && totalStars()===3603 && S.coins===5000+overlay.coins && overlay.coins>=25'));
+    assert(again("startLevel("+i+",false,false,true); L===LEVELS[levelIndex]"));
+  });
+  for (const [version, previous] of [[47,legacy47],[48,legacy48]]) await check("all mixed v"+version+"/v49 scripts stop before save access", () => {
+    const scripts = ["levels-data.js", ...["core","access","screens","notes","room","board-art","main"].map(id=>"js/"+id+".js")]
+      .filter(file => load(file) !== previous(file));
     for (let mask = 1; mask < (1 << scripts.length) - 1; mask++) {
       const swapped = scripts.filter((_, i) => mask & (1 << i)), file = swapped.join(",");
-      const source = p => swapped.includes(p) ? legacy47(p) : load(p);
+      const source = p => swapped.includes(p) ? previous(p) : load(p);
       const w = page({ style:{width:375,height:667} }, source);
       const reads = [], writes = [];
       let frames = 2;
@@ -1553,7 +1651,7 @@ async function upgradeChecks() {
       assert.deepEqual(writes, [], file); w.dispose();
     }
   });
-  await check("v47 to v48 preserves the 1,226 save and both code directions", () => {
+  await check("v47 to v49 preserves the 1,226 save and both code directions", () => {
     const s = storage(), v47 = tab(s, Math.random, undefined, legacy47);
     v47('S.setup=true;S.coins=5736;for(let i=0;i<1200;i++)S.stars[i]=3;S.notes=[0,71,79];S.chests=[0,71,79];' +
       'startLevel(1225);overlay=null;for(const [id,r,c] of solutions[levelIndex].slice(0,Math.ceil(solutions[levelIndex].length/2)))' +
@@ -1562,21 +1660,21 @@ async function upgradeChecks() {
     assert.equal(Object.values(halfway.stars).reduce((a,b)=>a+b,0), 3600);
     assert.equal(halfway.coins, 5736);
     assert.equal(halfway.spot.level, 1225);
-    const v48 = tab(s);
-    assert(v48("GAME_VERSION===48 && LEVELS.length===2200 && totalStars()===3600 && S.coins===5736"));
-    assert(v48("S.spot.level===1225 && S.spot.board.slides>0 && S.notes.includes(79) && S.chests.includes(79)"));
-    const oldCode = v47("makeCode()"), readOldCode = v48("readCode(" + JSON.stringify(oldCode) + ")");
+    const v49 = tab(s);
+    assert(v49("GAME_VERSION===49 && LEVELS.length===2200 && totalStars()===3600 && S.coins===5736"));
+    assert(v49("S.spot.level===1225 && S.spot.board.slides>0 && S.notes.includes(79) && S.chests.includes(79)"));
+    const oldCode = v47("makeCode()"), readOldCode = v49("readCode(" + JSON.stringify(oldCode) + ")");
     assert(readOldCode && readOldCode.stars[1199] === 3 && readOldCode.coins === 5736);
-    const compatible = v48('S.stars[1999]=3;S.mem[79]=["k","Bean","",""];makeCode()');
+    const compatible = v49('S.stars[1999]=3;S.mem[79]=["k","Bean","",""];makeCode()');
     assert(v47("readCode("+JSON.stringify(compatible)+").mem[79][1]==='Bean'"));
     for (const edit of ['g.room.put.shelf="s_sunrise"', 'g.daily={day:todayKey(),pick:1999}', 'g.pawHelp[1999]=1']) {
-      const special = v48('(()=>{const g=readCode(makeCode());'+edit+';return makeCode(g)})()');
+      const special = v49('(()=>{const g=readCode(makeCode());'+edit+';return makeCode(g)})()');
       assert.equal(v47("readCode("+JSON.stringify(special)+")"), null, edit);
     }
-    v48("S.stars[2199]=3;S.notes.push(87);S.chests.push(87);S.coins=6000");
-    const newCode = v48("makeCode()"), v47Decoded = v47("readCode(" + JSON.stringify(newCode) + ")");
-    const v48Decoded = v48("readCode(" + JSON.stringify(newCode) + ")");
-    assert(v48Decoded?.stars[2199] === 3 && v48Decoded.notes.includes(87) && v48Decoded.chests.includes(87), "chapter 88 bitfields");
+    v49("S.stars[2199]=3;S.notes.push(87);S.chests.push(87);S.coins=6000");
+    const newCode = v49("makeCode()"), v47Decoded = v47("readCode(" + JSON.stringify(newCode) + ")");
+    const v49Decoded = v49("readCode(" + JSON.stringify(newCode) + ")");
+    assert(v49Decoded?.stars[2199] === 3 && v49Decoded.notes.includes(87) && v49Decoded.chests.includes(87), "chapter 88 bitfields");
     assert.equal(v47Decoded, null, "v47 must refuse a v48 code instead of importing only part of its 88 chapters");
     const snapshot = () => Array.from({ length: s.length }, (_, i) => [s.key(i), s.getItem(s.key(i))]);
     const before = snapshot(), live = v47("saveBody(S)");
@@ -1586,24 +1684,24 @@ async function upgradeChecks() {
     v47('dismissToast(); screen="backup"; window.FileReader=class{readAsText(f){this.result=f.text;this.onload()}}; gotFile({text:'+JSON.stringify(newCode)+'})');
     assert.equal(v47("toastMsg.text"),"No save found in that file.");
     assert(v47("!overlay")); assert.equal(v47("saveBody(S)"),live);
-    for (const [run, version] of [[v47,48],[v48,47]]) {
+    for (const [run, version] of [[v47,49],[v49,47]]) {
       assert(run(`checkingSave=true; levelsReady=false; window.asked=false;
         window.MessageChannel=class{constructor(){this.port1={close(){}};this.port2={postMessage:data=>this.port1.onmessage({data})}}};
         navigator.serviceWorker={controller:{postMessage(m,p){asked=m;p[0].postMessage('drop-the-bean-v${version}')}},getRegistration:async()=>null};
         checkWindows(); asked==="open-save" && checkingSave && !levelsReady`));
     }
     assert.equal(v47("GAME_VERSION"), 47);
-    assert.equal(v48("GAME_VERSION"), 48);
+    assert.equal(v49("GAME_VERSION"), 49);
     assert.deepEqual(snapshot(), before, "a mismatched live window must not take the save lock or rewrite progress");
   });
-  await check("v46 save upgrades directly to v48", () => {
+  await check("v46 save upgrades directly to v49", () => {
     for (const n of [8,29]) {
       const s = storage(), v46 = tab(s, Math.random, undefined, legacy46);
       v46(setup + ";" + startBoard + stepsTo(n).replace("pushUndo","undoStack.push"));
-      const v48 = tab(s);
-      assert(v48('GAME_VERSION===48 && totalStars()===3600 && S.coins===5736 && S.spot.level===1225'));
-      assert.equal(v48("S.spot.board.slides"),n);
-      assert.equal(v48("S.spot.undo.length"),n);
+      const v49 = tab(s);
+      assert(v49('GAME_VERSION===49 && totalStars()===3600 && S.coins===5736 && S.spot.level===1225'));
+      assert.equal(v49("S.spot.board.slides"),n);
+      assert.equal(v49("S.spot.undo.length"),n);
     }
   });
   await check("finished 1,800 player gets level 1,801; mixed catalogs fail closed", () => {
@@ -1734,6 +1832,7 @@ function damageChecks(first = 1, last = 2000) {
   if (process.argv[2] === "--mixed") return mixed(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();
+  if (process.argv[2] === "--midpoints48") return midpoints48(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
   if (first === 1) { await ownCatChecks(); await audit(); await upgradeChecks(); }

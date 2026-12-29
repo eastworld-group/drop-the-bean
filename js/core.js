@@ -5,7 +5,7 @@
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
-const GAME_VERSION = 48;                                          // matches CACHE in sw.js; shown in Settings
+const GAME_VERSION = 49;                                          // matches CACHE in sw.js; shown in Settings
 // Even an uncontrolled page can receive individual scripts from the old release.
 if (window.beanStartup) window.beanStartup.parts = new Set();
 const CHAPTER_SIZE = 25;
@@ -596,6 +596,11 @@ function spotMap(p) {
   const map = window.BOARDS46?.[p.level + 1];
   return map && sameValue(p.original, map) ? map : null;
 }
+// Generated from the shipped v48 maps. Reuse Continue's layout marker
+// and lazy archive for replacements without editing the level catalog.
+const REPLACED48 = new Set([]);
+const ARCHIVE_ID = 581286841;
+const replacedMap = i => LEVELS[i]?.refit || REPLACED48.has(i + 1);
 // Resolve numbering before replacements. A v47 attempt already uses
 // the destination, including early saves with layout 1.
 function spotDestination(p) {
@@ -603,13 +608,13 @@ function spotDestination(p) {
   if (!Number.isInteger(p.level)) return {};
   const moved = version === oldSpotVersion(p.level) && movedSpots.has(p.level);
   const level = moved ? movedSpots.get(p.level) : p.level;
-  const fresh = LEVELS[level]?.refit && (version === 0 || (version === 2 && movedSpots.has(level))) &&
+  const fresh = replacedMap(level) && (version === 0 || (version === 2 && movedSpots.has(level))) &&
     (p.layout === undefined || p.layout === 1) && p.board;
   return { level, moved, fresh };
 }
 function usableBoards46() {
-  return window.BOARDS46 && (layoutHash(window.BOARDS46) >>> 0) === 581286841 &&
-    LEVELS.every((l, i) => !!l.refit === !!window.BOARDS46[i + 1]);
+  return window.BOARDS46 && (layoutHash(window.BOARDS46) >>> 0) === ARCHIVE_ID &&
+    LEVELS.every((l, i) => !!replacedMap(i) === !!window.BOARDS46[i + 1]);
 }
 // Inspect live slots, never preservedSpots. Journals store both turns
 // as strings, while conflict choices hold the objects.
@@ -655,7 +660,7 @@ function dropRetiredSpots(game) {
 function cleanSpot(p, nested = false) {
   const l = spotMap(p);
   if (!p || !Number.isInteger(p.level) || !l || typeof p.daily !== "boolean" ||
-      (LEVELS[p.level].refit && p.layout !== (layoutHash(l) >>> 0)) ||
+      (replacedMap(p.level) && p.layout !== (layoutHash(l) >>> 0)) ||
       (refittedBoard(p.level) && p.layout !== 1) ||
       !Number.isFinite(p.timeLeft) || p.timeLeft <= 0 || p.timeLeft > l.time + 30 || typeof p.usedPowerup !== "boolean" ||
       typeof p.snoozed !== "boolean" || !Array.isArray(p.undo)) return null;
@@ -964,6 +969,17 @@ let savePending = false, mirrorRaw = null;
 // may change. A late reply must see the parent we actually played from.
 let checkingMirror = false, provisional = false;
 const bestKey = SAVE_KEY + ".best", bestLimit = 500000;
+// A verified pending move may outrank its healthy parent while the
+// mirror is still opening. Only describe a missing or unreadable primary.
+function recoveredSave(head) {
+  if (!head.damaged || !head.readable) return false;
+  if (head.raw !== null) return !storedSave(head.raw);
+  if (head.source !== legacyFallback) return true;
+  // With no primary yet, the read-only preview can be either the very
+  // first healthy journal or a real recovery from a v46 spare.
+  try { return head.source === localStorage.getItem(legacyKey + ".good"); }
+  catch (e) { return false; }
+}
 function loadSave() {
   if (!levelsReady) return freshSave();
   let raw = null;
@@ -973,7 +989,7 @@ function loadSave() {
     if (head.damaged) {
       try { keepBroken(raw); } catch (e) { /* retry before publishing */ }
       if (!head.readable) throw Error("Missing save");
-      saveNotice = "Opened your last good save.";
+      if (recoveredSave(head)) saveNotice = "Opened your last good save.";
     }
     saveBlocked = false;
     return head.game;
@@ -1760,7 +1776,7 @@ function save(restored = null, card = null, verify = false, checkpoint = false) 
     if (!restored) for (const key of ["spot", "dailySpot"]) {
       const p = game[key];
       if (p && refittedBoard(p.level)) p.layout = 1;
-      if (p && LEVELS[p.level]?.refit) p.layout = layoutHash(spotMap(p)) >>> 0;
+      if (p && replacedMap(p.level)) p.layout = layoutHash(spotMap(p)) >>> 0;
     }
     body = saveBody(game);
     data = parseSave(body);
@@ -1919,10 +1935,10 @@ function checkBootSpots(version) {
   if (origin.bootSpots) protectSpots(S, origin.bootSpots);
   const before = (S.spot || S.dailySpot) && storedSave(origin.source);
   const changed = ["spot", "dailySpot"].filter(k => before?.[k] && S[k] &&
-    (before[k].level !== S[k].level || (LEVELS[S[k].level].refit && before[k].layout !== S[k].layout)));
+    (before[k].level !== S[k].level || (replacedMap(S[k].level) && before[k].layout !== S[k].layout)));
   if (changed.length && !saveNotice) {
     const key = changed[0], p = S[key], n = p.level + 1;
-    if (LEVELS[p.level].refit && !p.original)
+    if (replacedMap(p.level) && !p.original)
       saveNotice = "Level " + n + " · fresh board, rewards kept";
     else if (p.daily) {
       if (!p.day || p.day === todayKey()) saveNotice = "You can finish your Daily nap.";

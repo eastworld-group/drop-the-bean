@@ -274,11 +274,11 @@
       check + "\nreturn checkRelease()");
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
-    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes"]) } };
+    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes", "board49"]) } };
     assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
     assert(!start(win, location, 47, null, [], () => false, {}));
-    assert(!start(win, location, 48, null, [{ id: "kb_twin" }], () => false, {}));
-    assert(start(win, location, 48, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
+    assert(!start(win, location, 49, null, [{ id: "kb_twin" }], () => false, {}));
+    assert(start(win, location, 49, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
   }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
@@ -4613,7 +4613,7 @@
   /* ----- Joined Continue: both a new slot and a different map ----- */
   Object.assign(saveFixChecks, {
     joinedContinue() {
-      if (!usableBoards46() || Object.keys(window.BOARDS46).length !== 346) return "missing Continue maps";
+      if (!usableBoards46() || Object.keys(window.BOARDS46).length !== 346 + REPLACED48.size) return "missing Continue maps";
       const from = 1252, to = 1254, map = window.BOARDS46[to + 1];
       if (movedSpots.get(from) !== to) return "wrong destination";
       const p = { ...freshSpot({ daily: false }, from, map), version: 0, layout: undefined };
@@ -5461,7 +5461,7 @@
     const list = (bad, what) => (bad.length ? plural(bad.length, what) + ": " + bad.slice(0, 5).join("; ") + (bad.length > 5 ? "; ..." : "") : null);
     record("data", `There are ${N} levels and ${solutions.length} stored solutions`, N === solutions.length ? null : "the counts are different");
     record("data", `The level count (${N}) is a whole number of chapters of ${CH}`, N > 0 && N % CH === 0 ? null : `${N % CH} levels left over`);
-    record("data", "Version 48 has 2,200 levels and 88 chapters", N === 2200 && Math.ceil(N / CH) === 88 ? null : `found ${N} levels and ${Math.ceil(N / CH)} chapters`);
+    record("data", "Version 49 has 2,200 levels and 88 chapters", N === 2200 && Math.ceil(N / CH) === 88 ? null : `found ${N} levels and ${Math.ceil(N / CH)} chapters`);
     const notes = g.ev("NOTES");
     const v48Notes = [
       "Good morning, my favorite person. Look how far you have come.",
