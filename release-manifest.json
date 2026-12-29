@@ -10,8 +10,8 @@
       "sha256": "7d6c455a1bc129b0d8a8300d99fda217677c6fb1f91540084eda7c10121c20c1"
     },
     "levels-data.js": {
-      "size": 1130861,
-      "sha256": "d6de43c05ba677986d08ebf0afe03f4de7438c64affec52dbeea223ba47a3b94"
+      "size": 1131186,
+      "sha256": "cef7746c83e65b7aa3ebfd43dc0a578a7e570813c89152124759fd2a659d7b44"
     },
     "js/boards-46.js": {
       "size": 197166,
@@ -22,8 +22,8 @@
       "sha256": "bdb713d04295298998146683ce0b8b901832b0c5b23d79d4301aff880d175a1c"
     },
     "js/core.js": {
-      "size": 192607,
-      "sha256": "5db71ba37480624a88c0a44397f301e85f284ee09e63fd67994d3ebea9c92361"
+      "size": 192606,
+      "sha256": "df3ec5e52edb58797cce6b84ff7b3e0d51dd7f1d573071ac6395818499111cad"
     },
     "js/art.js": {
       "size": 147437,
