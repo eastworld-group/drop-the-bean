@@ -898,7 +898,24 @@ function openingGraph(cap) {
       }
     }
     if (earliest <= 6) walk(0);
-    return { earliest, back };
+    // All edges into the losing region, regardless of the shortest path
+    // to them. Count progress before the losing slide, including a bed
+    // that has tucked some of its cats but has not yet left.
+    let late = 0, worst = 0;
+    const count = bits => {
+      let n = 0;
+      for (; bits; bits &= bits - 1) n++;
+      return n;
+    };
+    const total = count(C.cats);
+    if (lost >= 0) for (let to = 0; to < n; to++) if (!win[to]) {
+      for (let e = incoming[to]; e >= 0; e = link[e]) if (win[parent[e]]) {
+        const done = total - count(B_MASK[parent[e]] & C.cats);
+        worst = Math.max(worst, done / total);
+        if (done * 2 >= total) late++;
+      }
+    }
+    return { earliest, back, late, worst };
   }
   return { edge, analyze };
 }
