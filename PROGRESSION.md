@@ -1,8 +1,9 @@
-# Drop the Bean and the road to 2,000 levels
+# Drop the Bean and the road to 2,200 levels
 
-The game has 1,800 levels in 72 chapters, worth up to 5,400 stars. Each chapter
-has 25 levels. The phone board stays within eight rows and six columns. From
-chapter 41, each chapter gets a named pattern, a bed shape, or a rule to explore.
+The game has 2,200 levels in 88 chapters, worth up to 6,600 stars. Each chapter
+has 25 levels. Boards stay within eight rows and eight columns; the V48 floor
+silhouettes use a wide 8×6 layout. From chapter 41, each chapter gets a named
+pattern, a bed shape, or a rule to explore.
 Shorter boards give players a break.
 
 ## Seasons in the game
@@ -18,6 +19,8 @@ Shorter boards give players a break.
 | Cozy Reunion | 53–60 | 1,301–1,500 | Explore familiar silhouettes, long beds and pairs, then bring all seven cats together. |
 | Bunk Beds | 61–66 | 1,501–1,650 | Fill the top bed to uncover a second color. Every level has a bunk. |
 | Sweet Dreams | 67–72 | 1,651–1,800 | Bunks return in 79 puzzles. Other nights bring back rugs, arrows and creaky floors. |
+| Storybook Nights | 73–80 | 1,801–2,000 | Paired beds, gentle floor silhouettes, rails and gates lead into the golden Two Thousand Dreams finale. |
+| Morning Light | 81–88 | 2,001–2,200 | Long beds, rugs and fresh floor silhouettes lead into the golden Good Morning, Bean finale. |
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
@@ -64,6 +67,22 @@ picture stays visible even after the beds leave.
 | 70 · Shooting Stars | 1726–1750 | Interlock stepped four-cell beds to clear a route. Four pictures leave trails of stars. |
 | 71 · Family Cuddle | 1751–1775 | Give the six-cat bed space while smaller beds finish their rounds. |
 | 72 · Goodnight, Bean | 1776–1800 | Seven colors on the big bunk boards, three locks on the big rug boards. Golden 1800 brings the family back for one last sleepover. |
+| 73 · Pajama Party | 1801–1825 | Paired bed shapes in open bedrooms. |
+| 74 · Mitten Weather | 1826–1850 | A mitten-like floor outline frames familiar beds. |
+| 75 · Little Boats | 1851–1875 | Long beds cross two quiet channels. |
+| 76 · Mushroom Cottage | 1876–1900 | A roof and stem shape the floor around simple bed routes. |
+| 77 · Cloud Pillows | 1901–1925 | Soft stepped floor pockets and varied bed mixes. |
+| 78 · Lantern Lane | 1926–1950 | Rail beds make the narrow lantern lane matter. |
+| 79 · Garden Gate | 1951–1975 | Matching gates open the garden paths. |
+| 80 · Two Thousand Dreams | 1976–2000 | The family bed and matching rugs return for a fair golden finale. |
+| 81 · Sunrise Stretch | 2001–2025 | Long beds stretch across offset morning lanes. |
+| 82 · Breakfast Table | 2026–2050 | Matching rugs guide the beds around the table. |
+| 83 · Butterfly Naps | 2051–2075 | A butterfly-like floor outline keeps the rooms connected. |
+| 84 · Laundry Basket | 2076–2100 | A basket-shaped floor and small bed mixes. |
+| 85 · Picnic Blanket | 2101–2125 | Matching rugs lead across a checked blanket floor. |
+| 86 · Rainbow Quilt | 2126–2150 | Paired beds and matching rugs share a quilt layout. |
+| 87 · Seaside Snooze | 2151–2175 | Long beds trace the open shore lanes. |
+| 88 · Good Morning, Bean | 2176–2200 | Family bed and matching rugs close the morning season. |
 
 ### Matching rugs
 
@@ -153,9 +172,9 @@ chapter boundaries.
   two or more cats tuck on the same or consecutive slides. Actual combos
   depend on timing. **mirror** counts symmetric starting bed footprints.
 
-## Beyond level 1800
+## Beyond level 2200
 
-Chapters 73–80 remain open. Ice, the Brake powerup, buttons and doors, cat flaps
+Ice, the Brake powerup, buttons and doors, cat flaps
 and turntables are deferred ideas. A new movement rule needs matching generator
 and game logic, a clear drawing, a lesson with a guide and replay tests before it
 can enter the schedule.
@@ -164,7 +183,7 @@ can enter the schedule.
 
 | Kind | How it grows |
 |---|---|
-| **Cats** | Bean and Meowsy are free. More unlock with stars (30, 75, 150, 250, 400, 600, 900, 1200 stars today). A new cat each even season, at about 1800, 2600, 3500 and 4500 stars. (2000 levels can give up to 6000 stars.) |
+| **Cats** | Bean and Meowsy are free. More unlock with stars (30, 75, 150, 250, 400, 600, 900, 1200 stars today). A new cat each even season, at about 1800, 2600, 3500 and 4500 stars. (2200 levels can give up to 6600 stars.) |
 | **Rooms** | The bedroom first. A new room at the end of seasons 1, 3, 5, 7 and 9, each with its own furniture to buy. |
 | **Outfits** | Hats and neck items now; a new set of 3 each season. |
 | **Chapter looks** | Every chapter has its own colors; each season has its own family of looks. |

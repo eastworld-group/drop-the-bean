@@ -1288,7 +1288,7 @@ const BOARDS = {
   e:  { rows: 8, cols: 6, beds: 6, walls: [2, 6], sizes: [1, 2, 2, 3, 3, 4],    cells: [13, 17], dBase: 30, dTop: 84, minRounds: 4 },
   f:  { rows: 8, cols: 6, beds: 7, walls: [4, 8], sizes: [1, 2, 2, 3, 3, 4],    cells: [16, 19], dBase: 34, dTop: 96, minRounds: 4 },
 };
-/* ---------- the road to 2000 levels: seasons ----------
+/* ---------- the road to 2200 levels: seasons ----------
    The full plan is in PROGRESSION.md. In short: 80 chapters of 25 levels, in
    seasons. A season brings one new twist, teaches it gently, mixes it with the
    older ones and ends on a hard finale. The next season starts a little easier
@@ -1320,7 +1320,7 @@ const BOARDS = {
    is still room to get harder at chapter 80. No creaky boards before chapter 21, no
    one-way tiles before chapter 29, no yarn before chapter 37, and creaky boards
    and one-way tiles are never in every level of a chapter. */
-const SEASONS = [[1, 10], [11, 20], [21, 28], [29, 36], [37, 44], [45, 52], [53, 60], [61, 66], [67, 72], [73, 80]];
+const SEASONS = [[1, 10], [11, 20], [21, 28], [29, 36], [37, 44], [45, 52], [53, 60], [61, 66], [67, 72], [73, 80], [81, 88]];
 function seasonOf(num) {
   let i = SEASONS.findIndex(([from, to]) => num >= from && num <= to);
   if (i < 0) i = SEASONS.length - 1;                               // past chapter 80: the last season goes on
@@ -1772,11 +1772,12 @@ function squeezeOf(chapter) {
 // Assign the extra fifth of the clock before reordering. For a published
 // slot, look up the board's original place so the allowance travels with it.
 const isBreather = slot => slot > 0 && slot < 25 && slot % 5 === 0;
+const isV48Breather = (chapter, slot) => chapter >= 73 && chapter <= 88 && [4, 8, 12, 16, 20, 24].includes(slot);
 function timeFor(d, switches, chapter, slot = 0) {
   return originalTime(d, switches, chapter, slot && originalSlots(chapter)[slot - 1]);
 }
 function originalTime(d, switches, chapter, slot) {
-  const breather = chapter >= 21 && isBreather(slot) ? 1.2 : 1;
+  const breather = chapter >= 21 && (isV48Breather(chapter, slot) || isBreather(slot)) ? 1.2 : 1;
   const t = Math.max(30, Math.min(240, Math.ceil((22 + d * 1.9 + switches * 5) * squeezeOf(chapter) * breather / 5) * 5));
   // From chapter 41 on, three stars (half the clock left) always allows at least 1.15 s per slide.
   return chapter >= 41 ? Math.min(240, Math.max(t, Math.ceil(d * 2.3 / 5) * 5)) : t;
@@ -2531,9 +2532,16 @@ if (require.main === module) {
     }
     fs.writeFileSync(file, JSON.stringify(ch));
   } else if (isChapter(arg)) {
-    // any chapter number works: the plan for chapter 9 and up is a formula
-    fs.writeFileSync(path.join(__dirname, `chapter-${arg}.json`), JSON.stringify(buildChapter(Number(arg))));
-    process.stderr.write(`chapter ${arg} done\n`);
+    // V48 uses explicit, restartable silhouette and known-rule recipes.
+    const num = Number(arg);
+    if (num >= 73 && num <= 88) {
+      const run = require("node:child_process").spawnSync(process.execPath,
+        [path.join(__dirname, "new-levels.js"), String(num)], { stdio: "inherit" });
+      if (run.status !== 0) process.exitCode = run.status || 1;
+    } else {
+      fs.writeFileSync(path.join(__dirname, `chapter-${arg}.json`), JSON.stringify(buildChapter(num)));
+      process.stderr.write(`chapter ${arg} done\n`);
+    }
   } else {
     process.stderr.write("usage: node tools/levels.js <chapter number> | topup <chapter number> | swap <chapter number> | breathers | merge\n");
   }
