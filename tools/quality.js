@@ -173,7 +173,53 @@ function improved(a, b) {
     b.reversals < a.reversals || b.visits < a.visits;
 }
 
-module.exports = { measure, audit, checkWaves };
+function auditV48(levels, solutions, from = 73, to = 88) {
+  const retiredPairs = Object.values(retired).map(([lv, path]) => [lv, path]);
+  const seen = levels.slice(0, 1800).map(layout);
+  for (const [lv] of retiredPairs) seen.push(layout(lv));
+  const rows = [];
+  for (let ch = from; ch <= to; ch++) for (let slot = 1; slot <= 25; slot++) {
+    const n = (ch - 1) * 25 + slot, lv = levels[n - 1], path = solutions[n - 1];
+    if (!lv || !path) throw Error(`missing level ${n}`);
+    const q = measure(n, lv, path);
+    q.chapter = ch; q.slot = slot; q.beds = lv.beds.length; q.best = path.length;
+    q.copy = seen.some(p => similar(q, p));
+    q.mirror = q.mirror;
+    if (q.copy) throw Error(`level ${n} is a mirror, rotation, or near-copy of a published or retired board`);
+    if (q.dead || q.unsafe || q.moves < 2 || q.choice < 2)
+      throw Error(`level ${n} has a weak opening or route`);
+    seen.push(q); rows.push(q);
+  }
+  let longestHard = 0;
+  for (let ch = from; ch <= to; ch++) {
+    const ls = rows.filter(q => q.chapter === ch), lengths = ls.map(q => q.best);
+    const avg = lengths.reduce((a, b) => a + b, 0) / 25;
+    const rests = ls.filter(q => q.slot % 4 === 0 && q.slot < 25 && q.best >= 14 && q.best <= 28);
+    if (avg < 34 || avg > 42 || lengths[0] > 22 || Math.max(...lengths) > 62 || rests.length < 6)
+      throw Error(`chapter ${ch} misses a V48 pacing target`);
+    if (ls.filter(q => q.beds <= 5).length < 5) throw Error(`chapter ${ch} has fewer than five small bed mixes`);
+    if (ls.filter(q => q.first <= 8).length < 22) throw Error(`chapter ${ch} has fewer than 22 early tucks`);
+    let run = 0;
+    for (let i = 0; i < ls.length; i++) {
+      run = ls[i].best > 45 ? run + 1 : 0; longestHard = Math.max(longestHard, run);
+      if (run > 3) throw Error(`chapter ${ch} has four levels above 45 in a row`);
+      if (i && ls[i].best - ls[i - 1].best > 28 && !(i === 24 && (ch === 80 || ch === 88)))
+        throw Error(`chapter ${ch} level ${i + 1} rises more than 28 slides`);
+    }
+    const breathers = ls.filter(q => [4, 8, 12, 16, 20, 24].includes(q.slot));
+    if (breathers.length !== 6 || breathers.some(q => q.best < 14 || q.best > 28 || q.beds > 5))
+      throw Error(`chapter ${ch} has an invalid breather slot`);
+    for (const q of breathers) {
+      const prev = ls[q.slot - 2]?.best, next = ls[q.slot]?.best;
+      if (prev === undefined || next === undefined || q.best > .75 * Math.min(prev, next))
+        throw Error(`chapter ${ch} breather at slot ${q.slot} is not 25% shorter than both neighbours`);
+    }
+    console.log(`V48 ch ${ch}: mean ${avg.toFixed(1)}, min–max ${Math.min(...lengths)}–${Math.max(...lengths)}, breathers ${breathers.length}, <=5 beds ${ls.filter(q => q.beds <= 5).length}`);
+  }
+  return { rows, longestHard };
+}
+
+module.exports = { measure, audit, auditV48, checkWaves };
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
@@ -189,4 +235,10 @@ if (require.main === module) {
       throw Error("Check level " + q.n);
   }
   if (now.filter(q => q.early).length < .85 * now.length) throw Error("Too few early tucks");
+  const rangeArg = process.argv.find(a => /^--chapters=\d+-\d+$/.test(a));
+  if (levels.length >= 2200) {
+    const [from, to] = rangeArg ? rangeArg.slice(11).split("-").map(Number) : [73, 88];
+    const out = auditV48(levels, solutions, Math.max(73, from), Math.min(88, to));
+    console.log(`V48 longest run above 45: ${out.longestHard}`);
+  }
 }
