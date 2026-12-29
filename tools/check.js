@@ -317,7 +317,12 @@ if (levels.length >= 1800) {
   }
 }
 
-if (levels.length >= 2200) require("./quality").variety(levels);
+const { variety, checkComfort, checkLoss } = require("./quality");
+let earliest = Infinity;
+if (levels.length >= 2200) {
+  variety(levels);
+  checkComfort(levels, solutions);
+}
 const seenBoards = new Map();
 
 // Rebuild the remaining puzzle after one legal slide. A departing bed opens
@@ -403,9 +408,10 @@ levels.forEach((lv, i) => {
     if (lv.time < 2.3 * lv.best) fail(i, "short clock");
     if (bunk || /[c^v<>y]/.test(flat)) {
       if (!compiled) return fail(i, "cannot compile level");
-      const audit = trapsOf(compiled, STUCK_CAP - 1, true);
+      const audit = trapsOf(compiled, STUCK_CAP - 1, true, i >= 1800);
       if (!audit) fail(i, "the reachable graph can hit the game's stuck cap");
       else {
+        if (i >= 1800) earliest = Math.min(earliest, checkLoss(i+1,audit));
         maxStates = Math.max(maxStates, audit.states);
         if (i >= 1500 && audit.ruin) fail(i, "risky opening");
       }
@@ -488,6 +494,8 @@ levels.forEach((lv, i) => {
 });
 const has = re => levels.filter(lv => re.test(lv.map.join(""))).length;
 const families = levels.filter(lv => lv.beds.some(b => b.cells.length === 6)).length;
+if (levels.length >= 2200 && (!requestedRange || requestedRange[1]>=73))
+  console.log("Earliest loss in range:", earliest, "No losing returns through slide six.");
 console.log(`${openings} legal openings, ${unverified} unverified at the ${STUCK_CAP}-state cap`);
 if (maxStates) console.log(`Checked range: ${requiredYarn} compulsory yarn levels, ${rugBoards} rug levels, largest risky board graph ${maxStates}/${STUCK_CAP} states`);
 console.log(bad ? `${bad} problems` : requestedRange
