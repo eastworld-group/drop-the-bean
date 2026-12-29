@@ -151,62 +151,75 @@ if (require.main === module) {
   console.log(book.length + " spatial puzzles and routes reproduced");
 }
 
-// V48. Read from the top of the phone down. Stars are sleeping cats, never
-// walls. ! keeps the inside free of beds at the start. Only the frame and the vertical placement change on a repeat.
+//Read top down. A star places a cat. An exclamation point protects a
+//hole in the drawing from the starting beds. The bed can move there.
 const drawings = {
-  heart: '.*..*./*.**.*/*....*/.*..*./..**..',
-  moon: '..***./.*..../*....*/*..*../*....*/.*..../..***.',
-  hat: '..**../....../..**../.*..*./*....*/******',
-  mitten: '..**../.*!!*./.*!!**/.*!!.*/.*..*./.****.',
+  heart: '.*..*./*.**.*/*.!!.*/.*!!*./..**..',
+  moon: '..***./.**.../**..../**..../**..../.**.../..***.',
   boat: '..*.../..**../..***./..*.../*....*/.****.',
-  sail: '..*.../.**.../***.../..*.../*....*/.****.',
-  house: '..**../.*!!*./*.!!.*/*.!!.*/*.**.*/**!!**',
-  cap: '..**../.*..*./*....*/******/..**../..**..',
+  house: '..**../.*..*./*....*/.*!!*./.*..*./.****.',
   cloud: '..**../.*..*./*....*/******/....../.*..*.',
-  puff: '...**./.**..*/*....*/.****./....../..*.*.',
-  lamp: '..**../.****./.*!!*./.*!!*./.****./..**..',
-  candle: '...*../..*.../....../.****./.*!!*./.*!!*./******',
-  arch: '..**../.*!!*./*.!!.*/*.!!.*/*.!!.*/**!!**',
-  star: '..**../******/.****./.*..*./*....*',
+  star: '..*.../..*.../*****./.***../.*.*../*...*.',
   sun: '*....*/..**../.****./.****./..**../*....*',
-  rise: '*....*/....../..**../.****./******',
-  dawn: '..**../*....*/..**../.*!!*./*!!!!*/******',
-  arrow: '..**../.****./*.**.*/..**../..**..',
-  cup: '.*.*../....../*****./*..*.*/.***../......',
-  bowl: '.*..*./..**../....../*....*/.****./..**..',
-  wings: '*....*/**..**/*!..!*/..**../.*..*./**..**',
-  bow: '*....*/**..**/*....*/.****./.*..*./.*..*.',
-  sock: '..***./..*!*./..*!*./.**.*./*...*./.***..',
-  shirt: '**!!**/*....*/**..**/.*!!*./.****.',
-  checks: '**..**/..**../**..**/..**../**..**',
-  kite: '..**../.*..*./*....*/.*..*./..**../...*../..*...',
-  arc: '..**../.*..*./*.**.*/*....*/*....*',
-  diamond: '..**../.*..*./*....*/*....*/.*..*./..**..',
-  fish: '...**./*.*..*/.*...*/*.*..*/...**.',
-  anchor: '..**../.****./..**../*.**.*/.*..*./..**..',
-  cat: '*....*/**..**/*!!!!*/.*!!*./.****.',
+  cup: '.*.*../....../*****./*!!*.*/*!!**./.**...',
+  kite: '..**../.*..*./*.!!.*/.*..*./..**../...*../..*...',
+  fish: '...**./*.*..*/.*.!.*/*.*..*/...**.',
+  cat: '*....*/**..**/*!..!*/.*..*./.****.',
+  tree: '..*.../.***../..*.../.***../*****./..*...',
+  key: '.***../.*!*../.***../..*.../..**../..*.../..**..',
+  balloon: '..**../.****./.*!!*./.****./..**../...*../..*...',
+  umbrella: '..**../.*..*./******/..*.../..*.../.**...',
+  crown: '*....*/*.**.*/*....*/******',
+  apple: '...*../..*.../.****./*....*/*....*/.*..*./..**..',
+  flower: '..**../.*..*./*.**.*/.*..*./..*.../..**../..*...',
+  paw: '.*..*./*....*/....../..**../.****./.****.',
+  bow: '*....*/**..**/.****./**..**/*....*',
 };
 const albums = {
-  73: ['moon','heart'], 74: ['mitten','hat'], 75: ['boat','sail'],
-  76: ['cap','house'], 77: ['cloud','puff'], 78: ['lamp','candle'],
-  79: ['arch','heart','arch','kite'], 80: ['star','moon','heart','star'],
-  81: ['rise','arrow','sun','arrow'], 82: ['cup','bowl'], 83: ['wings','bow'],
-  84: ['sock','shirt'], 85: ['checks','kite'], 86: ['arc','diamond'],
-  87: ['fish','anchor'], 88: ['cat','dawn','heart','cat'],
+  73: ['moon','paw','heart','cat'], 74: ['tree','cup','umbrella','crown'],
+  75: ['boat','fish','sun','kite'], 76: ['house','apple','tree','key'],
+  77: ['cloud','balloon','umbrella','sun'], 78: ['star','house','key','crown'],
+  79: ['flower','kite','apple','paw'], 80: ['cat','moon','star','heart'],
+  81: ['sun','tree','kite','flower'], 82: ['cup','apple','house','sun'],
+  83: ['bow','flower','balloon','paw'], 84: ['cloud','umbrella','bow','cat'],
+  85: ['tree','kite','cup','apple'], 86: ['crown','star','key','heart'],
+  87: ['fish','boat','umbrella','moon'], 88: ['paw','cat','star','heart'],
 };
-function portrait(ch, index) {
-  const album = albums[ch], name = album[index % album.length];
-  const motif = drawings[name].split('/');
-  const top = [1,0,0,1][index], grid = Array(8).fill('......');
-  grid.splice(top, motif.length, ...motif);
-  const frame = ['......', '#....#', '..##..', '#....#'][index];
-  if (index === 3) grid[0] = frame;
-  else if (index) grid[7] = frame;
-  if (grid.length !== 8 || grid.some(s => s.length !== 6)) throw Error(name);
-  const reserve = grid.flatMap((row,r) => [...row].flatMap((s,c) => s==='!' ? [[r,c]] : []));
-  // These are the three prints used by the board renderer.
-  const print = ["sun","rise","dawn","candle","hat"].includes(name) ? "star" :
-    ["moon","sock"].includes(name) ? "moon" : "heart";
-  return { name, print, reserve, grid: grid.map(row=>row.replaceAll('!','.')), dots: grid.join('').split('*').length - 1 };
+function portrait(ch,index) {
+  const name=albums[ch][index];
+  const motif=drawings[name].split("/");
+  const top=[1,0,0,1][index], grid=Array(8).fill('......');
+  grid.splice(top,motif.length,...motif);
+  if(index) grid[index===3 ? 0 : 7]=index===2 ? '..##..' : '#....#';
+  if(grid.length!==8 || grid.some(row=>row.length!==6)) throw Error(name);
+  const reserve=grid.flatMap((row,r)=>[...row].flatMap((s,c)=>s==='!' ? [[r,c]] : []));
+  const print=['sun','star','key','crown','tree','kite','flower'].includes(name) ? 'star' :
+    ['moon','boat','fish','cloud','umbrella','cup','balloon'].includes(name) ? 'moon' : 'heart';
+  return { name, print, reserve, grid:grid.map(row=>row.replaceAll('!','.')), dots:grid.join('').split('*').length-1 };
 }
-module.exports = { portrait };
+module.exports={portrait};
+
+// The old print stamp alone cannot identify a drawing. In chapter 53
+// two steaming cups use the same heart stamp as the earlier valentines.
+function subjects(levels) {
+  const result={}, counts={};
+  levels.forEach((l,i)=>{
+    if(!l.picture) return;
+    const n=i+1,ch=Math.ceil(n/25);
+    const subject=n<=1800 ? ch===53 ? "cup" : l.picture :
+      portrait(ch, levels.slice((ch-1)*25,i).filter(a=>a.picture).length).name;
+    const cells=l.map.flatMap((row,r)=>[...row].flatMap((c,j)=>"kgobwpm".includes(c)?[[r,j]]:[]));
+    const span=d=>{
+      const v=cells.map(x=>x[d]), first=Math.min(...v);
+      return [first,Math.max(...v)-first+1];
+    };
+    const [r,h]=span(0),[c,w]=span(1);
+    // grid is row first. rect is the equivalent canvas rectangle in the
+    // illustration worker's x,y,width,height order, also in grid cells.
+    result[n]={subject,grid:[r,c,h,w],rect:[c,r,w,h]};
+    const key=Math.floor((n-1801)/200)+"/"+subject;
+    if(n>1800 && (counts[key]=(counts[key]||0)+1)>2) throw Error("Repeated picture "+key);
+  });
+  return result;
+}
+module.exports.subjects=subjects;

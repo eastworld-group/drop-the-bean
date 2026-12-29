@@ -1,6 +1,6 @@
 // node tools/quality.js [--list]   Compare old and current boards in play order.
 "use strict";
-const { compile, plainPlayer, solveFast, extraTurns, prepare, startState, occupancy, slide,
+const { compile, plainPlayer, solveFast, difficulty, extraTurns, prepare, startState, occupancy, slide,
   fillOcc, moveMask, ballsAfter, STUCK_CAP, trapsOf, bedLayers } = require("./levels");
 const { score, breaksFor, chapterRange } = require("./rhythm");
 const retired = require("./retired-levels.json");
@@ -99,19 +99,17 @@ function route(l, path) {
 function limits(best) {
   return [best + Math.max(4, Math.ceil(best / 4)), best + Math.max(8, Math.ceil(3 * best / 4))];
 }
-// The short post-celebration run and the boards selected in the last playtest.
-// Keep the 45-slide target local. Other chapters still have longer peaks.
-const polished = new Set([
-  1836, 1841, 1855, 1858, 1861, 1873, 1902, 1904, 1931, 1936, 1959, 1972,
-  2003, 2004, 2005, 2006, 2007, 2027, 2032, 2038, 2048, 2104, 2119, 2161,
-]);
-
 // Play to the next cat, like plainPlayer, but keep all tied nearest
 // outcomes. Cache decisions, never a trial's random choice or future wins.
 function simulate(n, level) {
   const C = compile(level), occ = new Int8Array(C.N), cache = new Map();
   const start = { pos: C.start, mask: C.full, balls: C.ball0 };
-  const key = s => s.pos.join(",") + "/" + s.mask + "/" + s.balls;
+  // Seven positions fit exactly in 42 bits. Keep the mask and yarn separate.
+  function key(s) {
+    let k = 0;
+    for (const p of s.pos) k = k*64+p+1;
+    return k + "/" + s.mask + "/" + s.balls;
+  }
   function chooseFrom(root) {
     const id = key(root);
     if (cache.has(id)) return cache.get(id);
@@ -144,7 +142,7 @@ function simulate(n, level) {
                 if (C.lower[b] !== undefined) pos[C.lower[b]] = np;
               }
               const first = distance === 1 ? 1 << (4*b+d) : s.first;
-              const child = { pos, mask, balls, bed:b, first, depth:distance };
+              const child = { pos, mask, balls, bed:b, first, depth:distance, dir:d, prev:distance===1 ? null : s };
               const k = key(child);
               if ((mask & C.cats) !== (s.mask & C.cats)) {
                 options.set(k, child);
@@ -172,7 +170,14 @@ function simulate(n, level) {
   const [limit] = limits(level.best);
   function batch(errors) {
     let gap = 0, dead = 0, stars = 0;
-    const counts = [];
+    const counts = [], reversals = [];
+    // Only first-move sets are merged on ties. Follow the actual retained
+    // path to each sampled endpoint, including every one-step wrong turn.
+    function trace(s, last, rev) {
+      if (s.prev) trace(s.prev, last, rev);
+      if (last[s.bed] === (s.dir ^ 1)) rev[s.bed]++;
+      last[s.bed] = s.dir;
+    }
     for (let t=0; t<50; t++) {
       let seed = (Math.imul(n, 0x9e3779b1) ^ Math.imul(t+1, 0x85ebca6b)) >>> 0;
       function random() {
@@ -180,6 +185,7 @@ function simulate(n, level) {
         return (seed >>> 0) / 4294967296;
       }
       const pick = a => a[Math.floor(random()*a.length)];
+      const last = new Int8Array(C.nb).fill(-1), rev = new Uint16Array(C.nb);
       let s = start, slides = 0, since = 0;
       while (s.mask & C.cats) {
         const { distance, tucks, turns } = chooseFrom(s);
@@ -194,17 +200,21 @@ function simulate(n, level) {
           gap = Math.max(gap,since + distance);
           since = 0;
         }
+        trace(s,last,rev);
       }
+      reversals.push(Math.max(...rev));
       counts.push(slides);
       if (slides <= limit) stars++;
     }
+    reversals.sort((a,b) => a-b);
     counts.sort((a,b) => a-b);
     // A loss sorts after every win, even for the median.
-    return { median:(counts[24]+counts[25])/2, stars, dead, gap };
+    return { reversals:(reversals[24]+reversals[25])/2, median:(counts[24]+counts[25])/2, stars, dead, gap };
   }
   const near = batch(false), turns = batch(true);
   const pass = near.median <= limit && turns.stars >= 25 &&
-    Math.max(near.dead,turns.dead) <= 2 && Math.max(near.gap,turns.gap) <= 12;
+    near.dead+turns.dead <= 1 && Math.max(near.gap,turns.gap) <= 14 && level.best<=58 &&
+    Math.max(near.reversals,turns.reversals)<=2;
   return { n, best:level.best, limit, near, turns, pass };
 }
 
@@ -237,7 +247,7 @@ function checkComfort(levels, solutions) {
 // retrace the slide or disappears altogether. Bunks and special tiles need
 // a complete reachability proof, including moves that look reversible.
 function checkLoss(n, graph) {
-  if (!graph || !(graph.earliest > 3) || !(graph.back > 6))
+  if (!graph || !(graph.earliest > 6) || !(graph.back > 6))
     throw Error("Level " + n + ": unsafe or unverified opening " + JSON.stringify(graph));
   return graph.earliest;
 }
@@ -400,6 +410,7 @@ function variety(levels) {
 function auditV48(levels, solutions, from = 73, to = 88) {
   const stats = variety(levels);
   checkComfort(levels, solutions);
+  checkFun(levels,solutions);
   let earliest = Infinity;
   const retiredPairs = Object.values(retired).map(([lv, path]) => [lv, path]);
   const seen = levels.slice(0, (from-1)*25).map(layout);
@@ -409,8 +420,6 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const n = (ch - 1) * 25 + slot, lv = levels[n - 1], path = solutions[n - 1];
     if (!lv || !path) throw Error(`missing level ${n}`);
     const q = measure(n, lv, path);
-    if (polished.has(n) && (lv.best > 45 || !simulate(n,lv).pass))
-      throw Error("Check simulated play at " + n);
     const C = compile(lv);
     if (C.risky) earliest = Math.min(earliest, checkLoss(n,trapsOf(C,STUCK_CAP-1,true,true)));
     q.chapter = ch; q.slot = slot; q.beds = lv.beds.length; q.best = path.length;
@@ -430,7 +439,7 @@ function auditV48(levels, solutions, from = 73, to = 88) {
     const ls = rows.filter(q => q.chapter === ch), lengths = ls.map(q => q.best);
     const avg = lengths.reduce((a, b) => a + b, 0) / 25;
     const rests = ls.filter(q => breaksFor(ch).includes(q.slot) && q.best >= 14 && q.best <= 28);
-    if (avg < 34 || avg > 42 || lengths[0] > 22 || Math.max(...lengths) > 62 || rests.length < 6)
+    if (avg < 34 || avg > 44 || lengths[0] > 22 || Math.max(...lengths) > 58 || rests.length < 6)
       throw Error(`chapter ${ch} misses a V48 pacing target`);
     if (ls.filter(q => q.beds <= 5).length < 5) throw Error(`chapter ${ch} has fewer than five small bed mixes`);
     if (ls.filter(q => q.first <= 8).length < 22) throw Error(`chapter ${ch} has fewer than 22 early tucks`);
@@ -457,11 +466,257 @@ function auditV48(levels, solutions, from = 73, to = 88) {
 }
 
 module.exports = { simulate, limits, comfort, checkComfort, checkLoss, variety, layout, similar, route, measure, audit, auditV48, checkWaves };
+// Geometric distance is measured from the closest cell of the bed to
+// any remaining cat of its own colour. A tuck always counts, even when
+// the next cat is farther away. Opening a lane alone gets no credit.
+function distance(C, i, pos, mask) {
+  let d = Infinity;
+  for (const x of C.cover[i][pos]) for (let y=0; y<C.N; y++) {
+    if (C.catAt[y]<0 || !(mask & C.own[i] & (1 << C.catAt[y]))) continue;
+    d = Math.min(d, Math.abs(x%C.cols-y%C.cols) + Math.abs(Math.floor(x/C.cols)-Math.floor(y/C.cols)));
+  }
+  return d;
+}
+function events(C, path) {
+  const occ = new Int8Array(C.N), pos = C.start.slice();
+  let mask = C.full, balls = C.ball0;
+  return path.map(([i,r,c], j) => {
+    const p = pos[i], np = p+r*C.cols+c;
+    fillOcc(C,occ,pos,0,mask,balls);
+    const nm = moveMask(C,occ,mask,i,p,np);
+    if (nm<0) throw Error("Illegal move at slide "+(j+1));
+    const after = C.nBalls ? ballsAfter() : 0;
+    const delta = distance(C,i,np,mask) - distance(C,i,p,mask);
+    const got = ((nm^mask)&C.cats).toString(2).replaceAll("0","").length;
+    const gone = !(nm & C.own[i]);
+    const e = { i, p, np, mask, nm, delta, got, gone, step:j+1, push:after!==balls };
+    pos[i] = gone ? -1 : np;
+    if (gone && C.lower[i]!==undefined) pos[C.lower[i]]=np;
+    mask=nm; balls=after;
+    return e;
+  });
+}
+function flow(C, path) {
+  const log=events(C,path), tucks=log.filter(e=>e.got);
+  let closing=0, end=path.length;
+  for (let j=tucks.length-1;j>=0;j--) {
+    if (end-tucks[j].step>2) break;
+    closing+=tucks[j].got;
+    end=tucks[j].step;
+  }
+  const progress=log.filter(e=>e.got || e.delta<0).length/path.length;
+  return { progress, closing, away:log.filter(e=>e.delta>0).length };
+}
+// How many distinct starting beds can lead a shortest win?
+function starts(C,best,cap=400000) {
+  const occ = new Int8Array(C.N), ids = new Set();
+  for(let i=0;i<C.nb;i++) if(C.lock[i]<0) for(let d=0;d<4;d++) {
+    const pos=C.start.slice(), p=pos[i], np=C.next[i][p*4+d];
+    if(np<0) continue;
+    fillOcc(C,occ,pos,0,C.full,C.ball0);
+    const mask=moveMask(C,occ,C.full,i,p,np);
+    if(mask<0) continue;
+    const balls=C.nBalls ? ballsAfter() : 0;
+    pos[i]=mask & C.own[i] ? np : -1;
+    if (pos[i]<0 && C.lower[i]!==undefined) pos[C.lower[i]]=np;
+    if(solveFast(C,best-1,cap,{pos,mask,balls}).d===best-1) {
+      ids.add(i); break;
+    }
+  }
+  return ids.size;
+}
+// Rule out *all* equally short routes that never move away. A timeout
+// proves nothing. Store the table lazily, indexed by the bed's cat bits.
+function needsInsight(C,best,cap=400000) {
+  const memo=C.count.map(k=>new Int8Array(C.N<<k));
+  function dist(i,p,m) {
+    const key=(p<<C.count[i]) | ((m&C.own[i])>>>C.shift[i]);
+    return memo[i][key] ||= distance(C,i,p,m);
+  }
+  const d=solveFast(C,best,cap,null,1,(i,p,np,m)=>dist(i,np,m)>dist(i,p,m)).d;
+  return d===-3;
+}
+Object.assign(module.exports,{events,flow,starts,needsInsight});
+
+// A wall on the rim, a slot cut into it, an island and a corner stair
+// ask for different approaches even when their total area is similar.
+function profile(n,l,q) {
+  const {rules,picture}=score(Math.ceil(n/25), n%25||25);
+  const {rows,cols,beds,map,best}=l;
+  const walls=map.flatMap((row,r)=>[...row].flatMap((ch,c)=>ch==="#"?[[r,c]]:[]));
+  const inner=walls.some(([r,c])=>r && c && r<rows-1 && c<cols-1);
+  const corner=walls.filter(([r,c])=>(!r || r===rows-1) && (!c || c===cols-1)).length;
+  const family=!walls.length ? "open" : inner ? "island" : corner>=3 ? "frame" :
+    !corner ? "notch" : walls.length>corner+1 ? "steps" : "corners";
+  return { lead:picture ? "*" : rules[0], family, beds:beds.length, choice:q.choice,
+    tempo:best<=20 ? 0 : best<=28 ? 1 : best<=37 ? 2 : best<=41 ? 3 : 4,
+    size:rows+"x"+cols, shapes:beds.map(b=>b.need).sort().join(""),
+    cats:bedLayers(l).reduce((sum,b)=>sum+b.need,0), first:q.first };
+}
+function resemblance(a,b) {
+  return (a.lead===b.lead ? 24 : 0)+(a.family===b.family ? 18 : 0)+
+    (a.beds===b.beds ? 12 : 0)+(a.choice===b.choice ? 8 : 0)+
+    (a.tempo===b.tempo ? 14 : 0)+(a.size===b.size ? 8 : 0)+
+    (a.shapes===b.shapes ? 8 : 0)+(a.cats===b.cats ? 4 : 0)+(a.first===b.first ? 4 : 0);
+}
+function echoes(a,b) {
+  return a.lead===b.lead && a.family===b.family && a.beds===b.beds && a.tempo===b.tempo;
+}
+
+// Each key describes a condition on a transition in the real state graph.
+// Remove that class of transitions and try to win in the same budget.
+// A solution or an inconclusive search disqualifies the claim.
+function required(C,best,token) {
+  const [kind,...args]=token.split(".");
+  const [a,b,k]=args.map(Number);
+  const touch=(i,p,np,x)=>C.cover[i][np].includes(x) && !C.cover[i][p].includes(x);
+  const tests={
+    step:(i,p,np)=>i===a && p===b && np===k,
+    // Enter a cell while the bed that started there is still in play.
+    pass:(i,p,np,m)=>i===a && !!(C.own[b]&m) && touch(i,p,np,k),
+    visit:(i,p,np)=>i===a && touch(i,p,np,b),
+    wake:(i,p,np,m,nm)=>i===a && !(nm&C.own[i]) && np===b,
+    sweep:(i,p,np,m,nm)=>i===a && ((m^nm)&C.cats)===b,
+    push:(i,p,np,m,nm,balls,next)=>i===a && next!==balls && np-p===b,
+    // B has to finish while A is only part full.
+    split:(i,p,np,m,nm)=>i===b && !(nm&C.own[b]) && (m&C.own[a])!==0 && (m&C.own[a])!==C.own[a],
+    last:(i,p,np,m,nm)=>i===a && !(nm&C.own[i]) && (m&C.cats)===b,
+    // The bed has to cross this floor tile before taking any cat.
+    empty:(i,p,np,m)=>i===a && (m&C.own[a])===C.own[a] && touch(i,p,np,b),
+  };
+  if(!tests[kind]) throw Error("Unknown condition "+token);
+  return solveFast(C,best,400000,null,1,tests[kind]).d===-3;
+}
+Object.assign(module.exports,{profile,resemblance,echoes,required,openings});
+// The checkpoints are four chapters apart. Compare unrounded scores, with
+// the same difficulty function used for the earlier releases.
+function targetScore(ch) {
+  return 120 + (ch - 73) * 50 / 15;
+}
+module.exports.targetScore = targetScore;
+
+// Collection-wide even for a chapter shard, so joins and the loss quota
+// are identical in both commands. --fun emits the individual measurements.
+function checkFun(levels,solutions,detail=false) {
+  const {subjects}=require("./spatial");
+  const {ideas,surprises,mask,tier}=require("./new-levels");
+  const {signatures}=require("./rhythm");
+  const pictures=subjects(levels);
+  require("node:assert/strict").deepEqual(require("./picture-subjects.json"),pictures);
+  let runs=0, triples=0, nearest=0, detours=0, lost=0, affected=0, proofCount=0;
+  let progress=0, maxGap=0, maxSimilar=0, maxAdjacent=0;
+  const history=[], borders=new Set(), averages=[], turnsByBlock=[];
+  const footprints=new Map();
+  let longGaps=0, single=0, high=0;
+  const mean=xs=>xs.reduce((sum,x)=>sum+x,0)/xs.length;
+  for(let ch=73;ch<=88;ch++) {
+    let signed=0, closing=0;
+    const start=(ch-1)*25, chapter=levels.slice(start,start+25);
+    const ratings=chapter.map(l=>difficulty(l,ch));
+    const scores=ratings.map(r=>r.score);
+    const hardest=scores.map((_,i)=>i).sort((a,b)=>scores[b]-scores[a]).slice(0,3);
+    const average=mean(scores), target=targetScore(ch);
+    const rests=breaksFor(ch).map(s=>scores[s-1]);
+    const main=scores.filter((_,i)=>chapter[i].best>28);
+    if(Math.abs(average-target)>6 || (averages.length && (ch-73)%4 && average<=averages.at(-1)))
+      throw Error("Chapter "+ch+" scores "+average+" against target "+target);
+    if(scores[0]>=average || mean(rests)>mean(main)-25 || Math.max(...rests)>=average)
+      throw Error("Check hello and rests in chapter "+ch);
+    averages.push(average);
+    // Keep the climb dependent on giving up and reclaiming space.
+    // Counting slides alone would reward long empty corridors.
+    turnsByBlock.push(mean(ratings.map(r=>r.extra)));
+    if(averages.length>=8 && averages.length%4===0) {
+      const increase=xs=>mean(xs.slice(-4))-mean(xs.slice(-8,-4));
+      if(increase(averages)<8 || increase(turnsByBlock)<=0)
+        throw Error("Too little growth in difficulty or extra turns through chapter "+ch);
+    }
+    for(let slot=1;slot<=25;slot++) {
+      const n=(ch-1)*25+slot, l=levels[n-1], path=solutions[n-1];
+      const C=compile(l), q=route(l,path), f=flow(C,path), options=starts(C,l.best);
+      const check=(ok,why)=>{if(!ok) throw Error("Level "+n+": "+why);};
+      const sim=simulate(n,l), {near,turns}=sim;
+      const human=Math.max(near.reversals,turns.reversals);
+      const points=scores[slot-1];
+      if(n%200===0) {
+        check(points>high,"finale must peak over the preceding 199 boards");
+        high=0;
+      } else high=Math.max(high,points);
+      check(sim.pass && l.best<=58,"simulated play");
+      check(l.best===score(ch,slot).aim,"update the slide count in rhythm.js");
+      if(Math.max(near.gap,turns.gap)>12) longGaps++;
+      check(q.reversals<=2 && human<=2,"repeated reversals");
+      check(options>=2 || (options===1 && hardest.includes(slot-1)),"need two optimal opening beds");
+      if(options===1) single++;
+      check(f.progress>=.70 && q.combo>=2 && q.wait<=10,"slow tuck rhythm");
+      const insight=f.away>0 && needsInsight(C,l.best);
+      check(l.best<=28 || insight,"can finish optimally without moving away");
+      const deaths=near.dead+turns.dead;
+      check(deaths<=1,"multiple lost trials");
+      affected+=Number(!!deaths); lost+=deaths;
+      nearest+=near.stars; detours+=turns.stars;
+      maxGap=Math.max(maxGap,near.gap,turns.gap);
+      progress+=f.progress;
+      if(f.closing>=2) { runs++; closing++; }
+      if(f.closing>=3) triples++;
+      const style=profile(n,l,{first:q.first,choice:openings(C).choice});
+      const recent=history.slice(-5).map(a=>resemblance(a,style));
+      const peak=Math.max(0,...recent), adjacent=recent.at(-1)||0;
+      check(!history.length || !echoes(history.at(-1),style),"matching neighbours");
+      check(peak<=74 && adjacent<=64,"too similar in six boards");
+      maxSimilar=Math.max(maxSimilar,peak); maxAdjacent=Math.max(maxAdjacent,adjacent);
+      history.push(style);
+      // Changing cats can fool the full silhouette comparison when the
+      // walls and almost all of the starting beds are still identical.
+      if(l.best>28) {
+        const walls=l.map.map(s=>s.replace(/[^#]/g,".")).join("/");
+        const cells=new Set(l.beds.flatMap(b=>b.cells.map(([r,c])=>(b.r+r)*l.cols+b.c+c)));
+        const prior=footprints.get(walls)||[];
+        for(const other of prior) {
+          let changes=cells.size+other.cells.size;
+          for(const cell of cells) if(other.cells.has(cell)) changes-=2;
+          check(changes>=4,"starting beds look like level "+other.n);
+        }
+        prior.push({n,cells});
+        footprints.set(walls,prior);
+      }
+      if(slot===surprises[ch][0] || slot===25) {
+        const plan=tier(ch,slot,0);
+        check(l.map.map(s=>s.replace(/[^#]/g,'.')).join()===plan.layouts[0].join(),"changed special floor");
+        if(slot===25) {
+          check(!borders.has(mask(l)) && f.closing>=2,"repeat frame or slow finale");
+          borders.add(mask(l));
+          if(n===2000 || n===2200) check(C.nb===7,"missing a colour");
+        }
+      }
+      if(signatures[n]) {
+        signed++;
+        const verified=ideas({level:l,pathMoves:path,closing:f.closing});
+        for(const claim of signatures[n]) {
+          check(verified.some(a=>a.tokens.join(" ")===claim),"unproved idea "+claim);
+          proofCount+=claim.split(" ").length;
+        }
+      }
+      if(detail) console.log(JSON.stringify({...sim,...q,...f,score:points,options,insight,human,peak,adjacent}));
+    }
+    if(signed<6 || closing<18) throw Error("Chapter "+ch+" needs more signatures or closing runs");
+  }
+  if(longGaps>20) throw Error("More than 5% of boards have a gap over 12");
+  console.log("Chapter difficulty:",averages.map(x=>x.toFixed(2)).join(" "));
+  console.log("Boards with a gap of 13 or 14:",longGaps);
+  if(affected>20) throw Error("Too many boards with a lost trial");
+  console.log("V49:",Object.keys(pictures).length,"pictures,",proofCount,"signature conditions,",400-single,"boards with at least two optimal opening beds.");
+  console.log("Closing runs:",runs,"including",triples,"of three or more. Mean progress:",(progress/4).toFixed(2)+"%. Similarity maxima:",maxAdjacent,"adjacent,",maxSimilar,"in six.");
+  console.log("Three stars in",nearest,"nearest and",detours,"wrong-turn games. Losses:",lost,"on",affected,"boards. Maximum gap:",maxGap);
+}
+module.exports.checkFun=checkFun;
+
 if (require.main === module) {
   global.window = {};
   require("../levels-data");
   const levels = window.LEVELS, solutions = require("./solutions");
   const [from,to] = chapterRange() || [1,88];
+  if (process.argv.includes("--fun")) return checkFun(levels,solutions,true);
   if (process.argv.includes("--simulate")) {
     for (let i=(Math.max(73,from)-1)*25; i<to*25; i++)
       console.log(JSON.stringify(simulate(i+1,levels[i]), (_,v) => v===Infinity ? "lost" : v));

@@ -1,4 +1,4 @@
-// node tools/new-levels.js 73 [88]. Each slot has an independent seed.
+// node tools/new-levels.js 73 [88]. Rebuild optimal routes from authored chapter layouts.
 // Choose the drawing, floor family, route length and rules before searching.
 "use strict";
 const fs = require("node:fs");
@@ -9,31 +9,8 @@ const { measure, route, comfort } = require("./quality");
 const { score, scores } = require("./rhythm");
 const { portrait } = require("./spatial");
 
-// Selected after reviewing the starts and the finished prints. Keep the
-// seed slot with a puzzle if its place in the chapter changes.
-const movedPictures = { 74:5, 75:4, 78:2, 79:4, 81:5, 82:2, 84:4, 85:5, 86:2, 87:5, 88:4 };
-function seedSlot(ch, slot) {
-  const other = movedPictures[ch];
-  return other && slot===3 ? other : slot===other ? 3 : slot;
-}
-const picks = {
-  73: [80093, 80751, 40015, 300509, 6, 25, 48, 36, 9, 300002, 56, 300214, 26, 15, 431, 8, 479, 40002, 703, 47, 29, 14, 156, 0, 300523],
-  74: [18, 40011, 300005, 0, 15, 9, 2, 7, 300053, 18, 500043, 300043, 37, 59, 2, 501362, 300126, 0, 9, 1, 26, 300054, 12, 1, 16],
-  75: [20, 49, 6, 6, 500151, 17, 3, 503429, 96, 18, 501101, 300001, 39, 5, 7, 301324, 77, 40087, 52, 20, 302580, 17, 502442, 9, 1364],
-  76: [39, 300080, 93, 10, 1299, 64, 172, 77, 9, 0, 18, 80141, 200005, 80, 46, 300036, 22, 49, 6, 19, 0, 120461, 98520, 300013, 52],
-  77: [6, 500006, 7, 500144, 12, 0, 11, 300047, 40005, 300023, 9, 45, 2, 300039, 5, 300146, 160005, 1, 1, 4, 300506, 40000, 36, 16, 14],
-  78: [27, 7, 81229, 19, 3, 500242, 300003, 300242, 31, 300728, 501826, 29, 30, 17, 81053, 13, 2, 72, 24, 31, 301644, 300035, 14, 12, 301671],
-  79: [43, 14, 80110, 15, 7, 0, 26, 37, 500010, 23, 7, 29, 5, 36, 82012, 32, 2, 302519, 7, 25, 7, 500010, 9, 300207, 136],
-  80: [150, 40535, 201, 8, 300188, 7, 300067, 160121, 40082, 161122, 40098, 40013, 88, 48, 638, 300019, 300014, 172, 31, 301204, 26, 57, 80326, 161, 673],
-  81: [39, 17, 541864, 500107, 500127, 500034, 500042, 8, 21, 6, 5, 300040, 10, 20, 38, 400288, 131, 62, 40000, 19, 16, 37, 54, 302389, 112],
-  82: [13, 111, 500097, 0, 10, 90, 500090, 300001, 300067, 300019, 302593, 80000, 620490, 300188, 25, 1, 3, 40081, 18, 16, 9, 9, 570367, 5, 303104],
-  83: [200020, 200121, 80008, 31, 8, 300010, 80087, 200169, 17, 40030, 20, 7, 80056, 300079, 5, 80097, 82760, 28, 160153, 80042, 21, 40016, 80021, 14, 160018],
-  84: [68, 185, 300206, 27, 123071, 334, 7, 0, 300169, 300395, 31, 354, 318, 28, 300111, 300244, 309143, 8, 16, 300011, 32, 302124, 300857, 1396, 28],
-  85: [1, 40003, 16, 500023, 18, 0, 24, 0, 0, 300071, 300006, 26, 300023, 3, 28, 312218, 0, 69, 500803, 300224, 1, 86, 5, 0, 11],
-  86: [118, 12, 3, 30, 45, 7, 0, 26, 0, 2, 1, 3, 26, 6, 300019, 4, 80001, 12, 160111, 46, 300712, 200001, 61, 300145, 101],
-  87: [25, 9, 200005, 300144, 7, 5, 29, 18, 10, 41407, 501978, 14, 2, 35, 8, 80006, 32, 11, 10, 36, 303312, 6, 54, 11, 86],
-  88: [6, 87, 80008, 164, 66, 239, 68, 95, 329131, 303612, 9, 190, 17, 38, 1, 9, 17, 73, 28, 260, 301391, 40278, 80060, 2, 627],
-};
+const { flow, starts, needsInsight, simulate, events } = require("./quality");
+const { solve, solveFast, difficulty, bedLayers } = require("./levels");
 
 // A row can be cut into the rim or placed across an open room. A blank
 // between two cuts expands into the landing. Each chapter favours four cuts.
@@ -104,31 +81,48 @@ function screen(lv, r) {
   }
   if (choice < 2 || moves < 3) return false;
   const q = route(lv, tidy(lv, r.path));
-  return q.first <= 7 && q.longest <= 11 && q.tail <= 9 && q.reversals < 4 && q.visits < 8;
+  return q.first <= 7 && q.longest <= 11 && q.tail <= 9 && q.reversals <= 2 && q.visits <= 5 && q.wait<=10;
 }
 function tier(ch, slot, attempt) {
   const { aim, rules, seven, picture } = score(ch, slot);
   const short = aim <= 28, risky = /[BCAY]/.test(rules);
   const index = scores[ch].split(' ').slice(0, slot).filter(x => x.includes('*')).length - 1;
   const art = picture && portrait(ch, index);
-  const v = (ch * 71 + seedSlot(ch,slot) * 53 + Math.floor(attempt / 6) * 17) % 1009;
+  const v = (ch * 71 + slot * 53 + Math.floor(attempt / 6) * 17) % 1009;
   let rows = picture || seven ? 8 : rules.includes('F') ? 7 + v%2 :
     short ? 5 + v%2 : risky ? 6 + v%2 : 6 + v%3;
-  const cols = short && rows === 5 ? 5 : !seven && !picture && !rules.includes('F') && rows > 6 && v%5===0 ? 5 : 6;
-  const grid = art ? art.grid : floor(ch, rows, cols, v);
+  let cols = short && rows === 5 ? 5 : !seven && !picture && !rules.includes('F') && rows > 6 && v%5===0 ? 5 : 6;
+  // Separate seed ranges keep the wider search reproducible. The
+  // compact pass concentrates risky floors on six rows. One pass
+  // deliberately packs all seven colours into the picture slots.
+  const compact=attempt>=1000000;
+  if (compact && risky && !short && !seven && !rules.includes('F')) {
+    rows=v%3 ? 6 : 7; cols=6;
+  }
+  const special = surprises[ch], surprise = slot===special[0];
+  if (surprise) [rows,cols]=special.slice(1);
+  if (slot===25) { rows=8; cols=6; }
+  const grid = art ? art.grid : slot===25 ? frames[ch-73].split("/").map(x=>cuts[x]?.[0] || "......") :
+    surprise ? special[3].split("/") : floor(ch, rows, cols, v);
   const area = grid.join('').replaceAll('#','').length;
   let beds = seven ? 7 : art ? (art.dots >= 15 ? 7 : 6) - v%2 :
     short ? (aim <= 18 ? 3 : 4 + v%2) : risky ? (4 + v%2) : 5 + v%2;
   if (rules.includes('T')) beds = short ? 4 : 6;
   if (rules.includes('F')) beds = short ? 3 : 5 + v%2;
+  if (compact && risky && !short && !seven) beds=5;
+  if (compact && art) beds=6;
+  if (attempt>=1900000 && attempt<2200000 && art) beds=7;
+  if (slot===1 && !rules.includes("T")) beds=3;
+  if (surprise) beds=special[4];
+  if (seven) beds=7;
   const count = Math.round(area / 3);
   const t = { rows, cols, layouts:[grid], beds, sizes:[1,1,2,2,3,3,4],
     cells: [Math.max(beds+1, count-2), count+1], signature:true, screen,
-    dMin: Math.max(short ? 14 : 29, aim-(short ? 2 : 3)),
-    dMax: Math.min(slot===1 ? 22 : short ? 28 : 55, aim+(short ? 2 : 3)),
-    sMin: short ? 1 : 2, sMax: 10, sAim: short ? 1 : 3, eMin: short && slot!==1 ? 0 : 1,
-    eMax:99, grow: short ? 6 : 16, minRounds:1 };
-  if (art) Object.assign(t, { picture:[grid], reserve:art.reserve, print:art.print, cells:[art.dots,art.dots], grow: 26 });
+    dMin:short ? slot===1 || surprise ? 14 : Math.max(16,aim-3) : slot===25 ? 36 : 33,
+    dMax:short ? slot===1 ? 22 : surprise ? 23 : Math.min(28,aim+4) : Math.min(58,aim+5),
+    sMin:1, sMax:10, sAim:short ? 1 : 2, eMin:short && slot!==1 ? 0 : 1,
+    eMax:99, grow:short ? 5 : art ? 12 : 9, minRounds:1, searchCap:16000 };
+  if (art) Object.assign(t, { picture:[grid], reserve:art.reserve, print:art.print, cells:[art.dots,art.dots] });
   if (rules.includes('B')) t.bunks = aim >= 40 && beds <= 5 && v%3===0 ? 2 : 1;
   if (rules.includes('K')) t.locks = short ? 1 : [1,2];
   if (rules.includes('R')) t.rail = short ? .14 : .35;
@@ -148,6 +142,22 @@ function tier(ch, slot, attempt) {
     Object.assign(t, { mirror:true, sizes:[1,2,2,3], cells: short ? [6,10] : [10,14] });
   }
   if (slot===25) t.finale = true;
+  if (t.mirror && surprise) t.cells=[6,8];
+  if (surprise && area<=22) t.cells=[5,7];
+  if (slot===25 && [80,88].includes(ch)) t.cells=[12,15];
+  if (compact && !short && risky && slot===25 && ch!==88) t.cells=[11,14];
+  if (compact && art) t.sizes=[1,2,2,2,3,3,3,4];
+  // The later pool needs beds that have to give each other space more
+  // than once. Ask for extra turns independently of the slide count.
+  if (!short && attempt>=4000000) {
+    const depth = Math.floor((ch-73)/4);
+    t.sMin = 2 + depth;
+    t.sAim = 5 + depth;
+    t.sMax = 18;
+    t.eMin = 2 + depth;
+    t.grow = 55 + 20*depth;
+    t.searchCap = 30000;
+  }
   return t;
 }
 // peekAround removes a blanket next to any starting bed immediately.
@@ -170,51 +180,241 @@ function crossesTiles(lv, moves) {
   }
   return [...map].every((ch, i) => !/[c^v<>y]/.test(ch) || crossed.has(i));
 }
-function find(ch, slot, previous, used, offset, accept) {
-  const n = (ch-1)*25+slot, plan = score(ch,slot);
-  const id = seedSlot(ch,slot), selected = offset === undefined;
-  const first = selected ? picks[ch][id-1] : offset;
-  for (let a = first; a < first + (selected ? 1 : 30000); a++) {
-    const t = tier(ch,slot,a), key = mask({map:t.layouts[0]});
-    if (!plan.picture && (!connected(t.layouts[0]) || used.has(key) || t.layouts[0].join('').split('#').length > 9)) continue;
-    if (previous) {
-      t.dMax = Math.min(t.dMax,previous.best+28);
-      if (plan.aim <= 28) t.dMax = Math.min(t.dMax,Math.floor(previous.best*.75));
-      if (previous.best <= 28) t.dMin = Math.max(t.dMin,Math.ceil(previous.best/.75));
-    }
-    if (slot<25 && score(ch,slot+1).aim<=28) t.dMin=Math.max(t.dMin,Math.ceil((score(ch,slot+1).aim-1)/.75));
-    if (t.dMax < t.dMin) throw Error('impossible band '+n);
-    setSeed(((ch-1)*25+id)*1000003+a*7919);
-    const c = candidate(t);
-    if (!c || c.plain.dead || c.creaky?.plain.dead) continue;
-    const lv=c.lv, pathMoves=tidy(lv,c.r.path), best=pathMoves.length;
-    if (plan.rules.includes('H') && !hide(lv,best<=22 ? 1 : 2+a%2)) continue;
-    const level={...lv,best,time:timeFor(best,switchesOf(pathMoves),ch,slot)};
-    if (t.mirror && lv.beds.some(b=>b.need===3 && b.cells[2][0]===1)) continue;
-    if (emptyEdge(level) || !crossesTiles(level, pathMoves)) continue;
-    const q=measure(n,level,pathMoves);
-    if (q.dead || q.unsafe || !q.asides || q.moves<3 || q.choice<2 || q.longest>11 || q.tail>9 || q.first>7 || q.reversals>=4 || q.visits>=8) continue;
-    const play = comfort(n,level,pathMoves,c.creaky?.plain || c.plain);
-    if (play.problems.length || (accept && !accept(level,q,play))) continue;
-    const C = compile(level);
-    if (C.risky) {
-      const graph = trapsOf(C,STUCK_CAP-1,true,true);
-      if (!graph || graph.earliest <= 3 || graph.back <= 6 || (!selected && graph.earliest <= 6)) continue;
-    }
-    if (!selected) console.error("Level", n, "pick", a, best, "slides", q.choice, "opening beds");
-    return {level,pathMoves,key,pick:a};
+// A different border at each curtain call. Read each string top to bottom.
+const frames = [
+  'a/b/././././b/a','d/././a/a/././d','b/././././././b','b/a/././././a/b',
+  'a/./a/././a/./a','c/././a/a/././c','a/./d/././d/./a','a/a/././././a/a',
+  'e/././././././f','a/./c/././c/./a','a/././c/c/././a','a/././b/./././a',
+  'c/./d/././d/./c','e/e/././././f/f','b/././a/a/././b','a/././a/a/././a',
+];
+const surprises = {
+  73:[20,4,5,'...../...../...../.....',3],
+  74:[15,5,5,'#...#/...../...../...../#...#',4],
+  75:[17,7,4,'..../..../..../..../..../..../....',3],
+  76:[10,5,5,'...../...../..#../...../.....',3],
+  77:[5,4,5,'..#../...../...../..#..',3],
+  78:[12,4,6,'....../....../....../......',3],
+  79:[16,6,4,'#..#/..../..../..../..../#..#',3],
+  80:[10,7,6,'##..##/#....#/....../....../....../#....#/##..##',3],
+  81:[10,4,5,'#..../...../...../....#',3],
+  82:[12,5,4,'..../..../..../..../....',3],
+  83:[8,5,6,'#....#/....../..##../....../#....#',4],
+  84:[7,7,4,'#..#/..../..../..../..../..../#..#',3],
+  85:[22,4,5,'...../#..../....#/.....',3],
+  86:[8,5,5,'..#../...../...../...../..#..',3],
+  87:[19,5,4,'...#/..../..../..../#...',3],
+  88:[18,4,6,'#....#/....../....../#....#',3],
+};
+function trial(ch,slot,a) {
+  const n=(ch-1)*25+slot, plan=score(ch,slot);
+  const t=tier(ch,slot,a);
+  if(!connected(t.layouts[0])) return;
+  setSeed(n*1000003+a*7919);
+  const c=candidate(t);
+  if(!c || c.plain.dead || c.creaky?.plain.dead) return;
+  const lv=c.lv, pathMoves=closePair(lv,tidy(lv,c.r.path)), best=pathMoves.length;
+  if(plan.rules.includes('H') && !hide(lv,best<=22 ? 1 : 2+a%2)) return;
+  const level={...lv,best,time:timeFor(best,switchesOf(pathMoves),ch,slot)};
+  if(t.mirror && lv.beds.some(b=>b.need===3 && b.cells[2][0]===1)) return;
+  if(emptyEdge(level) || !crossesTiles(level,pathMoves)) return;
+  const play=comfort(n,level,pathMoves,c.creaky?.plain || c.plain);
+  const q=play.stored;
+  if(play.problems.length || !play.plain.asides || !play.three || q.wait>10 || q.reversals>2 || q.visits>5 || q.first>7 || q.tail>9 || q.longest>11) return;
+  const C=compile(level), f=flow(C,pathMoves);
+  if(f.progress<.70 || (!f.away && best>28) || q.combo<2) return;
+  if(best>28 && !needsInsight(C,best,60000)) return;
+  const options=starts(C,best,20000);
+  if(options<1) return;
+  const sim=simulate(n,level);
+  if(!sim.pass || sim.turns.dead+sim.near.dead || Math.max(sim.near.reversals,sim.turns.reversals)>2) return;
+  if(C.risky) {
+    const graph=trapsOf(C,STUCK_CAP-1,true,true);
+    if(!graph || graph.ruin || graph.earliest<=6 || graph.back<=6) return;
+    if(measure(n,level,pathMoves).unsafe) return;
+    if(C.nBalls && solve({...lv,map:lv.map.map(row=>row.replaceAll("y","#"))},STUCK_CAP).d!==-1) return;
   }
-  throw Error('no match for '+n);
+  return {level,pathMoves,pick:a,n,...q,...f,options,sim,key:mask(lv),difficulty:difficulty(level,ch)};
 }
-function build(ch) {
-  const levels=[], solutions=[], used=new Set();
-  for(let i=0;i<4;i++) used.add(mask({map:portrait(ch,i).grid}));
-  for(let slot=1;slot<=25;slot++) {
-    const {level,pathMoves,key}=find(ch,slot,levels.at(-1),used);
-    levels.push(level); solutions.push(pathMoves); used.add(key);
+module.exports={trial,tier,mask,connected,crossesTiles,frames,surprises};
+
+const { layout,profile,resemblance,echoes,openings,targetScore }=require("./quality");
+// Keep several ways of reaching each slot. The best individual route
+// can be a poor choice between two others that feel just like it.
+function rank(row) {
+  const {n,level,sim,closing,combo,wait,first,tail,visits,options,progress,best}=row;
+  const ch=Math.ceil(n/25), slot=n%25||25, {aim}=score(ch,slot);
+  const C=compile(level);
+  const view=layout(level), style=profile(n,level,{first,choice:openings(C).choice});
+  const log=events(C,row.pathMoves);
+  const double=log.some(e=>e.got>=2), pivot=log.find(e=>e.delta>0);
+  const screen=log.some((e,j)=>e.delta>0 && log[j+1] && log[j+1].i!==e.i &&
+    C.cover[log[j+1].i][log[j+1].np].some(x=>C.cover[e.i][e.p].includes(x)));
+  const colour=level.beds.filter(b=>"obpm".includes(b.color)).reduce((sum,b)=>sum+b.need,0);
+  const crowd=level.blankets?.length===3 ? 6 : 0;
+  const joy=(colour<2 ? -10 : 0)-crowd+(closing>=2 ? 23 : 0)+Math.min(4,closing)*4+Math.min(combo,4)*2+
+    45*progress+Math.min(options,4)*2+Number(double)*4+Number(screen)*5+
+    (pivot && pivot.step<=10 ? 3 : 0)-wait-first-0.65*tail-visits-
+    (sim.turns.reversals+sim.near.reversals)*1.5+sim.turns.stars*.32-sim.turns.gap-
+    Math.abs(best-aim)*.85;
+  return {...row,view,style,joy};
+}
+function shortlist(pools,previous=[],width=240,pressure=1) {
+  let beam=[{list:previous,value:0,sum:0,points:0,counts:0,rests:0,floors:{}}];
+  for(const [j,pool] of pools.entries()) {
+    const next=[];
+    for(const state of beam) for(const r of pool) {
+      const {list,sum,counts,rests,floors}=state, last=list.at(-1);
+      const {best,key,view,style}=r;
+      if((floors[key]||0)>=3 || last && (last.key===key || echoes(last.style,style) ||
+         (r.n%200 && best-last.best>28) || (best>50 && last.best>50) || (best<=28 && j && best>last.best*.75) ||
+         (last.best<=28 && j>1 && last.best>best*.75) ||
+         (last.view.mix===view.mix && list.at(-2)?.view.mix===view.mix))) continue;
+      if(best>45 && list.length>=3 && list.slice(-3).every(x=>x.best>45)) continue;
+      let penalty=0;
+      for(let t=1;t<=5 && t<=list.length;t++) {
+        const s=resemblance(style,list.at(-t).style);
+        if(s>74 || t===1 && s>64) { penalty=Infinity; break; }
+        penalty+=Math.max(0,s-36)**2*(t===1 ? .013 : .005);
+      }
+      if(!Number.isFinite(penalty)) continue;
+      const newCounts=counts | (1<<style.beds), newRests=rests | (j && best<=28 ? 1<<best : 0);
+      const points=state.points+r.difficulty.score;
+      if(j===24 && (Math.abs(points/25-targetScore(Math.ceil(r.n/25)))>6 || newCounts!==248 || newRests.toString(2).replaceAll('0','').length<4 ||
+         sum+best<850 || sum+best>1100)) continue;
+      const value=state.value+r.joy-penalty+pressure*r.difficulty.score+
+        (counts!==newCounts ? 15 : 0)+(newRests!==rests ? 4 : 0)+(floors[key] ? -6 : 0);
+      next.push({list:[...list,r],value,points,sum:sum+best,counts:newCounts,rests:newRests,
+        floors:{...floors,[key]:(floors[key]||0)+1}});
+    }
+    if(!next.length) throw Error("No sequence at slot "+(j+1));
+    beam=next.sort((a,b)=>b.value-a.value).slice(0,width);
   }
+  return beam[0].list.slice(previous.length);
+}
+Object.assign(module.exports,{rank,shortlist});
+// Find board-specific ideas before settling on the cast. A swap uses
+// both home footprints. A parking move yields a cell to another bed
+// before its owner leaves. A split puts another finish between two tucks.
+function ideas(row) {
+  const {level:l,pathMoves}=row, C=compile(l), log=events(C,pathMoves);
+  const tests=new Map(), out=[], flat=l.map.join("");
+  const home=C.start.map((p,i)=>p<0 ? [] : C.cover[i][p]);
+  const name=i=>bedLayers(l)[i].color;
+  const square=p=>String.fromCharCode(65+p%C.cols)+(1+Math.floor(p/C.cols));
+  const direction=d=>d===1 ? "right" : d===-1 ? "left" : d>0 ? "down" : "up";
+  const enter=(e,x)=>C.cover[e.i][e.np].includes(x) && !C.cover[e.i][e.p].includes(x);
+  function add(kind,text,...tokens) {
+    if(out.some(a=>a.kind===kind)) return;
+    for(const t of tokens) {
+      if(!tests.has(t)) tests.set(t,require("./quality").required(C,l.best,t));
+      if(!tests.get(t)) return;
+    }
+    out.push({kind,text,tokens});
+  }
+  for(const [j,e] of log.entries()) {
+    const {i,p,np,got,mask,nm,gone}=e, a=name(i), step='step.'+i+'.'+p+'.'+np;
+    const way=direction(np-p);
+    if(e.push) add("roll",a+" "+way+" "+square(np),'push.'+i+'.'+(np-p));
+    if(gone && C.lower[i]!==undefined) {
+      const b=C.lower[i], next=log.find(x=>x.i===b);
+      if(next.got) add("wake",a+" "+square(np)+" "+name(b)+" "+direction(next.np-next.p),
+        'wake.'+i+'.'+np,'step.'+b+'.'+next.p+'.'+next.np);
+    }
+    if(got>1) {
+      const dots=C.cover[i][np].filter(x=>C.catAt[x]>=0 && (mask & (1<<C.catAt[x])));
+      add("sweep",a+" "+dots.map(square).join("+"),"sweep."+i+"."+((nm^mask)&C.cats));
+    }
+    if(gone) {
+      for(let b=0;b<C.nb;b++) if(b!==i && (mask&C.own[b]) && (mask&C.own[b])!==C.own[b])
+        add("split",name(b)+" "+a,"split."+b+"."+i);
+      const left=nm&C.cats, t=log.slice(j+1);
+      if(t.length && t.length<=6 && row.closing>=3 && left.toString(2).replaceAll("0","").length>=3)
+        add("dash",a+" "+t.filter(x=>x.got).map(x=>name(x.i).repeat(x.got)).join("")+" "+t.length,"last."+i+"."+(mask&C.cats));
+    }
+    if(e.delta>0) {
+      const later=log.slice(j+1), next=later.find(x=>x.i!==i);
+      if(next && later.indexOf(next)<3 && (next.mask&C.own[i])) {
+        const x=home[i].find(x=>C.cover[i][p].includes(x)&&!C.cover[i][np].includes(x)&&enter(next,x));
+        if(x!==undefined) add("park",a+" "+way+" "+name(next.i)+" "+square(x),step,"pass."+next.i+"."+i+"."+x);
+      }
+      if(got===0 && mask&C.own[i] && (mask&C.own[i])===C.own[i] && home[i].includes(p) && C.start[i]===p)
+        add("away",a+" "+way+" "+square(p),step);
+    }
+    for(const x of C.cover[i][np]) if(enter(e,x)) {
+      if(/[c<>^vA-Z]/.test(flat[x]) && (mask&C.own[i])===C.own[i])
+        add("cross",a+" "+flat[x]+" "+square(x),"empty."+i+"."+x);
+      if(C.gate[x]>=0 && gone && j===log.length-1) {
+        const opener=log.find(o=>o.i===C.gate[x] && o.gone);
+        const last="last."+i+"."+(mask&C.cats);
+        add("gate",a+" "+square(x),last);
+        if(opener) add("unlock",name(opener.i)+" "+a+" "+square(x),
+          "last."+opener.i+"."+(opener.mask&C.cats),last);
+      }
+      const b=home.findIndex(h=>h.includes(x));
+      if(b<0 || b===i) continue;
+      const visit='visit.'+i+'.'+x;
+      for(const y of home[i]) if(log.some(o=>o.i===b && enter(o,y)))
+        add("swap",a+" "+square(x)+" "+name(b)+" "+square(y),visit,'visit.'+b+'.'+y);
+      for(const o of log) if(o.i===i) for(const y of C.cover[i][o.np]) {
+        const k=home.findIndex(h=>h.includes(y));
+        if(k<0 || k===i || k===b || !enter(o,y)) continue;
+        add("thread",a+" "+name(b)+square(x)+" "+name(k)+square(y),visit,'visit.'+i+'.'+y);
+      }
+    }
+  }
+  return out;
+}
+module.exports.ideas=ideas;
+
+
+// Reorder whole slides without changing any individual bed's route.
+// Move the end of an independent bed's run to just before the last tuck.
+// Replaying the proposal catches dependencies on gates, keys and bunks.
+function closePair(level, moves) {
+  const C=compile(level);
+  if(flow(C,moves).closing>=2) return moves;
+  const log=events(C,moves), last=moves.at(-1)[0];
+  for(let j=moves.length-3;j>=0;j--) {
+    const {gone,i}=log[j];
+    if(!gone || i===last) continue;
+    for(const end of [moves.length-1,moves.length-2]) {
+      for(let take=1;take<=3 && moves[j+1-take]?.[0]===i;take++) {
+        const path=moves.slice(), run=path.splice(j+1-take,take);
+        path.splice(end-take,0,...run);
+        let q;
+        try { q=route(level,path); }
+        catch(error) {
+          if(error.message.startsWith("Illegal slide")) continue;
+          throw error;
+        }
+        if(q.first<=7 && q.wait<=10 && q.visits<=5 && q.longest<=11 &&
+           q.tail<=9 && q.combo>=2 && flow(C,path).closing>=2) return path;
+      }
+    }
+  }
+  return moves;
+}
+
+// The final positions include hand edits and descendants of several
+// searches. Keep the selected layouts once, in the chapter files. Never
+// read the stored solutions, best counts or timers to solve a chapter.
+function build(ch) {
+  const file=path.join(__dirname,`chapter-${ch}.json`);
+  const {levels}=JSON.parse(fs.readFileSync(file,"utf8"));
+  if(levels.length!==25) throw Error("Incomplete chapter "+ch);
+  const solutions=levels.map((level,i)=>{
+    const slot=i+1, n=(ch-1)*25+slot;
+    const result=solveFast(compile(level),58);
+    if(result.d<0) throw Error("No verified route within 58 slides at "+n);
+    const moves=closePair(level,tidy(level,result.path));
+    route(level,moves);
+    level.best=moves.length;
+    level.time=timeFor(level.best,switchesOf(moves),ch,slot);
+    return moves;
+  });
   return {levels,solutions};
 }
+module.exports.build=build;
 if(require.main===module) {
   const from=Number(process.argv[2]), to=Number(process.argv[3]||from);
   if(!Number.isInteger(from)||!Number.isInteger(to)||from<73||to>88||from>to) throw Error("usage: node tools/new-levels.js 73 [88]");
@@ -223,4 +423,3 @@ if(require.main===module) {
     fs.writeFileSync(file+'.tmp',JSON.stringify(result)); fs.renameSync(file+'.tmp',file);
   }
 }
-module.exports={build,find,tier,mask,connected,crossesTiles};

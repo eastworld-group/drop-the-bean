@@ -156,8 +156,8 @@ for (let n = 1; n <= CHAPTERS; n++) {
     if (rests.length < 6 || rests.some(lv => lv.best < 14 || lv.best > 28 || lv.beds.length > 5))
       problem(`chapter ${n}: needs six 14–28 slide breathers with at most five beds`);
     const avg = ls.reduce((sum, lv) => sum + lv.best, 0) / ls.length;
-    if (avg < 34 || avg > 42) problem(`chapter ${n}: average best ${avg.toFixed(1)} is outside 34–42`);
-    if (ls[0].best > 22 || Math.max(...ls.map(lv => lv.best)) > 62)
+    if (avg < 34 || avg > 44) problem(`chapter ${n}: average best ${avg.toFixed(1)} is outside 34–44`);
+    if (ls[0].best > 22 || Math.max(...ls.map(lv => lv.best)) > 58)
       problem(`chapter ${n}: opening or maximum best count is out of range`);
     for (let j = 1; j < ls.length; j++) {
       const rise = ls[j].best - ls[j - 1].best;
@@ -317,11 +317,12 @@ if (levels.length >= 1800) {
   }
 }
 
-const { variety, checkComfort, checkLoss } = require("./quality");
+const { variety, checkComfort, checkLoss, checkFun } = require("./quality");
 let earliest = Infinity;
 if (levels.length >= 2200) {
   variety(levels);
   checkComfort(levels, solutions);
+  checkFun(levels, solutions);
 }
 const seenBoards = new Map();
 

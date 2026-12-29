@@ -50,7 +50,8 @@ if (process.argv[2] === "--replay") {
   console.log("js/play.js won", solutions.length, "levels in", solutions.flat().length, "slides");
   process.exit(0);
 }
-const out = path.join(root, ".shots");
+const compact = process.argv.includes("--compact");
+const out = path.resolve(root, process.env.SHEET_DIR || ".shots");
 fs.mkdirSync(out, {recursive:true});
 // Pass --levels=1804,1932,... for compact review sheets. Use the same
 // game drawing for the opening and for the pastel print after a win.
@@ -61,7 +62,7 @@ function tray(g, i, x, y, tw, th, finished) {
   const scale = Math.min((tw-8)/rect[2], (th-30)/rect[3]);
   const w = rect[2]*scale, h = rect[3]*scale;
   g.fillStyle = "#433949"; g.font = "bold 16px sans-serif";
-  g.fillText(`${i+1}    ·    ${level.best} slides`, x+14, y+21);
+  g.fillText(compact ? `${i+1}    ·    ${level.best}` : `${i+1}    ·    ${level.best} slides`, x+14, y+21);
   g.drawImage(phone,...rect,x+(tw-w)/2,y+27+(th-30-h)/2,w,h);
 }
 if (process.argv[2]?.startsWith("--levels=")) {
@@ -85,7 +86,7 @@ if (process.argv[2]?.startsWith("--levels=")) {
 const from = Number(process.argv[2] || 73), to = Number(process.argv[3] || (process.argv[2] ? from : 88));
 const album = createCanvas(8*174,8*232), art = album.getContext("2d");
 let count = 0;
-const tw = 288, th = 370;
+const tw = compact ? 146 : 288, th = compact ? 187 : 370;
 for (let ch = from; ch <= to; ch++) {
   const canvas = createCanvas(tw*5,th*5), g = canvas.getContext("2d");
   g.fillStyle = "#F3EFE7"; g.fillRect(0,0,canvas.width,canvas.height);
