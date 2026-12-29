@@ -1589,6 +1589,7 @@ function mergeGame(base, local, remote) {
   // never combine balances, outfits or the two active boards.
   const earned = laterEarned(local);
   addEarned(earned, laterEarned(remote));
+  delete earned.chests; // Each receipt stays with the branch that received its coins and outfit.
   for (const game of [base, local, remote]) addEarned(game, earned);
   const a = progressOf(base, true), b = progressOf(local, true), c = progressOf(remote, true);
   function merged(incoming) {

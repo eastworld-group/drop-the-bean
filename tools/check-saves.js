@@ -1398,6 +1398,38 @@ async function upgradeChecks() {
     }
     console.log("chapter 81 claim cuts",images.length);
   });
+  for (const mirror of [false, true]) await check("separate chest payments after " +
+    (mirror ? "a quota-only mirror claim and delayed reopen" : "two simultaneous windows"), async () => {
+    for (const chosen of [80, 81]) {
+      const s=storage(), db=mirror ? database() : undefined, a=tab(s,Math.random,db);
+      a(setup+";S.coins=5736;for(let i=2000;i<2050;i++)S.stars[i]=3;save()");
+      db?.drain();
+      const other=mirror ? null : tab(s);
+      s.full=mirror;
+      a(claim);
+      db?.drain();
+      s.full=false;
+      if (mirror) {
+        assert.equal(JSON.parse(s.getItem(key)).coins,5736);
+        assert.deepEqual(JSON.parse(db.raw).later.chests,[80]);
+      }
+      const b=other || delayedPage(s,db).run;
+      assert(b("S.coins===5736 && chestReady(81)"));
+      b("openChest(81);claimChest(overlay);overlay=null");
+      db?.drain();
+      const pick=tab(s,Math.random,db);
+      assert(pick("overlay?.choices?.length===2 && [80,81].every(n=>overlay.choices.some(g=>"+
+        "g.chests.length===1 && g.chests[0]===n && g.coins===6036 && g.hats.length===1))"));
+      await pick("useSave(overlay.choices.find(g=>g.chests.includes("+chosen+")))");
+      db?.drain();
+      const c=tab(s,Math.random,db), remaining=161-chosen;
+      assert(c(quiet+" && !chestReady("+chosen+") && chestReady("+remaining+")"));
+      c("openChest("+remaining+");claimChest(overlay);overlay=null");
+      db?.drain();
+      assert.deepEqual(JSON.parse(s.getItem(key)).later.chests,[80,81]);
+      assert(tab(s,Math.random,db)(quiet+" && !chestReady(80) && !chestReady(81) && S.coins===6336 && new Set(S.hats).size===2"));
+    }
+  });
   await check("47 preserves later through pending win, archive, either choice and mirror", async () => {
     const data=new Map(), s=storage(data), db=database(), a=tab(s,Math.random,db);
     a(chapter81+claim);db.drain();
