@@ -10,7 +10,7 @@ Versions 47 and 48 share `dropthebean.save.v3`, its spares, journals, mirror and
 
 Version 48 keeps later progress in the usual fields and adds one optional `later` field inside the same checksummed save and journal bodies. Players without later data keep the exact 47 format. There is no second storage key, database record or write for this field.
 
-- On load, combine notes, opened chests and Album pictures for chapters 81–88 and Paw help above level 1800 with the regular fields. A chest claim and its coins travel in one turn. Merge those earnings only within the same save generation.
+- On load, combine notes, opened chests and Album pictures for chapters 81–88 and Paw help above level 1800 with the regular fields. A chest claim and its coins travel in one turn. Merge notes, pictures and Paw help only within the same save generation. Each chest receipt stays with the branch that was paid.
 - Rebuild placement, chapter position and Daily pick from the current game on each 48 write. A newer 47 selection takes priority. Continue uses the normal board and Undo stack first. If 47 temporarily occupies that slot, recover the unfinished board from its preserved history or the three-step fallback in `later` when the slot is free.
 - Shipped 47 retains later stars, perfects and the unknown field through settings, pending writes, replay, conflict archives, the selected branch, spares and the IndexedDB mirror. It cannot display the later rewards. Its backup code omits the unknown field. Restoring a code starts a new generation and replaces the old progress, including any later rewards.
 
