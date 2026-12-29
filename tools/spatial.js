@@ -166,10 +166,10 @@ const drawings = {
   puff: '...**./.**..*/*....*/.****./....../..*.*.',
   lamp: '..**../.****./.*!!*./.*!!*./.****./..**..',
   candle: '...*../..*.../....../.****./.*!!*./.*!!*./******',
-  tulip: '*.*.*./*!!!*./.***../..*.../*.*.*./.***../..*...',
   arch: '..**../.*!!*./*.!!.*/*.!!.*/*.!!.*/**!!**',
   star: '..**../******/.****./.*..*./*....*',
   sun: '*....*/..**../.****./.****./..**../*....*',
+  rise: '*....*/....../..**../.****./******',
   dawn: '..**../*....*/..**../.*!!*./*!!!!*/******',
   arrow: '..**../.****./*.**.*/..**../..**..',
   cup: '.*.*../....../*****./*..*.*/.***../......',
@@ -189,8 +189,8 @@ const drawings = {
 const albums = {
   73: ['moon','heart'], 74: ['mitten','hat'], 75: ['boat','sail'],
   76: ['cap','house'], 77: ['cloud','puff'], 78: ['lamp','candle'],
-  79: ['arch','tulip'], 80: ['star','moon','heart','star'],
-  81: ['dawn','arrow','sun','arrow'], 82: ['cup','bowl'], 83: ['wings','bow'],
+  79: ['arch','heart','arch','kite'], 80: ['star','moon','heart','star'],
+  81: ['rise','arrow','sun','arrow'], 82: ['cup','bowl'], 83: ['wings','bow'],
   84: ['sock','shirt'], 85: ['checks','kite'], 86: ['arc','diamond'],
   87: ['fish','anchor'], 88: ['cat','dawn','heart','cat'],
 };
@@ -205,7 +205,7 @@ function portrait(ch, index) {
   if (grid.length !== 8 || grid.some(s => s.length !== 6)) throw Error(name);
   const reserve = grid.flatMap((row,r) => [...row].flatMap((s,c) => s==='!' ? [[r,c]] : []));
   // These are the three prints used by the board renderer.
-  const print = ["sun","dawn","candle","hat"].includes(name) ? "star" :
+  const print = ["sun","rise","dawn","candle","hat"].includes(name) ? "star" :
     ["moon","sock"].includes(name) ? "moon" : "heart";
   return { name, print, reserve, grid: grid.map(row=>row.replaceAll('!','.')), dots: grid.join('').split('*').length - 1 };
 }
