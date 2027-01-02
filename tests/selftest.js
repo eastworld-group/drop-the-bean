@@ -274,7 +274,7 @@
       check + "\nreturn checkRelease()");
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
-    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes50", "board50", "play50"]) } };
+    const win = { beanStartup: { parts: new Set(["access", "screens50", "room", "notes50", "board50", "play50"]) } };
     assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
     assert(!start(win, location, 47, null, [], () => false, {}));
     assert(!start(win, location, 50, null, [{ id: "kb_twin" }], () => false, {}));

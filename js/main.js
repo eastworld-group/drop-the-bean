@@ -9,7 +9,7 @@ function checkRelease() {
   if (typeof location === "undefined") return true; // offline drawing tools have no document URL
   const url = new URL(location.href), retry = "bean-retry";
   const mixed = !window.beanStartup || typeof GAME_VERSION === "undefined" || GAME_VERSION !== 50 ||
-    !["access", "screens", "notes50", "room", "board50", "play50"].every(id => window.beanStartup.parts?.has(id)) ||
+    !["access", "screens50", "notes50", "room", "board50", "play50"].every(id => window.beanStartup.parts?.has(id)) ||
     typeof welcomePending === "undefined" || (window.LEVELS && !window.V46_SLOTS);
   if (mixed) {
     if (!url.searchParams.has(retry)) {

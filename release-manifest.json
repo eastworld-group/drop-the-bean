@@ -38,8 +38,8 @@
       "sha256": "373ea8c1f055f7cf3dc0992d802ea60046ec727877158c87812c9a3936c6362a"
     },
     "js/screens.js": {
-      "size": 246062,
-      "sha256": "a33b0ebfcb8f78cb0a09a417d1ae90295cd1bb5868d28ec798983eb551084f95"
+      "size": 246205,
+      "sha256": "d35ee83b51aaddb378b0a131e4524a7402b8d75c00ea0720975da8ad725a9e9a"
     },
     "js/fun.js": {
       "size": 17579,
@@ -82,8 +82,8 @@
       "sha256": "d26a5ef62afa06d5d765ebc5791dabd42e82d1b571bbd70f91e9d43e6b6c0df3"
     },
     "js/main.js": {
-      "size": 48783,
-      "sha256": "8a549d1cd9f7084b3180dac9c42724a3126559ed827709c9b0ecabf34d20de27"
+      "size": 48785,
+      "sha256": "4e70b825ef086bc960a3dfe0500e1e42e19fb22c7384b9c64dd97022243ca2c5"
     },
     "manifest.webmanifest": {
       "size": 488,

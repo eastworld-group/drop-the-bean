@@ -1,7 +1,7 @@
 "use strict";
 if (window.beanStartup) {
-  if (window.beanStartup.parts) window.beanStartup.parts.add("screens");
-  else window.beanStartup.failed = true; // a v47 core cannot use this script
+  if (window.beanStartup.parts && typeof GAME_VERSION !== "undefined" && GAME_VERSION === 50) window.beanStartup.parts.add("screens50");
+  else window.beanStartup.failed = true; // an older core cannot use this script
 }
 /* ==================================================================
    DROP THE BEAN - screens: home with the level pages, the game,
@@ -3239,7 +3239,8 @@ function drawChapters() {
     chapterSwatch(n, rx + 8, y + (h - swatch) / 2 + down, swatch);
     const [got, max] = chapterStars(n), tx = rx + swatch + 20;
     const room = rx + rw - starsW - tx - 4;
-    const season = n >= 72 ? " · " + (n < 80 ? "Storybook Nights" : "Morning Light") :
+    const season = n >= 96 ? " · One More Cuddle" : n >= 88 ? " · The Long Way Home" :
+      n >= 72 ? " · " + (n < 80 ? "Storybook Nights" : "Morning Light") :
       n >= 66 && n < 72 ? " · Sweet Dreams" : n >= 60 && n < 66 ? " · Bunk Beds" : "";
     leftLabel(t("chapter_n", n + 1) + (mine ? (room < 180 ? " · Here" : ".  " + t("you_here")) : room < 200 ? "" : season), tx, y + 18 + down, 12, room, mine ? "#9C3A00" : SOFT);
     leftLabel(chapterTitle(n), tx, y + 38 + down, 16, room, INK);
