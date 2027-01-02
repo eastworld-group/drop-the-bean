@@ -1927,6 +1927,21 @@
       const old = homeCat.life, was = S.calm;
       try {
         S.calm = false;
+        for (const side of [-1,1]) {
+          const yarn=homeLife(34);
+          beanAction(yarn,"yarn",0); yarn.action.side=side;
+          const reach=sample(yarn,1.66).pose, back=sample(yarn,2.65).pose;
+          check(side*reach.look>.95 && side*back.look>0 && side*back.look<.65,"follow returning yarn");
+          check(side*back.yaw>.34*side*back.ball/42,"head should trail eyes");
+          const rest=sample(yarn,3.4).pose;
+          check(!rest.ball && !rest.look && !rest.yaw,"yarn settle");
+          const quiet=homeLife(34);
+          quiet.lastSide=-side; quiet.listenAt=1;
+          const glance=sample(quiet,1.2).pose;
+          check(side*glance.look>.5 && side*glance.yaw<.01,"eyes lead a glance");
+          const settle=sample(quiet,2.5).pose;
+          check(!settle.look && !settle.yaw,"glance settle");
+        }
         const walk = homeLife(34);
         beanAction(walk,"walk",0);
         let last, pins=0, left=false, right=false;

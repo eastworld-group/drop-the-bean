@@ -389,7 +389,13 @@ function beanAction(b, name, now) {
   if (home) {
     b.lastSide = side;
     if (name !== "invite") { b.older = b.previous; b.previous = name; }
-    if (b.random() < .16) b.next = end + 5 + b.random()*4;
+    // Leave a quiet pause after the action. An ear can catch a sound
+    // partway through a long rest, without starting another full gesture.
+    b.listenAt = null;
+    if (b.random() < .16) {
+      b.next = end + 5 + b.random()*4;
+      b.listenAt = end + .42*(b.next-end);
+    }
     if (name === "look" || name === "curiosity" || name === "invite") {
       const gift = giftReady(), chest = homeCat.chest;
       if ((gift || chest) && (name === "invite" || b.random() < .62)) {
@@ -435,7 +441,8 @@ function beanDecide(b, now, free) {
   }
   const slow = S.calm ? 1.9 : 1;
   const eyes = b.eyes || random;
-  if (now >= b.blinkAt && b.action?.name !== "wash") {
+  if (now >= b.blinkAt && b.action?.name !== "wash" &&
+      !(b.action?.name === "yarn" && now < b.action.at + 1.55)) {
     b.blink = b.mood === "affectionate" || tired || (home && eyes() < .27) ? "slow" : eyes() < .22 ? "double" : "single";
     b.closedAt = now;
     b.blinkEnd = now + (b.blink === "slow" ? (home ? 1.21 : 1.14) : b.blink === "double" ? .84 : .42);
@@ -1275,23 +1282,31 @@ function homeNap(b, now) {
 }
 // The yarn rolls out from behind the haunch, is batted at .94 s,
 // then rolls back down the slope of the cushion. No prop timer in draw.
+function yarnTravel(t) {
+  const out = catEase(t,.94), roll = clamp01((t-.94)/.65), back = catEase(t-1.75,1.4);
+  return (31*out + 11*(1-(1-roll)**2))*(1-back);
+}
 function yarnPose(q,t,d) {
   const ready = petBeat(t,.32,.73,.78,1.02), hit = petBeat(t,.76,.95,1.06,1.48);
-  const watch = petBeat(t,.03,.22,2.55,3.22);
-  q.look = d*watch; q.gazeY = 3*watch;
-  q.yaw = d*.33*petBeat(t,.15,.58,2.61,3.28);
-  q.roll = d*(.13*watch-.24*hit);
-  q.head.x += d*(4*watch + 3*hit - 2.8*ready); q.head.y += 4*watch-3*ready;
-  q.earL -= .82*catPulse(t,.32);
+  // Eyes anticipate the roll. The neck follows after the eyes, then
+  // stays low for a moment as the yarn disappears under the paws.
+  const watch = petBeat(t,.03,.22,2.87,3.26);
+  const follow = yarnTravel(t-.12)/42;
+  q.ball = d*yarnTravel(t);
+  q.look = d*watch*(.2+.8*yarnTravel(t+.09)/42);
+  q.gazeY = 3*watch;
+  q.yaw = d*.34*follow;
+  q.roll = d*(.14*follow-.22*hit);
+  q.head.x += d*(4*follow + 3*hit - 2.8*ready);
+  q.head.y += 4*petBeat(t,.12,.47,2.9,3.37)-3*ready+1.3*catPulse(t-2.03,1.26);
+  q[d<0 ? "earL" : "earR"] -= .82*catPulse(t,.32);
   const p = q.legs[d<0 ? 0 : 1];
   p.x += d*(3*ready+13*hit); p.y -= 11*ready+2*hit; p.pin = !ready && !hit;
   p.angle = d*.42*ready;
   portraitKnot(q,2,3*d*hit,2*hit);
   portraitKnot(q,0,-2*d*ready,1.8*ready);
-  q.earR += .64*catPulse(t-.9,.41);
+  q[d<0 ? "earR" : "earL"] += .64*catPulse(t-.9,.41);
   q.blink = .52*catPulse(t-.91,.28);
-  const out = catEase(t,.94), roll = clamp01((t-.94)/.65), back = catEase(t-1.75,1.4);
-  q.ball = d*(31*out + 11*(1-(1-roll)**2))*(1-back);
   if (d>0) for (let i=2; i<14; i+=2) q.tail[i+1] -= 16*petBeat(t-.01*i,.1,.58,2.57,3.19);
 }
 // Carry the stroke from the shoulder blades into the haunch and plume.
@@ -1347,7 +1362,12 @@ function portraitPose(b) {
   const touch = !r ? 0 : catEase(age,.18)*catEase(r.end-now,.21);
   const k = 1-Math.max(q.loaf,q.curl);
   const shift = (clip ? 0 : c.shift) + purrShift(now-b.purrAt);
-  const breath = Math.sin(now*Math.PI*.9);
+  // Use the same breath for the ribs and head, with a shorter inhale
+  // and a small delay at the chin. Sample time directly at any frame rate.
+  const home = b.scene==="home";
+  const phase = now*Math.PI*.9 + (home ? .38*Math.sin(.97*now)+.22*Math.sin(.53*now) : 0);
+  const breath = Math.sin(phase + (home ? .18*Math.sin(phase) : 0));
+  const chin = home ? .62*Math.sin(phase-.29) : .68*breath;
   const idle = seat * (clip ? 1-petBeat(t,0,.32,a.end-a.at-.4,a.end-a.at) : 1);
   const interest = (1-q.curl)*(1-q.loaf*.65);
   const head = o.headLook;
@@ -1355,7 +1375,7 @@ function portraitPose(b) {
   // ride on a step without redirecting the feet to the resting marks.
   const acting = Math.max(idle,touch*(1-q.curl));
   q.head.x += interest*(3.8*head + .72*shift);
-  q.head.y += idle*(o.nod-(clip ? c.nod : 0)-.68*breath) + (1-idle)*touch*c.nod;
+  q.head.y += idle*(o.nod-(clip ? c.nod : 0)-chin) + (1-idle)*touch*c.nod;
   q.roll += interest*(clip ? 0 : o.tilt);
   q.yaw += .34*interest*head*(1-.72*q.gait);
   if (name!=="yarn" || r) q.look = lerp(q.look,Math.tanh(o.look*1.6),r ? touch : idle);
@@ -1370,6 +1390,15 @@ function portraitPose(b) {
     portraitKnot(q,1,0,-2*q.yawn);
     portraitKnot(q,2,0,-3*q.yawn);
     q.roll += .067*q.yawn;
+  }
+  if (home && b.listenAt!=null && !a && !r && !b.held && !nap && b.listenAt>b.touched) {
+    const u = now-b.listenAt, d = -b.lastSide;
+    const turn = petBeat(u,.19,.58,.84,1.44);
+    q[d<0 ? "earL" : "earR"] -= .57*catPulse(u,.56);
+    q.look += .59*d*petBeat(u,.09,.21,.78,1.05);
+    q.head.x += 1.6*d*turn;
+    q.roll += .035*d*turn;
+    q.yaw += .08*d*turn;
   }
   const lean = idle*(shift + o.lean*18);
   portraitKnot(q,1,lean*.52,-.6*breath*idle);
@@ -1399,7 +1428,8 @@ function portraitPose(b) {
   for (let i=2; i<14; i+=2) {
     const lag = i*.01;
     const wag = beanTail(b,lag,false), curl = beanTail(b,lag,true);
-    q.tail[i] += tail*i*(.16*Math.sin(now*1.8-lag) - .35*curl);
+    const sway = now*1.8 - lag + (home ? .46*Math.sin(now*.79-lag) - lag*2 : 0);
+    q.tail[i] += tail*i*(.16*Math.sin(sway) - .35*curl);
     q.tail[i+1] -= tail*i*4*wag;
   }
   if (r?.zone==="surprised" && !nap) q.height -= c.hop;
