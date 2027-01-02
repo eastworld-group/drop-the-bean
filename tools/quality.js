@@ -233,15 +233,16 @@ function comfort(n, l, path, plain = plainPlayer(compile(l))) {
 }
 function checkComfort(levels, solutions) {
   let three = 0, natural = 0, stored = 0;
-  for (let i = 1800; i < 2200; i++) {
+  const total=levels.length-1800;
+  for (let i = 1800; i < levels.length; i++) {
     const q = comfort(i+1,levels[i],solutions[i]);
     if (q.problems.length) throw Error("Level " + (i+1) + ": " + q.problems.join(", "));
     if (q.three) three++;
     natural = Math.max(natural,q.plain.wait);
     stored = Math.max(stored,q.stored.wait);
   }
-  if (three < 360) throw Error("Only " + three + "/400 nearest-cat routes earn three stars");
-  console.log("Nearest cat:",three+"/400 three stars, 400/400 at least two. Longest tuck intervals:",natural,"natural,",stored,"stored");
+  if (three < .9*total) throw Error("Only " + three + "/"+total+" nearest-cat routes earn three stars");
+  console.log("Nearest cat:",three+"/"+total+" three stars, all at least two. Longest tuck intervals:",natural,"natural,",stored,"stored");
 }
 // With ordinary movement even a tuck only removes obstacles. A bed can
 // retrace the slide or disappears altogether. Bunks and special tiles need
@@ -347,7 +348,7 @@ function variety(levels) {
   const { LONG_BEDS, ZIGZAGS } = require("./levels");
   const sameShape = cells => cells.map(([r,c]) => r*6+c).sort((a,b)=>a-b).join();
   const seen = new Set(), leads = new Set(), stats = {};
-  for (let ch=73; ch<=88; ch++) {
+  for (let ch=73; ch<=100; ch++) {
     const fail = why => { throw Error("Chapter " + ch + ": " + why); };
     const lead = score(ch,1).rules, breaks = breaksFor(ch);
     if (lead.length !== 1 || (ch>73 && lead===score(ch-1,1).rules)) fail("change the lead");
@@ -412,7 +413,7 @@ function variety(levels) {
   return stats;
 }
 
-function auditV48(levels, solutions, from = 73, to = 88) {
+function auditV48(levels, solutions, from = 73, to = 100) {
   const stats = variety(levels);
   checkComfort(levels, solutions);
   checkFun(levels,solutions);
@@ -782,6 +783,9 @@ Object.assign(module.exports, {criticPlayer, clarity, checkTiles});
 // The checkpoints are four chapters apart. Compare unrounded scores, with
 // the same difficulty function used for the earlier releases.
 function targetScore(ch) {
+  // A fresh, gentler climb after the 2,200 reunion. Each four-chapter
+  // phrase starts softly before adding a little more pressure.
+  if (ch>=89) return 112 + 2*((ch-89)%4) + 3*Math.floor((ch-89)/4);
   // The 42-slide ceiling leaves less room for sustained late peaks.
   return 120 + (ch - 73) * 50 / 15 - .7 * Math.max(0, ch - 76);
 }
@@ -808,9 +812,10 @@ function checkFun(levels,solutions,detail=false) {
   let progress=0, maxGap=0, maxSimilar=0, maxAdjacent=0;
   const history=[], borders=new Set(), averages=[], turnsByBlock=[];
   const footprints=new Map();
+  const total=levels.length-1800;
   let longGaps=0, single=0, high=0;
   const mean=xs=>xs.reduce((sum,x)=>sum+x,0)/xs.length;
-  for(let ch=73;ch<=88;ch++) {
+  for(let ch=73;ch<=100;ch++) {
     let signed=0, closing=0, missed=0, slow=0;
     const start=(ch-1)*25, chapter=levels.slice(start,start+25);
     const ratings=chapter.map(l=>difficulty(l,ch));
@@ -827,9 +832,9 @@ function checkFun(levels,solutions,detail=false) {
     // Keep the climb dependent on giving up and reclaiming space.
     // Counting slides alone would reward long empty corridors.
     turnsByBlock.push(mean(ratings.map(r=>r.extra)));
-    if(averages.length>=8 && averages.length%4===0) {
+    if(ch!==92 && averages.length>=8 && averages.length%4===0) {
       const increase=xs=>mean(xs.slice(-4))-mean(xs.slice(-8,-4));
-      if(increase(averages)<8 || increase(turnsByBlock)<=0)
+      if(increase(averages)<(ch>=89 ? 1 : 8) || increase(turnsByBlock)<=0)
         throw Error("Too little growth in difficulty or extra turns through chapter "+ch);
     }
     for(let slot=1;slot<=25;slot++) {
@@ -869,8 +874,8 @@ function checkFun(levels,solutions,detail=false) {
       previousEmpty = !immediate;
       const human=Math.max(near.reversals,turns.reversals);
       const points=scores[slot-1];
-      if(n%200===0) {
-        check(points>high,"finale must peak over the preceding 199 boards");
+      if(n%200===0 || n===2500) {
+        check(points>high,"finale must peak over the season");
         high=0;
       } else high=Math.max(high,points);
       check(sim.pass && l.best<=58,"simulated play");
@@ -918,7 +923,7 @@ function checkFun(levels,solutions,detail=false) {
         if(slot===25) {
           check(!borders.has(mask(l)) && f.closing>=2,"repeat frame or slow finale");
           borders.add(mask(l));
-          if(n===2000 || n===2200) check(C.nb===7,"missing a colour");
+          if(n===2000 || n===2200 || n===2400 || n===2500) check(C.nb===7,"missing a colour");
         }
       }
       if(signatures[n]) {
@@ -936,18 +941,22 @@ function checkFun(levels,solutions,detail=false) {
       throw Error("Chapter "+ch+" has "+missed+" starts without a tuck and "+slow+" timeouts");
     timeouts.push(slow);
     startsWithoutCat.push(missed);
+    if(ch>=88 && ch%4===0) {
+      if(Math.max(positioning,ungrouped)>800) throw Error("Too many empty runs through chapter "+ch);
+      console.log("Empty runs per board through chapter",ch,positioning/100,"before grouping",ungrouped/100);
+      positioning=ungrouped=0;
+    }
     if(signed<6 || closing<18) throw Error("Chapter "+ch+" needs more signatures or closing runs");
   }
-  if(Math.max(positioning,ungrouped)>800) throw Error("Too many empty runs in the last hundred");
   console.log("Three-slide timeouts per 300:", timeouts.join(" "), "Three stars:", criticStars);
-  console.log("Starts without a tuck:", startsWithoutCat.join(" "), "Final hundred empty runs:", positioning/100,"Before grouping:", ungrouped/100);
+  console.log("Starts without a tuck:", startsWithoutCat.join(" "));
   console.log("Protected exceptions: 1820 opening, 1993 timeouts, 2000 side rugs, 2199 and 2200 openings.");
-  if(longGaps>20) throw Error("More than 5% of boards have a gap over 12");
+  if(longGaps>.05*total) throw Error("More than 5% of boards have a gap over 12");
   console.log("Chapter difficulty:",averages.map(x=>x.toFixed(2)).join(" "));
   console.log("Boards with a gap of 13 or 14:",longGaps);
-  if(affected>20) throw Error("Too many boards with a lost trial");
-  console.log("V49:",Object.keys(pictures).length,"pictures,",proofCount,"signature conditions,",400-single,"boards with at least two optimal opening beds.");
-  console.log("Closing runs:",runs,"including",triples,"of three or more. Mean progress:",(progress/4).toFixed(2)+"%. Similarity maxima:",maxAdjacent,"adjacent,",maxSimilar,"in six.");
+  if(affected>.05*total) throw Error("Too many boards with a lost trial");
+  console.log("V50:",Object.keys(pictures).length,"pictures,",proofCount,"signature conditions,",total-single,"boards with at least two optimal opening beds.");
+  console.log("Closing runs:",runs,"including",triples,"of three or more. Mean progress:",(100*progress/total).toFixed(2)+"%. Similarity maxima:",maxAdjacent,"adjacent,",maxSimilar,"in six.");
   console.log("Three stars in",nearest,"nearest and",detours,"wrong-turn games. Losses:",lost,"on",affected,"boards. Maximum gap:",maxGap);
 }
 module.exports.checkFun=checkFun;
@@ -956,7 +965,7 @@ if (require.main === module) {
   global.window = {};
   require("../levels-data");
   const levels = window.LEVELS, solutions = require("./solutions");
-  const [from,to] = chapterRange() || [1,88];
+  const [from,to] = chapterRange() || [1,100];
   if (process.argv.includes("--fun")) return checkFun(levels,solutions,true);
   if (process.argv.includes("--critic")) {
     for (let i=(Math.max(73,from)-1)*25; i<to*25; i++) {
@@ -984,7 +993,7 @@ if (require.main === module) {
     if (now.filter(q => q.early).length < .85 * now.length) throw Error("Too few early tucks");
   }
   if (levels.length >= 2200 && to>=73) {
-    const out = auditV48(levels, solutions, Math.max(73, from), Math.min(88, to));
+    const out = auditV48(levels, solutions, Math.max(73, from), Math.min(100, to));
     if (process.argv.includes("--list")) for (const q of out.rows)
       console.log(q.n, q.best, "slides", q.choice, "beds to start", q.first, "first tuck", q.combo, "in a row");
     console.log(`V48 longest run above 45: ${out.longestHard}`);

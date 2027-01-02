@@ -1,4 +1,4 @@
-// node tools/new-levels.js 73 [88]. Rebuild optimal routes from authored chapter layouts.
+// node tools/new-levels.js 73 [100]. Rebuild optimal routes from authored chapter layouts.
 // Choose the drawing, floor family, route length and rules before searching.
 "use strict";
 const fs = require("node:fs");
@@ -24,6 +24,8 @@ const cuts = {
 const palettes = {
   73:'akdr', 74:'gehi', 75:'efbh', 76:'jcab', 77:'kjap', 78:'cqnd', 79:'darj', 80:'lmpa',
   81:'lhef', 82:'dnar', 83:'abpd', 84:'jbkc', 85:'idro', 86:'mlpg', 87:'hefl', 88:'ajmr',
+  89:'fomj', 90:'qjga', 91:'hcnr', 92:'ibop', 93:'ljkd', 94:'qaio',
+  95:'dfma', 96:'bpmj', 97:'amhk', 98:'cgbo', 99:'rkqm', 100:'ojdp',
 };
 function floor(ch, rows, cols, variant) {
   const grid = Array(rows).fill('.'.repeat(cols));
@@ -144,7 +146,7 @@ function tier(ch, slot, attempt) {
   if (slot===25) t.finale = true;
   if (t.mirror && surprise) t.cells=[6,8];
   if (surprise && area<=22) t.cells=[5,7];
-  if (slot===25 && [80,88].includes(ch)) t.cells=[12,15];
+  if (slot===25 && [80,88,96,100].includes(ch)) t.cells=[12,15];
   if (compact && !short && risky && slot===25 && ch!==88) t.cells=[11,14];
   if (compact && art) t.sizes=[1,2,2,2,3,3,3,4];
   // The later pool needs beds that have to give each other space more
@@ -186,6 +188,9 @@ const frames = [
   'a/./a/././a/./a','c/././a/a/././c','a/./d/././d/./a','a/a/././././a/a',
   'e/././././././f','a/./c/././c/./a','a/././c/c/././a','a/././b/./././a',
   'c/./d/././d/./c','e/e/././././f/f','b/././a/a/././b','a/././a/a/././a',
+  'e/./a/././a/./f','c/./a/././a/./c','a/././d/d/././a','d/./c/././c/./d',
+  'b/./a/././a/./b','a/././././././f','a/c/././././c/a','e/././a/a/././f',
+  'd/./a/././a/./d','c/a/././././a/c','a/././e/f/././a','a/a/./././././a',
 ];
 const surprises = {
   73:[20,4,5,'...../...../...../.....',3],
@@ -204,6 +209,18 @@ const surprises = {
   86:[8,5,5,'..#../...../...../...../..#..',3],
   87:[19,5,4,'...#/..../..../..../#...',3],
   88:[18,4,6,'#....#/....../....../#....#',3],
+  89:[11,5,5,'#..../...../...../...../....#',3],
+  90:[14,4,6,'#....#/....../....../..##..',3],
+  91:[9,6,4,'#.../..../..../..../..../...#',3],
+  92:[16,4,5,'...../...../...../..#..',3],
+  93:[12,5,5,'..#../...../...../...../#...#',3],
+  94:[17,4,6,'....##/....../....../##....',3],
+  95:[13,6,4,'..../#.../..../..../...#/....',3],
+  96:[8,5,5,'#...#/...../...../...../..#..',3],
+  97:[10,4,5,'....#/...../...../#....',3],
+  98:[19,4,6,'..##../....../....../..##..',3],
+  99:[11,6,4,'..../..../#.../...#/..../....',3],
+  100:[15,5,5,'..#../...../...../...../..#..',3],
 };
 function trial(ch,slot,a) {
   const n=(ch-1)*25+slot, plan=score(ch,slot);
@@ -417,7 +434,7 @@ function build(ch) {
 module.exports.build=build;
 if(require.main===module) {
   const from=Number(process.argv[2]), to=Number(process.argv[3]||from);
-  if(!Number.isInteger(from)||!Number.isInteger(to)||from<73||to>88||from>to) throw Error("usage: node tools/new-levels.js 73 [88]");
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<73||to>100||from>to) throw Error("usage: node tools/new-levels.js 73 [100]");
   for(let ch=from;ch<=to;ch++) {
     const result=build(ch), file=path.join(__dirname,`chapter-${ch}.json`);
     fs.writeFileSync(file+'.tmp',JSON.stringify(result)); fs.renameSync(file+'.tmp',file);
