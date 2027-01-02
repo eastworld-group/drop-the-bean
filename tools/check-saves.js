@@ -442,6 +442,42 @@ const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; scr
   S.coins = 5000; for (let i = 0; i < 1225; i++) S.stars[i] = i < 75 ? 2 : 3; save()`;
 const finish = `for (const [id, r, c] of solutions[levelIndex]) doStep(beds.find(b => b.id === id), r, c);
   if (overlay?.kind !== "win") throw Error("bad solution"); goHome()`;
+// Carry one save across the old season ending and two new seasons. Unlike
+// the isolated level replays, rewards and chapter portraits accumulate.
+function campaign() {
+  const store=storage(), old=tab(store, Math.random, undefined, legacy49);
+  old(`S.setup=S.peekGift=S.keepsakesSeen=S.shapesSeen=true;
+    S.timer=S.music=S.sound=false; S.coins=5736;
+    for(let i=0;i<1999;i++) S.stars[i]=3;
+    for(let c=0;c<79;c++) {
+      S.chests.push(c); S.notes.push(c); S.mem[c]=[S.hero,catName(S.hero),S.hat,S.neck];
+    }
+    save()`);
+  let run=tab(store), coins=5736;
+  for(let i=1999;i<2500;i++) {
+    assert.equal(run("nextUnsolved()"),i);
+    assert.equal(run("S.coins"),coins);
+    run("startLevel("+i+",false,false,true);overlay=null;"+finish);
+    assert.equal(run("S.stars["+i+"]"),3);
+    assert(run("S.coins")>coins);
+    if((i+1)%25===0) {
+      const chapter=(i+1)/25, c=chapter-1;
+      assert(run("overlay?.kind==='note' && overlay.n==="+c+" && chestReady(overlay.n)"));
+      run("closeNote()");
+      assert.equal(run("overlay?.kind==='complete'"),i===2499);
+      run("overlay=null;openChest("+c+");claimChest(overlay);overlay=null");
+      coins=run("S.coins");
+      run=tab(store);
+      assert.equal(run("totalStars()"),3*(i+1));
+      assert.equal(run("S.coins"),coins);
+      assert(run(`[S,readCode(makeCode())].every(g=>g &&
+        g.coins===${coins} && g.notes.length===${chapter} && g.chests.length===${chapter} &&
+        Object.keys(g.mem).length===${chapter} && Object.keys(g.stars).length===${i+1} &&
+        Object.values(g.stars).every(s=>s===3))`),"chapter "+chapter+" backup");
+      console.log("Chapter",chapter,"reopened with",run("totalStars()"),"stars and",coins,"coins");
+    } else coins=run("S.coins");
+  }
+}
 function database(mode) {
   const jobs = [], db = {
     attempts: new Map(),
@@ -2036,6 +2072,7 @@ function damageChecks(first = 1, last = 2000) {
 }
 
 (async () => {
+  if (process.argv[2] === "--campaign") return campaign();
   if (process.argv[2] === "--mixed") return mixed(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();

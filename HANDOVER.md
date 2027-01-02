@@ -63,6 +63,7 @@ node tools/check-saves.js --midpoints
 node tools/check-saves.js --fresh48
 node tools/check-saves.js --fresh49
 node tools/check-saves.js --fresh50
+node tools/check-saves.js --campaign
 node tools/check-saves.js --upgrade
 node tools/check-saves.js --damage 1 500
 node tools/check.js
@@ -79,6 +80,6 @@ The upgrade suite runs the shipped 46, 47, 48 and 49 writers. It compares 47, 48
 
 `--fresh48` opens all 400 v48 midpoints from campaign, Daily and parked saves against draft `7f061fd` in memory. It also tests a wall change that passes ordinary snapshot validation. Run `node tools/check-saves.js --fresh48 1801 2200 local` to test the current release boards. A Git revision can replace `local`.
 
-`--fresh49` tests all 400 midpoints at levels 1801–2200 with the shipped version 49 writer. It compares the board and Undo history in campaign, Daily and parked slots. `--fresh50` repeats those tests for all 300 new levels using version 50 for both writing and reading. The browser test uses a temporary local HTTPS site and an isolated profile. It checks the real service worker, Continue at levels 1230, 1987 and 2000, the win, offline reopening and four screen sizes.
+`--fresh49` tests all 400 midpoints at levels 1801–2200 with the shipped version 49 writer. It compares the board and Undo history in campaign, Daily and parked slots. `--fresh50` repeats those tests for all 300 new levels using version 50 for both writing and reading. `--campaign` carries a single save from version 49 through levels 2000–2500 and checks each chapter after reopening and decoding the backup. The browser test uses a temporary local HTTPS site and an isolated profile. It checks the real service worker, Continue at levels 1230, 1987 and 2000, the win, offline reopening and four screen sizes.
 
 Ship `sw.js`, `release-manifest.json` and the game files together. Keep old saves and BEAN- codes working. Preserve the cat names, notes, meow and tuck sounds.
