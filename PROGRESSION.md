@@ -34,18 +34,18 @@ See [the level report](LEVELS-50.md) for the change in difficulty after level 2,
 
 | Chapter | Levels | Pictures in play order | Finale slides |
 |---|---|---|---:|
-| 89 · Harbor Lights | 2201–2225 | Boat, fish, moon, star | 40 |
-| 90 · Kites in Bloom | 2226–2250 | Tree, flower, sun, kite | 43 |
-| 91 · Rain on the Roof | 2251–2275 | Cloud, umbrella, house, cup | 43 |
-| 92 · Keys to the Castle | 2276–2300 | Crown, key, balloon, bow | 44 |
-| 93 · Paw in Hand | 2301–2325 | Cat, paw, heart, moon | 45 |
-| 94 · Apple Orchard | 2326–2350 | Tree, apple, flower, sun | 55 |
+| 89 · Harbor Lights | 2201–2225 | Boat, fish, moon, star | 34 |
+| 90 · Kites in Bloom | 2226–2250 | Tree, flower, sun, kite | 46 |
+| 91 · Rain on the Roof | 2251–2275 | Cloud, umbrella, house, cup | 50 |
+| 92 · Keys to the Castle | 2276–2300 | Crown, key, balloon, bow | 49 |
+| 93 · Paw in Hand | 2301–2325 | Cat, paw, heart, moon | 44 |
+| 94 · Apple Orchard | 2326–2350 | Tree, apple, flower, sun | 53 |
 | 95 · Home by Sea | 2351–2375 | Boat, cloud, fish, umbrella | 41 |
-| 96 · A Paper Crown | 2376–2400 | Star, key, crown, heart | 51 |
-| 97 · Coffee for Two | 2401–2425 | Cup, apple, house, tree | 42 |
-| 98 · Up on the Hill | 2426–2450 | Kite, balloon, bow, cloud | 46 |
+| 96 · A Paper Crown | 2376–2400 | Star, key, crown, heart | 53 |
+| 97 · Coffee for Two | 2401–2425 | Cup, apple, house, tree | 47 |
+| 98 · Up on the Hill | 2426–2450 | Kite, balloon, bow, cloud | 42 |
 | 99 · Starlight Paws | 2451–2475 | Moon, paw, fish, star | 40 |
-| 100 · Always, Bean | 2476–2500 | Flower, cat, sun, heart | 53 |
+| 100 · Always, Bean | 2476–2500 | Flower, cat, sun, heart | 51 |
 
 ## Chapters 41–88
 
