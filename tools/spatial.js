@@ -184,13 +184,51 @@ const albums = {
   83: ['bow','flower','balloon','paw'], 84: ['cloud','umbrella','bow','cat'],
   85: ['tree','kite','cup','apple'], 86: ['crown','star','key','heart'],
   87: ['fish','boat','umbrella','moon'], 88: ['paw','cat','star','heart'],
+  89: ['boat', 'fish', 'moon', 'star'],
+  90: ['tree', 'flower', 'sun', 'kite'],
+  91: ['cloud', 'umbrella', 'house', 'cup'],
+  92: ['crown', 'key', 'balloon', 'bow'],
+  93: ['cat', 'paw', 'heart', 'moon'],
+  94: ['tree', 'apple', 'flower', 'sun'],
+  95: ['boat', 'cloud', 'fish', 'umbrella'],
+  96: ['star', 'key', 'crown', 'heart'],
+  97: ['cup', 'apple', 'house', 'tree'],
+  98: ['kite', 'balloon', 'bow', 'cloud'],
+  99: ['moon', 'paw', 'fish', 'star'],
+  100: ['flower', 'cat', 'sun', 'heart'],
+};
+const compositions = {
+  89: [[1,-1,""],[0,7,"#....#"],[1,0,"#....."],[1,0,"#....#"]],
+  90: [[1,0,".....#"],[0,7,"#....#"],[0,7,"..##.."],[1,0,"#....#"]],
+  91: [[1,-1,""],[0,7,"#....#"],[0,7,"..##.."],[1,0,"#....#"]],
+  92: [[2,0,"..##.."],[0,7,"#....#"],[0,7,"#....#"],[2,-1,""]],
+  93: [[1,-1,""],[0,7,".....#"],[0,7,"..##.."],[0,-1,""]],
+  94: [[2,0,".....#"],[0,7,"#....#"],[0,7,"..##.."],[2,-1,""]],
+  95: [[1,-1,""],[0,7,"#....#"],[0,7,"..##.."],[1,0,"#....#"]],
+  96: [[0,7,"..##.."],[0,7,"#....#"],[3,0,"#....."],[1,0,"#....#"]],
+  97: [[0,7,"..##.."],[0,7,"#....#"],[0,7,"..##.."],[2,0,"..##.."]],
+  98: [[1,-1,""],[1,0,"..##.."],[0,7,"..##.."],[1,0,"#....#"]],
+  99: [[1,0,"..##.."],[2,-1,""],[0,7,"..##.."],[1,0,"#....#"]],
+  100: [[1,-1,""],[0,7,"#....#"],[2,0,"..##.."],[1,0,"#....#"]],
 };
 function portrait(ch,index) {
   const name=albums[ch][index];
-  const motif=drawings[name].split("/");
-  const top=[1,0,0,1][index], grid=Array(8).fill('......');
+  // More room around the cut-outs for neighbouring beds to pass.
+  const cutouts = {
+    moon: '..***./.**.../.*..../.*..../.**.../..***.',
+    crown: '*....*/..**../*....*/******',
+    bow: '*....*/**..**/..**../**..**/*....*',
+    sun: '*....*/..**../.*..*./.*..*./..**../*....*',
+    tree: '..*.../.***../..*.../.*.*../*****./..*...',
+    cup: '.*.*../....../****../*!!**./*!!**./.**...',
+  };
+  const small = name==="moon" || name==="crown" || ch===92 && name==="bow" ||
+    ch===94 && name==="sun" || ch===97 && (name==="tree" || name==="cup");
+  const motif=(ch>=89 && small ? cutouts[name] : drawings[name]).split("/");
+  const [top, wall, cut]=compositions[ch]?.[index] || [[1,0,0,1][index],index===3 ? 0 : 7,index===2 ? '..##..' : '#....#'];
+  const grid=Array(8).fill('......');
   grid.splice(top,motif.length,...motif);
-  if(index) grid[index===3 ? 0 : 7]=index===2 ? '..##..' : '#....#';
+  if (compositions[ch] ? wall>=0 : index) grid[wall]=cut;
   if(grid.length!==8 || grid.some(row=>row.length!==6)) throw Error(name);
   const reserve=grid.flatMap((row,r)=>[...row].flatMap((s,c)=>s==='!' ? [[r,c]] : []));
   const print=['sun','star','key','crown','tree','kite','flower'].includes(name) ? 'star' :
