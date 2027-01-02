@@ -1,6 +1,6 @@
-# Drop the Bean and the road to 2,200 levels
+# Drop the Bean and the road to 2,500 levels
 
-The game has 2,200 levels in 88 chapters, worth up to 6,600 stars. Each chapter
+The game has 2,500 levels in 100 chapters, worth up to 7,500 stars. Each chapter
 has 25 levels. Boards fit in eight rows and six columns. The new rooms range from
 4×5 or 5×4 up to 8×6. From chapter 41, each chapter gets a named
 pattern, a bed shape, or a rule to explore.
@@ -21,10 +21,31 @@ Shorter boards give players a break.
 | Sweet Dreams | 67–72 | 1,651–1,800 | Bunks return in 79 puzzles. Other nights bring back rugs, arrows and creaky floors. |
 | Storybook Nights | 73–80 | 1,801–2,000 | Start with bunk beds. Follow arrows across the water and open the garden gates before Two Thousand Dreams. |
 | Morning Light | 81–88 | 2,001–2,200 | Stretch out, cross the creaky floor, push yarn and fold the quilt before Good Morning, Bean. |
+| The Long Way Home | 89–96 | 2,201–2,400 | Begin with short rail puzzles and work up to seven colors, blankets and a family bed. |
+| One More Cuddle | 97–100 | 2,401–2,500 | Return to the garden and the stars. The last seven-color puzzle adds a lock. |
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
 idea. Late chapters alternate shorter routes with more involved puzzles.
+
+## Chapters 89–100
+
+See [the level report](LEVELS-50.md) for the change in difficulty after level 2,200.
+
+| Chapter | Levels | Pictures in play order | Finale slides |
+|---|---|---|---:|
+| 89 · Harbor Lights | 2201–2225 | Boat, fish, moon, star | 40 |
+| 90 · Kites in Bloom | 2226–2250 | Tree, flower, sun, kite | 43 |
+| 91 · Rain on the Roof | 2251–2275 | Cloud, umbrella, house, cup | 43 |
+| 92 · Keys to the Castle | 2276–2300 | Crown, key, balloon, bow | 44 |
+| 93 · Paw in Hand | 2301–2325 | Cat, paw, heart, moon | 45 |
+| 94 · Apple Orchard | 2326–2350 | Tree, apple, flower, sun | 55 |
+| 95 · Home by Sea | 2351–2375 | Boat, cloud, fish, umbrella | 41 |
+| 96 · A Paper Crown | 2376–2400 | Star, key, crown, heart | 51 |
+| 97 · Coffee for Two | 2401–2425 | Cup, apple, house, tree | 42 |
+| 98 · Up on the Hill | 2426–2450 | Kite, balloon, bow, cloud | 46 |
+| 99 · Starlight Paws | 2451–2475 | Moon, paw, fish, star | 40 |
+| 100 · Always, Bean | 2476–2500 | Flower, cat, sun, heart | 53 |
 
 ## Chapters 41–88
 
