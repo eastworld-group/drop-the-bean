@@ -21,8 +21,8 @@ Shorter boards give players a break.
 | Sweet Dreams | 67–72 | 1,651–1,800 | Bunks return in 79 puzzles. Other nights bring back rugs, arrows and creaky floors. |
 | Storybook Nights | 73–80 | 1,801–2,000 | Start with bunk beds. Follow arrows across the water and open the garden gates before Two Thousand Dreams. |
 | Morning Light | 81–88 | 2,001–2,200 | Stretch out, cross the creaky floor, push yarn and fold the quilt before Good Morning, Bean. |
-| The Long Way Home | 89–96 | 2,201–2,400 | Begin with short rail puzzles and work up to seven colors, blankets and a family bed. |
-| One More Cuddle | 97–100 | 2,401–2,500 | Return to the garden and the stars. The last seven-color puzzle adds a lock. |
+| The Long Way Home | 89–96 | 2,201–2,400 | Start with a 19-slide rail puzzle. The seven-color finale pairs a locked orange bed with a blue family bed. |
+| One More Cuddle | 97–100 | 2,401–2,500 | Return to the garden and the stars. The final puzzle has a locked green bed and six blue cats to gather. |
 
 The last level of each season has a golden bed on the level page and pays double
 coins on the first win. The first chapter of a season can ease back to teach a new
