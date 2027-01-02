@@ -1906,6 +1906,9 @@ async function upgradeChecks() {
     assert.equal(run("makeCode()"), old("makeCode()"));
     run('S.notes.push(88,99); S.chests.push(88,99); S.lastChapter=99; S.stars[2499]=3; S.perfect[2499]=1; save()');
     const again = tab(phone);
+    const text = JSON.stringify(again("makeCode()"));
+    assert.equal(old("readCode("+text+")"), null, "v49 must reject a partial chapter 100 restore");
+    assert.equal(tab(storage(), Math.random, undefined, legacy48)("readCode("+text+")"), null);
     assert(again('S.lastChapter===99 && [S,readCode(makeCode())].every(g=>g.notes.join()==="0,79,87,88,99" && g.chests.join()===g.notes.join() && g.stars[2499]===3 && g.perfect[2499] && g.coins===9000)'));
   });
   await check("finished 1,800 player gets level 1,801; mixed catalogs fail closed", () => {

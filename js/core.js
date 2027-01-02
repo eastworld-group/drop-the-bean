@@ -2028,7 +2028,12 @@ function encodeBackup(game) {
     Object.keys(game.mem || {}).some(i => +i >= 80) || game.daily.pick >= 1800 ||
     Object.keys(game.pawHelp || {}).some(i => +i >= 1800) ||
     Object.values(game.room.put).some(id => roomItem(id)?.n >= 177);
-  const data = { v: newer ? 2 : 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
+  // v49 accepts format 2 but silently truncates chapter bits after 88.
+  // Only mark exports with new progress. Device saves keep their format.
+  const extended = Math.max(n, np) > 2200 || game.notes.some(i => i >= 88) || game.chests.some(i => i >= 88) ||
+    Object.keys(game.mem || {}).some(i => +i >= 88) || game.daily.pick >= 2200 ||
+    Object.keys(game.pawHelp || {}).some(i => +i >= 2200);
+  const data = { v: extended ? 3 : newer ? 2 : 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
     h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
     x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
   if (Object.keys(game.ownCats || {}).length) data.mc = game.ownCats;
@@ -2088,7 +2093,7 @@ function findCode(text, decode = body => body) {
         try {
           const body = flat.slice(start, i);
           const data = JSON.parse(new TextDecoder().decode(unb64(body)));
-          const got = [1, 2].includes(data?.v) && typeof data.s === "string" && decode(body, data);
+          const got = [1, 2, 3].includes(data?.v) && typeof data.s === "string" && decode(body, data);
           if (got) return got;
         } catch (e) { /* a name or damaged code may precede the real one */ }
       }
