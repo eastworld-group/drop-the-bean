@@ -274,11 +274,11 @@
       check + "\nreturn checkRelease()");
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
     assert(!start({}, location, 46)); assert.equal(location.calls, 1);
-    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes", "board49", "play49"]) } };
+    const win = { beanStartup: { parts: new Set(["access", "screens", "room", "notes50", "board50", "play50"]) } };
     assert(!start(win, location, 47, null, [{ id: "kb_twin" }], () => false, {}));
     assert(!start(win, location, 47, null, [], () => false, {}));
-    assert(!start(win, location, 49, null, [{ id: "kb_twin" }], () => false, {}));
-    assert(start(win, location, 49, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
+    assert(!start(win, location, 50, null, [{ id: "kb_twin" }], () => false, {}));
+    assert(start(win, location, 50, null, [{ id: "kb_twin" }], () => false, { kb_twin() {} }));
   }
   const ROOT = new URL("../", location.href).href;        // the game's folder (works on GitHub Pages and locally)
   const RUN_ID = Date.now().toString(36);                  // makes the browser fetch fresh copies of the game files
@@ -5461,7 +5461,7 @@
     const list = (bad, what) => (bad.length ? plural(bad.length, what) + ": " + bad.slice(0, 5).join("; ") + (bad.length > 5 ? "; ..." : "") : null);
     record("data", `There are ${N} levels and ${solutions.length} stored solutions`, N === solutions.length ? null : "the counts are different");
     record("data", `The level count (${N}) is a whole number of chapters of ${CH}`, N > 0 && N % CH === 0 ? null : `${N % CH} levels left over`);
-    record("data", "Version 49 has 2,200 levels and 88 chapters", N === 2200 && Math.ceil(N / CH) === 88 ? null : `found ${N} levels and ${Math.ceil(N / CH)} chapters`);
+    record("data", "Version 50 has 2,500 levels and 100 chapters", N === 2500 && Math.ceil(N / CH) === 100 ? null : `found ${N} levels and ${Math.ceil(N / CH)} chapters`);
     const notes = g.ev("NOTES");
     const v48Notes = [
       "Good morning, my favorite person. Look how far you have come.",
@@ -5473,7 +5473,7 @@
       "One day we will nap by the sea. The cats can guard the snacks.",
       "Two thousand two hundred levels, and I am still your biggest fan. Good morning, love.",
     ];
-    record("data", "Version 48 notes 78 and 81 to 88", notes?.length === 88 && notes[77] === "Almost at two thousand. I hope every page made you smile." && v48Notes.every((v, i) => notes[i + 80] === v) ? null : "note count or requested wording changed");
+    record("data", "Version 48 notes 78 and 81 to 88", notes?.length === 100 && notes.slice(88).every(note => note.trim() && note.length <= 140) && notes[77] === "Almost at two thousand. I hope every page made you smile." && v48Notes.every((v, i) => notes[i + 80] === v) ? null : "note count or requested wording changed");
 
     const shape = [], need = [], counts = [], tiles = [], starts = [], links = [], timing = [], best = [];
     LEVELS.forEach((l, i) => {
@@ -5558,7 +5558,7 @@
             two === best + Math.max(8, Math.ceil(best * .75));
         })];
     })()`);
-    record("data", "All 1,800 v46 Continue destinations and replacements", N === 2200 && catalog[0] === 1349155639 ? null : "changed v46 table");
+    record("data", "All 1,800 v46 Continue destinations and replacements", N === 2500 && catalog[0] === 1349155639 ? null : "changed v46 table");
     record("data", "Level 1226 stays exactly where she left it", catalog[1] === 1137232049 ? null : "changed active board");
     record("data", "Every puzzle keeps its extra steps for three and two stars", catalog[2] ? null : "changed star marks");
   }

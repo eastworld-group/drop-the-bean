@@ -5,7 +5,7 @@
 =================================================================== */
 
 const LEVELS = Array.isArray(window.LEVELS) ? window.LEVELS : [];
-const GAME_VERSION = 49;                                          // matches CACHE in sw.js; shown in Settings
+const GAME_VERSION = 50;                                          // matches CACHE in sw.js; shown in Settings
 // Even an uncontrolled page can receive individual scripts from the old release.
 if (window.beanStartup) window.beanStartup.parts = new Set();
 const CHAPTER_SIZE = 25;
@@ -242,9 +242,9 @@ function cleanRoom(r, stars) {
 /* ---------- seasons ----------
    The last level of each season (see PROGRESSION.md) is a golden finale: a golden bed on the
    level page, and double coins the first time. Counted from 1. */
-const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1650, 1800, 2000, 2200];
+const SEASON_ENDS = [250, 500, 700, 900, 1100, 1300, 1500, 1650, 1800, 2000, 2200, 2400, 2500];
 const isGolden = i => SEASON_ENDS.includes(i + 1);
-const MAX_CHAPTERS = 88;
+const MAX_CHAPTERS = 100;
 const PAIR =[["#FFC93C", "#8A5A00"],["#FF7EB6", "#A02567"], ["#5FE0C0", "#1E7A62"]];     // lock-and-key pair colors
 /* ---------- chapter looks ----------
    Every chapter (25 levels) has its own colors and its own little shapes drifting
@@ -288,7 +288,7 @@ function mix(a, b, v) {
 for (const lk of LOOKS) lk.soft = mix(lk.wall, "#FFFFFF", 0.45);     // a pale version, for the empty level beds on the home screen
 
 /* ---------- chapters past the 28 hand-made ones ----------
-   The game is built to grow to 88 chapters (2200 levels). Chapters 1 to 28 have their own
+   The game is built to grow to 100 chapters (2500 levels). Chapters 1 to 28 have their own
    names and looks. After that, a name is made from two word lists and a look is a blend of
    two of the 28 looks with the colors turned around the color wheel. The same chapter number
    always gives the same name and look. Every look is checked so text stays easy to read:
@@ -306,18 +306,30 @@ const PUZZLE_THEMES = [
   ["Stairway to Bed", "leaf"], ["Double Decker", "bunk"], ["Dream Hourglass", "diamond"], ["Stretch and Yawn", "zzz"],
   ["Bedtime Books", "patch"], ["Shooting Stars", "star"], ["Family Cuddle", "heart"], ["Goodnight, Bean", "moon"],
 ];
-const V48_CHAPTERS = [
+const LATE_CHAPTERS = [
   ["Pajama Party", "heart"], ["Mitten Weather", "patch"], ["Little Boats", "cloud"], ["Mushroom Cottage", "leaf"],
   ["Cloud Pillows", "cloud"], ["Lantern Lane", "moon"], ["Garden Gate", "leaf"], ["Two Thousand Dreams", "star"],
   ["Sunrise Stretch", "bean"], ["Breakfast Table", "bubble"], ["Butterfly Naps", "paw"], ["Laundry Basket", "yarn"],
   ["Picnic Blanket", "patch"], ["Rainbow Quilt", "heart"], ["Seaside Snooze", "fish"], ["Good Morning, Bean", "heart"],
+  ["Harbor Lights", "fish"],
+  ["Kites in Bloom", "leaf"],
+  ["Rain on the Roof", "cloud"],
+  ["Keys to the Castle", "key"],
+  ["Paw in Hand", "paw"],
+  ["Apple Orchard", "leaf"],
+  ["Home by Sea", "fish"],
+  ["A Paper Crown", "star"],
+  ["Coffee for Two", "bubble"],
+  ["Up on the Hill", "cloud"],
+  ["Starlight Paws", "moon"],
+  ["Always, Bean", "heart"],
 ];
 function chapterTitle(n) {
   const name = chapterName(n), suffix = " " + (n + 1);
   return name.endsWith(suffix) ? name.slice(0, -suffix.length) : name;
 }
 function chapterName(n) {                       // n counts from 0
-  if (V48_CHAPTERS[n - 72]) return V48_CHAPTERS[n - 72][0];
+  if (LATE_CHAPTERS[n - 72]) return LATE_CHAPTERS[n - 72][0];
   if (PUZZLE_THEMES[n - 40]) return PUZZLE_THEMES[n - 40][0];
   if (n < CHAPTER_KEYS.length) return t(CHAPTER_KEYS[n]);
   const k = n - CHAPTER_KEYS.length;            // 13 x 12 = 156 different names before any comes back
@@ -362,7 +374,7 @@ function lookFor(n) {
     bg: [0, 1].map(i => hueShift(mix(A.bg[i], B.bg[i], 0.5), deg)),
     tiles: [0, 1].map(i => hueShift(mix(A.tiles[i], B.tiles[i], 0.5), deg)),
     tray: blend("tray"), trayDark: blend("trayDark"), wall: blend("wall"), wallDark: blend("wallDark"),
-    motif: V48_CHAPTERS[n - 72]?.[1] || (PUZZLE_THEMES[n - 40] ? PUZZLE_THEMES[n - 40][1] : MOTIFS[(k * 5 + 1) % MOTIFS.length]),
+    motif: LATE_CHAPTERS[n - 72]?.[1] || (PUZZLE_THEMES[n - 40] ? PUZZLE_THEMES[n - 40][1] : MOTIFS[(k * 5 + 1) % MOTIFS.length]),
   };
   const inkOK = c => contrast(c, INK) >= 4.6;
   lk.bg = lk.bg.map(c => nudge(c, "#FFFFFF", inkOK));
@@ -590,10 +602,27 @@ function freshSpot(p, level, l) {
 }
 // Store the exact map with the attempt (including its Restart). Never
 // trust an arbitrary map from storage as executable puzzle data.
+const BOARDS49 = {
+  1875: {"rows":8,"cols":6,"map":["##.m##","k.....","....oo","....^k","gk.pgm","......","..p...","##..##"],"beds":[{"color":"o","need":2,"r":5,"c":2,"cells":[[0,0],[0,1]]},{"color":"p","need":2,"r":7,"c":2,"cells":[[0,0],[0,1]]},{"color":"m","need":2,"r":3,"c":2,"cells":[[0,0],[0,1]]},{"color":"k","need":3,"r":5,"c":4,"cells":[[0,0],[0,1],[1,0]],"lock":2},{"color":"g","need":2,"r":1,"c":1,"cells":[[0,0],[0,1]],"lock":0}],"best":46,"time":110},
+  1899: {"rows":8,"cols":5,"map":["#.#..","....m",".p.g.","..o..",".g...","go..k","..g..","##b##"],"beds":[{"color":"o","need":2,"r":0,"c":3,"cells":[[0,0],[1,0]]},{"color":"k","need":1,"r":6,"c":4,"cells":[[0,0]]},{"color":"p","need":1,"r":3,"c":4,"cells":[[0,0]]},{"color":"m","need":1,"r":6,"c":3,"cells":[[0,0]]},{"color":"b","need":1,"r":2,"c":2,"cells":[[0,0]]},{"color":"g","need":4,"r":1,"c":0,"cells":[[0,0],[0,1],[0,2],[1,0]],"lock":2}],"best":36,"time":85,"gates":[[6,2,"p"]]},
+  1934: {"rows":5,"cols":5,"map":["bw.g.","p...k",".ww.g","..#g.","..#g."],"beds":[{"color":"w","need":3,"r":0,"c":1,"cells":[[0,1],[1,0],[1,1]]},{"color":"b","need":1,"r":3,"c":4,"cells":[[0,0]]},{"color":"k","need":1,"r":1,"c":3,"cells":[[0,0]],"under":{"color":"p"}},{"color":"g","need":4,"r":3,"c":0,"cells":[[0,0],[0,1],[1,0],[1,1]]}],"best":26,"time":75},
+  1950: {"rows":8,"cols":6,"map":["b.##..","....bm","kw..k.","#....#","#g...#","...b.g","w..m.p","w.##.."],"beds":[{"color":"k","need":2,"r":2,"c":2,"cells":[[0,0],[0,1]],"axis":"h"},{"color":"m","need":2,"r":5,"c":1,"cells":[[0,0],[1,0]],"lock":0},{"color":"b","need":3,"r":4,"c":2,"cells":[[0,0],[0,1],[1,0]]},{"color":"g","need":2,"r":3,"c":2,"cells":[[0,0],[0,1]]},{"color":"w","need":3,"r":0,"c":1,"cells":[[0,0],[1,0],[1,1]]},{"color":"p","need":1,"r":4,"c":4,"cells":[[0,0]]}],"best":38,"time":95},
+  1953: {"rows":8,"cols":6,"map":["..mp..","...kp.","....b.","...g..","...ogp","#.g.o#","...w..","#.w..#"],"beds":[{"color":"b","need":1,"r":7,"c":4,"cells":[[0,0]],"lock":3},{"color":"p","need":3,"r":4,"c":1,"cells":[[0,0],[1,0],[2,0]]},{"color":"k","need":1,"r":1,"c":2,"cells":[[0,0]]},{"color":"w","need":2,"r":2,"c":2,"cells":[[0,0],[0,1]]},{"color":"m","need":1,"r":0,"c":4,"cells":[[0,0]]},{"color":"g","need":3,"r":0,"c":0,"cells":[[0,0],[0,1],[1,1]]},{"color":"o","need":2,"r":3,"c":0,"cells":[[0,0],[0,1]]}],"gates":[[2,4,"m"]],"best":45,"time":105},
+  1983: {"rows":6,"cols":6,"map":["..#...","..k#.g","..m...","......","m.m.g.","m.kkgk"],"beds":[{"color":"g","need":3,"r":0,"c":4,"cells":[[0,0],[0,1],[1,0]],"axis":"v"},{"color":"k","need":4,"r":2,"c":0,"cells":[[0,0],[0,1],[1,1],[2,1]]},{"color":"m","need":4,"r":2,"c":3,"cells":[[0,2],[1,0],[1,1],[1,2]]}],"best":26,"time":70},
+  1987: {"rows":6,"cols":6,"map":[".p#.g.","..p#..","..km.k","..w...","...wk.","...mk."],"beds":[{"color":"k","need":4,"r":4,"c":0,"cells":[[0,0],[0,1],[0,2],[1,1]]},{"color":"p","need":2,"r":1,"c":0,"cells":[[0,0],[1,0]]},{"color":"w","need":2,"r":3,"c":0,"cells":[[0,0],[0,1]]},{"color":"g","need":1,"r":5,"c":2,"cells":[[0,0]]},{"color":"m","need":2,"r":2,"c":4,"cells":[[0,0],[1,0]]}],"gates":[[0,4,"w"]],"best":28,"time":85},
+  2048: {"rows":8,"cols":6,"map":[".p....",".gp...",".w..mm",".bm...","...o.b","#..k.#","...o..","#kw..#"],"beds":[{"color":"b","need":2,"r":0,"c":3,"cells":[[0,0],[0,1]],"lock":2},{"color":"k","need":2,"r":3,"c":4,"cells":[[0,0],[1,0]]},{"color":"o","need":2,"r":1,"c":0,"cells":[[0,0],[1,0]]},{"color":"p","need":2,"r":1,"c":3,"cells":[[0,0],[1,0]]},{"color":"m","need":3,"r":4,"c":1,"cells":[[0,0],[1,0],[1,1]]},{"color":"g","need":1,"r":0,"c":2,"cells":[[0,0]]},{"color":"w","need":2,"r":5,"c":4,"cells":[[0,0],[1,0]]}],"gates":[[3,2,"g"],[2,5,"b"]],"best":49,"time":115},
+  2051: {"rows":6,"cols":6,"map":["##..##","..gb..","..b...",".k..p.","...g..","k..p.."],"beds":[{"color":"p","need":2,"r":1,"c":4,"cells":[[0,0],[1,0]]},{"color":"k","need":2,"r":1,"c":1,"cells":[[0,0],[1,0]]},{"color":"b","need":2,"r":3,"c":5,"cells":[[0,0],[1,0]]},{"color":"g","need":2,"r":3,"c":0,"cells":[[0,0],[1,0]]}],"best":21,"time":55},
+  2073: {"rows":6,"cols":6,"map":[".#..#.","g.....","w.....","..k...","w.b..b",".gk.##"],"beds":[{"color":"w","need":2,"r":3,"c":4,"cells":[[0,0],[1,0]]},{"color":"g","need":2,"r":3,"c":1,"cells":[[0,0],[1,0]]},{"color":"k","need":2,"r":2,"c":1,"cells":[[0,0],[0,1]]},{"color":"b","need":2,"r":2,"c":3,"cells":[[0,1],[0,0]]}],"best":22,"time":80},
+  2110: {"rows":8,"cols":6,"map":["oko...",".kkb..","....og",".#g.#.","...w..","m...w.",".pm...",".p...."],"beds":[{"color":"o","need":3,"r":2,"c":1,"cells":[[0,0],[0,1],[0,2]]},{"color":"g","need":2,"r":1,"c":4,"cells":[[0,0],[0,1]]},{"color":"p","need":2,"r":6,"c":3,"cells":[[0,0],[0,1]],"lock":0},{"color":"b","need":1,"r":3,"c":5,"cells":[[0,0]]},{"color":"w","need":2,"r":2,"c":0,"cells":[[0,0],[1,0]]},{"color":"k","need":3,"r":0,"c":3,"cells":[[0,0],[0,1],[0,2]]},{"color":"m","need":2,"r":7,"c":2,"cells":[[0,0],[0,1]],"lock":5}],"blankets":[[0,0],[0,1]],"best":44,"time":110},
+  2118: {"rows":8,"cols":6,"map":["k.m.wg",".o.p..","..ow..","m.....",".ob.mp","......","k.....",".#..#."],"beds":[{"color":"g","need":1,"r":1,"c":5,"cells":[[0,0]]},{"color":"b","need":1,"r":5,"c":0,"cells":[[0,0]]},{"color":"p","need":2,"r":1,"c":4,"cells":[[0,0],[1,0]]},{"color":"m","need":3,"r":2,"c":4,"cells":[[0,1],[1,0],[1,1]]},{"color":"k","need":2,"r":5,"c":2,"cells":[[0,0],[1,0]]},{"color":"o","need":3,"r":5,"c":3,"cells":[[0,0],[1,0],[2,0]]},{"color":"w","need":2,"r":3,"c":2,"cells":[[0,0],[0,1]]}],"best":42,"time":105},
+  2125: {"rows":8,"cols":6,"map":["..##Oo","..o..O",".#..#.","...p..","gb....","w#w.#k","m.w..k","m.##.k"],"beds":[{"color":"m","need":2,"r":4,"c":3,"cells":[[0,0],[1,0]]},{"color":"o","need":2,"r":3,"c":0,"cells":[[0,0],[0,1]]},{"color":"p","need":1,"r":6,"c":4,"cells":[[0,0]]},{"color":"k","need":3,"r":2,"c":5,"cells":[[0,0],[1,0],[2,0]]},{"color":"g","need":1,"r":1,"c":0,"cells":[[0,0]]},{"color":"w","need":3,"r":2,"c":2,"cells":[[0,0],[0,1],[1,0]]},{"r":1,"c":3,"cells":[[0,0]],"need":1,"color":"b"}],"blankets":[[0,5],[5,0]],"best":41,"time":95},
+  2138: {"rows":7,"cols":6,"map":["om.B..","...g..","wwW...","....w.","mk...m","#pW.b.","##w..b"],"beds":[{"color":"p","need":1,"r":3,"c":5,"cells":[[0,0]]},{"color":"k","need":1,"r":3,"c":1,"cells":[[0,0]]},{"color":"g","need":1,"r":1,"c":0,"cells":[[0,0]]},{"color":"b","need":2,"r":0,"c":4,"cells":[[0,0],[1,0]]},{"color":"w","need":4,"r":1,"c":3,"cells":[[0,2],[1,0],[1,1],[1,2]]},{"color":"m","need":3,"r":3,"c":2,"cells":[[0,1],[1,0],[1,1]]},{"r":1,"c":1,"cells":[[0,0]],"need":1,"color":"o"}],"gates":[[1,3,"k"]],"best":46,"time":115},
+  2152: {"rows":7,"cols":6,"map":["#B..P#","....pg","......","wpog..","kb..b.","kg.k..","...m##"],"beds":[{"color":"k","need":3,"r":2,"c":4,"cells":[[0,0],[1,0],[1,1]]},{"color":"p","need":2,"r":4,"c":2,"cells":[[0,0],[1,0]]},{"color":"g","need":3,"r":1,"c":2,"cells":[[0,0],[0,1],[1,0]]},{"color":"b","need":2,"r":0,"c":2,"cells":[[0,0],[0,1]]},{"color":"m","need":1,"r":2,"c":3,"cells":[[0,0]]},{"r":1,"c":0,"cells":[[0,0]],"need":1,"color":"w"},{"r":4,"c":3,"cells":[[0,0]],"need":1,"color":"o"}],"best":45,"time":105}
+};
 function spotMap(p) {
   if (!Number.isInteger(p?.level) || !LEVELS[p.level]) return null;
   if (!p.original) return LEVELS[p.level];
-  const map = window.BOARDS46?.[p.level + 1];
+  const map = BOARDS49[p.level + 1] || window.BOARDS46?.[p.level + 1];
   return map && sameValue(p.original, map) ? map : null;
 }
 // Resolve numbering before replacements. A v47 attempt already uses
@@ -619,7 +648,7 @@ function needsBoards46(raw) {
     const record = JSON.parse(raw);
     const games = record.body ? [JSON.parse(record.base), JSON.parse(record.body)] :
       record.local ? [record.local, record.remote] : [record];
-    return games.some(g => [g?.spot, g?.dailySpot].some(p => p && (p.original || spotDestination(p).fresh)));
+    return games.some(g => [g?.spot, g?.dailySpot].some(p => p && ((p.original && !BOARDS49[p.level + 1]) || spotDestination(p).fresh)));
   } catch (e) { return false; } // normal validation handles damaged copies
 }
 function moveSpot(game, key) {
@@ -788,6 +817,18 @@ function cleanDaily(d) {
   }
   return daily;
 }
+// A v49 position can pass the new board check but lose its Undo history
+// (level 1875 after slide 23). Attach the trusted map before validation,
+// including the parked fallback. New attempts use revision 4 without a map.
+function continue49(p) {
+  if (p?.version !== 3 || !Number.isInteger(p.level) || !BOARDS49[p.level + 1]) return;
+  p.original = BOARDS49[p.level + 1];
+  p.version = 4;
+  if (p.restart?.level === p.level && p.restart.version === 3) {
+    p.restart.original = p.original;
+    p.restart.version = 4;
+  }
+}
 // Clean optional fields independently before comparing copies. Leave missing
 // fields absent until unpacking (in particular v46 had no spent counter).
 function cleanProgress(v) {
@@ -849,6 +890,11 @@ function cleanProgress(v) {
   if ("neck" in v && !NECKS.some(h => h.id === v.neck)) v.neck = "";
   if ("wear" in v) v.wear = cleanWear(v.wear, v);
   if (!Array.isArray(v.preservedSpots)) delete v.preservedSpots;
+  for (const key of ["spot", "dailySpot"]) {
+    continue49(v[key]);
+    continue49(v.later?.[key]);
+  }
+  v.preservedSpots?.forEach(continue49);
   if (saveObject(v.later)) readLater(v, v.later);
   delete v.later;
   return dropRetiredSpots(v);

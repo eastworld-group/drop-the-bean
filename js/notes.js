@@ -1,14 +1,14 @@
 "use strict";
 if (window.beanStartup) {
-  if (window.beanStartup.parts) window.beanStartup.parts.add("notes");
-  else window.beanStartup.failed = true; // a v47 core cannot use this script
+  if (window.beanStartup.parts && typeof GAME_VERSION !== "undefined" && GAME_VERSION === 50) window.beanStartup.parts.add("notes50");
+  else window.beanStartup.failed = true; // an older core cannot use this script
 }
 /* ==================================================================
    DROP THE BEAN - love notes: one short note for each chapter.
 
    HOW TO WRITE YOUR OWN NOTE (for the owner):
    - Each line below is one chapter's note. The first line is chapter 1, the next is chapter 2,
-     and so on, up to chapter 88. The number at the end of each line says which chapter it is.
+     and so on, up to chapter 100. The number at the end of each line says which chapter it is.
    - To change a note, change only the words between the two double quotes " ".
      Keep the quotes and the comma at the end of the line.
    - If your words need a double quote inside them, type \" instead (or just use ' ).
@@ -108,4 +108,16 @@ const NOTES = [
   "You add color to my plain days.",                                                                // 86
   "One day we will nap by the sea. The cats can guard the snacks.",                                 // 87
   "Two thousand two hundred levels, and I am still your biggest fan. Good morning, love.",          // 88
+  "If we got lost on a little boat, I would still be happy. I would be with you.",                  // 89
+  "I love the way you point out little things I would have walked right past.",                     // 90
+  "My kind of rainy day is you, me, and nowhere we have to be.",                                    // 91
+  "You have the key to my heart. I think Bean has the spare.",                                      // 92
+  "I still reach for your hand without thinking.",                                                  // 93
+  "I would save you the best apple. And then ask you for a bite.",                                  // 94
+  "My favorite part of going anywhere is coming home to you.",                                      // 95
+  "Two thousand four hundred! I would make you a paper crown if the cats would let me.",            // 96
+  "Even when we are both quiet, I like having you across the table.",                               // 97
+  "Let us take the long way home. I want a little more time with you.",                             // 98
+  "One more chapter, love. I wish I could see your face right now.",                                // 99
+  "A hundred chapters. Two thousand five hundred levels. And I still want to sit next to you and watch you play. I love you.",// 100
 ];

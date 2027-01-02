@@ -1,6 +1,6 @@
 "use strict";
 if (window.beanStartup) {
-  if (typeof GAME_VERSION !== "undefined" && GAME_VERSION === 49) window.beanStartup.parts.add("play49");
+  if (typeof GAME_VERSION !== "undefined" && GAME_VERSION === 50) window.beanStartup.parts.add("play50");
   else window.beanStartup.failed = true;
 }
 /* ==================================================================
@@ -416,7 +416,7 @@ function undo() {
 // revisions everywhere else, including the refitted breather at 935.
 // A v48 snapshot can fit changed walls. Give the 400 new layouts
 // their own value in the existing attempt version field.
-const spotVersion = i => i >= 1800 ? 3 : window.REORDERED_LEVELS?.has(i + 1) ? 2 :
+const spotVersion = i => i >= 1800 ? (BOARDS49[i + 1] ? 4 : 3) : window.REORDERED_LEVELS?.has(i + 1) ? 2 :
   [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999].includes(i + 1) ? 1 : 0;
 for (const key of ["spot", "dailySpot"]) if (S[key] && (S[key].version ?? 0) !== spotVersion(S[key].level)) delete S[key];
 

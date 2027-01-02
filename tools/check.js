@@ -90,7 +90,15 @@ if (CHAPTERS >= FIRST_YARN) {
 }
 // Exercise the game's actual version check against the original release.
 const play = fs.readFileSync(path.join(__dirname, "..", "js/play.js"), "utf8");
-const spotVersion = require("node:vm").runInNewContext(play + "\nspotVersion", { window, S: {}, document: { addEventListener() {} } });
+const coreSource = fs.readFileSync(path.join(__dirname, "..", "js/core.js"), "utf8");
+const BOARDS49 = require("node:vm").runInNewContext(coreSource.match(/const BOARDS49 = \{[\s\S]*?\n};/)[0] + "\nBOARDS49");
+const shipped49 = require("node:child_process").execFileSync("git", ["show","e861a1f:levels-data.js"], {encoding:"utf8",maxBuffer:8e6});
+const previous = require("node:vm").runInNewContext(shipped49 + "\nwindow.LEVELS", {window:{}});
+const changed = previous.flatMap((l,i) => JSON.stringify(l) !== JSON.stringify(levels[i]) ? [i+1] : []);
+if (changed.length > 50 || Object.keys(BOARDS49).join() !== changed.join() ||
+    changed.some(n => n <= 1800 || JSON.stringify(BOARDS49[n]) !== JSON.stringify(previous[n-1])))
+  problem("incorrect version 49 Continue archive or too many edited boards");
+const spotVersion = require("node:vm").runInNewContext(play + "\nspotVersion", { window, BOARDS49, S: {}, document: { addEventListener() {} } });
 const versionOne = [707, 742, 787, 799, 816, 866, 873, 896, 935, 949, 957, 968, 971, 975, 999];
 // Keep both the lesson and its practice boards, including the trap bridges.
 const lessons = [[501, 508], [701, 708], [901, 908], [1101, 1105], [1501, 1509]];
@@ -123,7 +131,7 @@ levels.forEach((lv, i) => {
   const moved = source[i] !== i, n = i + 1;
   if (moved && Math.floor(i / 25) * 25 + window.V46_SLOTS.charCodeAt([...window.REORDERED_LEVELS].indexOf(source[i] + 1)) - 97 !== i)
     fail(i, "incorrect v46 Continue destination");
-  if (spotVersion(i) !== (n >= 1801 ? 3 : moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
+  if (spotVersion(i) !== (changed.includes(n) ? 4 : n >= 1801 ? 3 : moved ? 2 : Number(versionOne.includes(n)))) fail(i, "wrong spot revision");
   if (moved && (n <= 100 || n % PER_CHAPTER === 0 || lv.hint || lv.guide ||
       lessons.some(([start, end]) => n >= start && n <= end))) fail(i, "moved a protected level");
   const clock = timeFor(lv.best, switchesOf(solutions[i]), Math.floor(i / 25) + 1, i % 25 + 1);
@@ -151,7 +159,7 @@ for (let n = 1; n <= CHAPTERS; n++) {
     } else if (breaks.length !== 4 || breaks.join() === lastBreaks) problem(`chapter ${n}: vary the four breather slots`);
     lastBreaks = breaks.join();
   }
-  if (n >= 73 && n <= 88 && ls.length === PER_CHAPTER) {
+  if (n >= 73 && n <= 100 && ls.length === PER_CHAPTER) {
     const rests = breaksFor(n).map(slot => ls[slot - 1]);
     if (rests.length < 6 || rests.some(lv => lv.best < 14 || lv.best > 28 || lv.beds.length > 5))
       problem(`chapter ${n}: needs six 14–28 slide breathers with at most five beds`);
@@ -161,7 +169,7 @@ for (let n = 1; n <= CHAPTERS; n++) {
       problem(`chapter ${n}: opening or maximum best count is out of range`);
     for (let j = 1; j < ls.length; j++) {
       const rise = ls[j].best - ls[j - 1].best;
-      if (rise > 28 && !(j === 24 && [80, 88].includes(n)))
+      if (rise > 28 && !(j === 24 && [80, 88, 96, 100].includes(n)))
         problem(`chapter ${n} level ${j + 1}: rise of ${rise} slides exceeds 28`);
     }
     let hardRun = 0;
@@ -309,7 +317,7 @@ if (levels.length >= 1800) {
     const key = q => q.rows + ":" + q.cells;
     const prior = new Map();
     for (const views of layouts) for (const view of views) prior.set(key(view), true);
-    for (let i = 1800; i < 2200; i++) {
+    for (let i = 1800; i < levels.length; i++) {
       const allViews = silhouettes(levels[i]), seen = new Set(allViews.map(key));
       if ([...seen].some(k => prior.has(k))) fail(i, "new board matches a published or retired board under rotation or reflection");
       for (const k of seen) prior.set(k, true);
@@ -422,7 +430,7 @@ levels.forEach((lv, i) => {
       if (solve(blocked, STUCK_CAP).d !== -1) fail(i, "could not prove yarn is required");
       requiredYarn++;
     } else if (i < 1025 || i === 1099) fail(i, "missing yarn");
-    if ([1099, 1499, 1649, 1799, 1999, 2199].includes(i) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
+    if ([1099, 1499, 1649, 1799, 1999, 2199, 2399, 2499].includes(i) && !lv.beds.some(b => b.need === 6)) fail(i, "missing golden family bed");
     if (i === 1499 && (/[c^v<>y]/.test(flat) || lv.beds.length !== 7 || !rugs.length)) fail(i, "expected a safe reunion");
   }
   const cats = {};
@@ -474,7 +482,7 @@ levels.forEach((lv, i) => {
     openingBeds.add(b);
     checkOpening(lv, next, i, b, dr, dc);
   }
-  if ([1099, 1499, 1649, 1799, 1999, 2199].includes(i) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
+  if ([1099, 1499, 1649, 1799, 1999, 2199, 2399, 2499].includes(i) && openingBeds.size < 2) fail(i, "golden finale needs a choice of opening beds");
 
   // Replay the stored solution, one slide at a time.
   const crossed = new Set(), special = new Set();

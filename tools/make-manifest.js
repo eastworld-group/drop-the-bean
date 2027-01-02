@@ -34,7 +34,7 @@ const routes = JSON.parse(read("tools/solutions.json"));
 if (routes.length !== levels.length || hash(JSON.stringify([levels.slice(0, 1800), routes.slice(0, 1800)])) !==
     "57dd675ecd0ce5762ed869a89a0df6bd461cd136939696cc4fe75ebd453c2296")
   throw Error("Check the shipped v47 boards and solutions, and the route count");
-if (levels.length !== 2200) throw Error("Version 49 needs 2,200 levels before its manifest can be built; found " + levels.length);
+if (levels.length !== 2500) throw Error("Version 50 needs 2,500 levels before its manifest can be built; found " + levels.length);
 function catalogId(value) {
   const json = JSON.stringify(value);
   let id = 2166136261;

@@ -226,9 +226,9 @@ if (review) {
       if(!n) { w.original49=original; run("PICTURE_MAP[1230]=original49"); }
       j++;
     }
-    write(special,width===375?".shots/hearts-moons-49.png":require("node:path").join(require("node:os").tmpdir(),"variants49-"+width+".png"));
-    write(contact,width===375?".shots/pictures-49.png":require("node:path").join(require("node:os").tmpdir(),"bean49-"+width+".png"));
+    write(special,width===375?".shots/hearts-moons-50.png":require("node:path").join(require("node:os").tmpdir(),"variants50-"+width+".png"));
+    write(contact,width===375?".shots/pictures-50.png":require("node:path").join(require("node:os").tmpdir(),"bean50-"+width+".png"));
   }
-  write(strip,".shots/melt-49.png");
+  write(strip,".shots/melt-50.png");
 }
 w.dispose();

@@ -1,6 +1,6 @@
 "use strict";
 if (window.beanStartup) {
-  if (typeof GAME_VERSION !== "undefined" && GAME_VERSION === 49) window.beanStartup.parts.add("board49");
+  if (typeof GAME_VERSION !== "undefined" && GAME_VERSION === 50) window.beanStartup.parts.add("board50");
   else window.beanStartup.failed = true;
 }
 
