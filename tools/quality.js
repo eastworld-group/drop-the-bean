@@ -783,9 +783,9 @@ Object.assign(module.exports, {criticPlayer, clarity, checkTiles});
 // The checkpoints are four chapters apart. Compare unrounded scores, with
 // the same difficulty function used for the earlier releases.
 function targetScore(ch) {
-  // A fresh, gentler climb after the 2,200 reunion. Each four-chapter
-  // phrase starts softly before adding a little more pressure.
-  if (ch>=89) return 112 + 2*((ch-89)%4) + 3*Math.floor((ch-89)/4);
+  // After the 2,200 reunion the opening hundred eases back. The next
+  // two hundreds build toward the challenge of the previous finale.
+  if (ch>=89) return [129,131,133,135,134,136,138,140,139,143,146,148][ch-89];
   // The 42-slide ceiling leaves less room for sustained late peaks.
   return 120 + (ch - 73) * 50 / 15 - .7 * Math.max(0, ch - 76);
 }
@@ -798,6 +798,14 @@ function checkFun(levels,solutions,detail=false) {
   const {ideas,surprises,mask,tier}=require("./new-levels");
   const {signatures}=require("./rhythm");
   const pictures=subjects(levels);
+  // Keep safe examples of the less common rules in the new chapters.
+  if (levels.length>=2500) {
+    const late=levels.slice(2200,2500);
+    const bunks=late.filter(l=>l.beds.some(b=>b.under)).length;
+    const count=re=>late.filter(l=>re.test(l.map.join(""))).length;
+    if (bunks<10 || count(/[<>^v]/)<6 || count(/c/)<6 || count(/y/)<6)
+      throw Error("Keep bunks, arrows, creaky tiles and yarn in the final twelve chapters");
+  }
   require("node:assert/strict").deepEqual(require("./picture-subjects.json"),pictures);
   // Includes 1859 with the E5 stop and its original 19-slide route.
   const protectedIds = [1801,1820,1859,1900,1937,1975,1985,1993,2000,2058,2080,2192,2199,2200];
@@ -824,7 +832,7 @@ function checkFun(levels,solutions,detail=false) {
     const average=mean(scores), target=targetScore(ch);
     const rests=breaksFor(ch).map(s=>scores[s-1]);
     const main=scores.filter((_,i)=>chapter[i].best>28);
-    if(Math.abs(average-target)>6 || (averages.length && (ch-73)%4 && average<=averages.at(-1)))
+    if(Math.abs(average-target)>(ch>=89 ? 3 : 6) || (averages.length && (ch-73)%4 && average<=averages.at(-1)))
       throw Error("Chapter "+ch+" scores "+average+" against target "+target);
     if(scores[0]>=average || mean(rests)>mean(main)-25 || Math.max(...rests)>=average)
       throw Error("Check hello and rests in chapter "+ch);
@@ -834,7 +842,7 @@ function checkFun(levels,solutions,detail=false) {
     turnsByBlock.push(mean(ratings.map(r=>r.extra)));
     if(ch!==92 && averages.length>=8 && averages.length%4===0) {
       const increase=xs=>mean(xs.slice(-4))-mean(xs.slice(-8,-4));
-      if(increase(averages)<(ch>=89 ? 1 : 8) || increase(turnsByBlock)<=0)
+      if(increase(averages)<(ch>=89 ? 4 : 8) || increase(turnsByBlock)<=(ch>=89 ? .1 : 0))
         throw Error("Too little growth in difficulty or extra turns through chapter "+ch);
     }
     for(let slot=1;slot<=25;slot++) {
