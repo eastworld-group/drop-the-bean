@@ -378,14 +378,14 @@ function fresh48(first = 1801, last = 2200, ref = "7f061fd") {
   }
   console.log({ref,first,last,accepted});
 }
-// Exercise the shipped 49 writer and the current reader with real half-solved
+// Exercise the shipped 49 or current writer and the current reader with real half-solved
 // boards, including the Daily and a campaign attempt parked by another page.
-function fresh49(first=1801, last=2200) {
+function checkContinues(writer, first, last) {
   const before=new Map(), after=new Map();
-  const old=tab(storage(before), Math.random, undefined, legacy49), now=tab(storage(after));
+  const old=tab(storage(before), Math.random, undefined, writer), now=tab(storage(after));
   const key=old("SAVE_KEY");
   assert.equal(key,"dropthebean.save.v3");
-  old("window.routes="+legacy49("tools/solutions.json"));
+  old("window.routes="+writer("tools/solutions.json"));
   const changed=[];
   for (let n=first; n<=last; n++) {
     const i=n-1, board="JSON.stringify(LEVELS["+i+"])";
@@ -397,7 +397,7 @@ function fresh49(first=1801, last=2200) {
       startLevel(${i},false,false,true); overlay=null;
       for(const [id,r,c] of routes[levelIndex].slice(0,Math.floor(routes[levelIndex].length/2))) {
         pushUndo(snapshot());
-        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("v49 move at " + (levelIndex+1));
+        if(!doStep(beds.find(b=>b.id===id),r,c)) throw Error("move at " + (levelIndex+1));
       }
       saveProgress(); window.halfSpot=S.spot;`);
     const midway=old("halfSpot.board.slides");
@@ -435,7 +435,7 @@ function fresh49(first=1801, last=2200) {
       }
     }
   }
-  assert(changed.length<=50);
+  assert(changed.length<=(writer===legacy49 ? 50 : 0));
   console.log({first,last,changed});
 }
 const setup = `S.setup = S.peekGift = S.shapesSeen = S.keepsakesSeen = true; screen = "home";
@@ -2039,7 +2039,8 @@ function damageChecks(first = 1, last = 2000) {
   if (process.argv[2] === "--mixed") return mixed(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--damage") return damageChecks(...process.argv.slice(3).map(Number));
   if (process.argv[2] === "--upgrade") return upgradeChecks();
-  if (process.argv[2] === "--fresh49") return fresh49(...process.argv.slice(3).map(Number));
+  if (process.argv[2] === "--fresh49") return checkContinues(legacy49,+process.argv[3]||1801,+process.argv[4]||2200);
+  if (process.argv[2] === "--fresh50") return checkContinues(load,+process.argv[3]||2201,+process.argv[4]||2500);
   if (process.argv[2] === "--fresh48") return fresh48(+process.argv[3]||1801,+process.argv[4]||2200,process.argv[5]);
   if (process.argv[2] === "--midpoints") return midpoints(...process.argv.slice(3).map(Number));
   const first = +(process.argv[2] || 1), last = +(process.argv[3] || 500), failures = [];
