@@ -889,7 +889,9 @@ function harness() {
   }
   // Identify paw interiors after every layer. Far paws are now actual
   // working legs, shaded in depth, rather than two suppressed sprites.
-  function visibility() {
+  // Yield between pose batches so Node can release native canvas buffers.
+  // The game clock, sample positions and pixel comparisons stay deterministic.
+  async function visibility() {
     const face=catFace,hat=drawHat;
     const ref=document.createElement("canvas");ref.width=40;ref.height=36;
     const probe=ref.getContext("2d");
@@ -934,6 +936,7 @@ function harness() {
     }
     let frames=0,min=1;
     for(const size of [120,150,170]) for(const name of [...routes,"turn"]) for(const dressed of [false,true]) {
+      await new Promise(setImmediate);
       const m=route(name,dressed);
       let pair=0,total=0,dominant=0;
       for(let i=1;pet.move===m;i++) {
@@ -1020,6 +1023,7 @@ function harness() {
       }
     }
     for(const key of HEROES) for(const neck of ["",...NECKS.map(v=>v.id)]) {
+      await new Promise(setImmediate);
       outfits+=hats.length;
       for(const dir of ["right","left"]) {
         const m=route(dir);
@@ -1210,7 +1214,7 @@ function harness() {
     console.log("Mount peak",peak.toFixed(4),"rad, last >0.1px at +"+settled.toFixed(3)+"s, rate spread",spread);
   }
 
-  function fitGuard(before) {
+  async function fitGuard(before) {
     const paw = catPaw, knit = catSweater, trim = drawNeck, plume = catPlume;
     const fill = ctx.fill, stroke = ctx.stroke;
     function ink(fn, id, args) {
@@ -1246,6 +1250,7 @@ function harness() {
       if (initial) cover = Math.max(cover,1-counts()[1]/initial);
     };
     for (const key of HEROES) for (const id of ["collar","scarf","bowtie","sweater"]) {
+      await new Promise(setImmediate);
       rigStart("home",id,"",key); rigFrame("home",.5);
       // The rig paints its own knit. Check the actual red cloth, and
       // compare moving Room poses to their own full-size seated garment.
@@ -1335,13 +1340,14 @@ function harness() {
     }
   }
 
-  function rigInk(before) {
-    fitGuard(before);
+  async function rigInk(before) {
+    await fitGuard(before);
     const hat=drawHat,translate=ctx.translate;
     let puff,step=0;
     // Every trim must leave the eyes and loaded toes unchanged. Compare
     // pixels with the same pose stripped, including each turn direction.
     for(const key of HEROES) for(const kind of ["walk","turn","jump","nap","stretch","knead","hop","post","groom","meal","roll","bat"]) {
+      await new Promise(setImmediate);
       rigStart(kind,"","",key);
       for(const t of [.3,.69,.98,1.13,1.56,1.94,2.18]) {
         const m=rigAdvance(t),q=petRig(pet,m);
@@ -1381,6 +1387,7 @@ function harness() {
     // Sample both real p.at handoffs plus an interrupted first reach.
     for (const hz of [30,60,120]) for (const interrupted of [false,true]) {
       rigStart("approach","","santa");
+      await new Promise(setImmediate);
       const arrival = pet.move.dur - pet.move.t;
       let prev, exited = false, stopped = false;
       for (let i = 1; i <= hz * (arrival + 7.3); i++) {
@@ -1478,7 +1485,7 @@ function harness() {
 }
 
 // Assemble strips at native pixel size, with one clock per row.
-function walkSheet() {
+async function walkSheet() {
   const width = 2160, strips = [];
   function row(label, times, render, height, diagram) {
     const w = width / times.length, base = 50 + height + 24;
@@ -1513,7 +1520,7 @@ function walkSheet() {
     strips.push(canvas);
   }
   const old = game(process.argv[3] || "HEAD");
-  old.cadence(true); old.visibility(true);
+  old.cadence(true); await old.visibility(true);
   old.film(row, true); game().film(row, false);
   const sheet = createCanvas(width, strips.reduce((h, s) => h + s.height, 0));
   let y = 0;
@@ -1600,7 +1607,7 @@ function companionGame(ref, seed = 34, suite = companionChecks, outline = false)
 
 // An isolated cat on transparent ground. Test the actual ink, including
 // the tip and both pairs of paws, before room props can hide a break.
-function floorGuard() {
+async function floorGuard() {
   const w=144,h=99,board=document.createElement("canvas");
   board.width=w; board.height=h;
   const c=board.getContext("2d"),queue=new Int32Array(w*h);
@@ -1679,6 +1686,7 @@ function floorGuard() {
   // Keep the seeded gestures independent of layout enumeration.
   layouts.sort((a,b)=>b.steps-a.steps);
   for(const {v,put,test,n,steps} of layouts){
+    await new Promise(setImmediate);
     for(const id of Object.values(put))seen.add(id);
     setup(v,put,n);
     if(test)petVisit(test.spot);
@@ -3903,6 +3911,7 @@ const part = process.argv[2] === "--part" ? +process.argv[3] : 0;
 if (process.argv[2] === "--part" && ![1,2,3,4,5].includes(part)) throw Error("Use --part 1..5");
 const runs = n => part ? part === n : full ? n===1 || n===4 || n===5 :
   process.argv[2] === "--ink" ? n===2 || n===3 : true;
+async function runChecks() {
 const checks = game(null, poseCanvas());
 if (runs(1)) {
   companionGame(null,34,comboChecks)(JSON.parse(fs.readFileSync("tools/solutions.json","utf8"))[24]);
@@ -3916,7 +3925,7 @@ if (process.argv[2] === "--life") { lifeSheet(process.argv[3] || "HEAD"); proces
 if (rig) {
   const ref = process.argv[3] || "HEAD";
   rigSheet(ref);
-  game(ref).rigInk(true);
+  await game(ref).rigInk(true);
 }
 if (runs(2)) {
   checks.followGuard();
@@ -3925,12 +3934,12 @@ if (runs(2)) {
   checks.cadence(false);
   checks.guard();
 }
-if (runs(3)) { game().rigInk(false); game().visibility(); }
+if (runs(3)) { await game().rigInk(false); await game().visibility(); }
 if (!review) {
   // BASELINE.md §6 gives the reference KiB per render. --polish
   // additionally samples the requested Git revision on the same machine.
   if (runs(4)) companionGame().travelGuard(bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex"));
-  if (runs(4)) { qa2Guard(); companionGame(null,12345,floorGuard,true); }
+  if (runs(4)) { qa2Guard(); await companionGame(null,12345,floorGuard,true); }
   if (runs(5)) {
     animGuard();
     polishGuard(null,false);
@@ -3938,7 +3947,7 @@ if (!review) {
   return;
 }
 if (!review || rig) process.exit(0);
-if (catwalk) { walkSheet(); process.exit(0); }
+if (catwalk) { await walkSheet(); process.exit(0); }
 const rows = [];
 let baseline;
 for (const before of [true, false]) {
@@ -4023,3 +4032,5 @@ if (process.argv.includes("--no-sheet")) return;
 const sheet = createCanvas(2000, rows.length * 242);
 rows.forEach((strip, i) => sheet.getContext("2d").drawImage(strip, 0, i * 242));
 fs.writeFileSync(phaseTwo ? "review-catanim2.png" : "review-catanim.png", sheet.toBuffer("image/png"));
+}
+runChecks().catch(error => { console.error(error); process.exitCode = 1; });
