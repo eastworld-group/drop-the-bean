@@ -765,7 +765,7 @@ function cleanSpot(p, nested = false) {
   return p;
 }
 let saveBlocked = false, saveWarned = false, saveNotice = "";
-const openWarning = "Can’t open save. Restore in Settings.";
+const openWarning = "Can’t open save. See Settings.";
 // Give back what each Hammer cost. Keep the message with the save she is looking at,
 // so opening a backup and then tapping Cancel never shows a refund.
 const hammerRefunds = new WeakMap();

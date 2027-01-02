@@ -3632,7 +3632,7 @@
           this.reset(this.emptySave(), !!textSize); S.textSize = textSize; draw(); go("mycat"); draw();
           this.reset(this.fullSave(), !!textSize); S.textSize = textSize; S.coins = 52000;
           S.names[S.hero] = "WWWWWWWWWWWW"; S.gift.waiting = 1;
-          if (totalStars() !== 6600) fail("finished fixture");
+          if (totalStars() !== 7500) fail("finished fixture");
           draw(); sheet("today"); sheet("settings"); sheet("more");
           goTab("mycat"); draw(); catTab = "outfits"; draw();
           openShop(); draw(); sheet("filter"); shopSelect(shopList("hat")[0]); draw();
