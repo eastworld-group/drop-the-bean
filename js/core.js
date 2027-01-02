@@ -2030,10 +2030,10 @@ function encodeBackup(game) {
     Object.values(game.room.put).some(id => roomItem(id)?.n >= 177);
   // v49 accepts format 2 but silently truncates chapter bits after 88.
   // Only mark exports with new progress. Device saves keep their format.
-  const extended = Math.max(n, np) > 2200 || game.notes.some(i => i >= 88) || game.chests.some(i => i >= 88) ||
+  const needsV50 = Math.max(n, np) > 2200 || game.notes.some(i => i >= 88) || game.chests.some(i => i >= 88) ||
     Object.keys(game.mem || {}).some(i => +i >= 88) || game.daily.pick >= 2200 ||
     Object.keys(game.pawHelp || {}).some(i => +i >= 2200);
-  const data = { v: extended ? 3 : newer ? 2 : 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
+  const data = { v: needsV50 ? 3 : newer ? 2 : 1, p: game.player || "", s: b64(stars), pf: b64(perfect), c: game.coins, u: [game.pu.hint, game.pu.snooze, game.pu.treat, 0, game.pu.peek, game.pu.swipe, game.pu.bell], pr: game.purr, pg: game.peekGift ? 1 : 0, hg: game.hammerGot ? 1 : 0,
     h: game.hero, ck: game.cats, n: game.names, t: game.hat, o: game.hats, nk: game.neck, ns: game.necks, w: game.wear, d: [game.daily.last, game.daily.streak],
     x: [game.sound ? 1 : 0, game.music ? 1 : 0, game.track, game.meow || 0, game.timer ? 1 : 0, game.shapes ? 1 : 0, game.calm ? 1 : 0, game.quietMusic ? 1 : 0] };
   if (Object.keys(game.ownCats || {}).length) data.mc = game.ownCats;
